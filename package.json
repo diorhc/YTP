@@ -78,7 +78,7 @@
     "jscpd": "5.4.1",
     "jsdom": "26.1.0",
     "knip": "^6.41.0",
-    "terser": "^5.51.2",
+    "terser": "^5.51.3",
     "typescript": "^7.0.2"
   },
   "overrides": {
