@@ -1,0 +1,637 @@
+/* settings--classic $ Settings window, Classic */
+/* Classic variant only. StyleManager registers
+ * this bundle together with its base bundle while Classic is active, so the
+ * rules need no variant selector of their own.
+ *
+ * One window: a section list on the left, a titled column on the right. The
+ * frame is as tall as its section up to a limit, then the column scrolls. Its
+ * top edge stays where the tallest window would start, so only the bottom edge
+ * moves and the list never shifts under the pointer. */
+:root .yp-settings-modal{
+  --yp-window-max: min(600px,86vh);
+  --yp-focus-ring: 2px solid var(--yp-text-1);
+  /* The corner of YouTube's own menus; nothing inside is rounder. */
+  --yp-r-lg: 12px;
+  --yp-r-md: 12px;
+  --yp-r-field: 8px;
+  /* Text on the main button, which is filled with the text colour. */
+  --yp-text-on-ink: #fff;
+}
+
+:root[dark] .yp-settings-modal{
+  --yp-text-on-ink: #0f0f0f;
+}
+
+/* The solid window takes the background of YouTube's menus; secondary text is
+ * lighter there to stay at 4.5:1 on nested cards. */
+:root[dark][data-yp-style="solid"] .yp-settings-modal{
+  --yp-mat-thick-bg: #282828;
+  --yp-text-2: #c4c4c4;
+}
+
+:root .yp-settings-modal{
+  align-items: flex-start;
+}
+
+/* The window leaves sooner in Classic, and the page clears with it. */
+:root .yp-settings-modal::backdrop,
+:root .yp-settings-modal[open][inert]::backdrop{
+  transition-duration: var(--yp-dur-2);
+}
+
+:root .yp-settings-shell{
+  width: min(820px,92vw);
+  max-width: 92vw;
+  height: auto;
+  max-height: var(--yp-window-max);
+  margin-top: calc((100vh - var(--yp-window-max)) / 2);
+  gap: 0;
+  background: var(--yp-mat-thick-bg);
+  border: 1px solid var(--yp-mat-thick-line);
+  border-radius: var(--yp-r-lg);
+  box-shadow: var(--yp-mat-thick-shadow);
+  backdrop-filter: var(--yp-mat-thick-blur);
+  overflow: hidden;
+  flex-direction: row;
+  position: relative;
+}
+
+/* ---- Section list ---- */
+:root .yp-settings-sidebar{
+  flex: 0 0 216px;
+  width: 216px;
+  min-width: 0;
+  max-height: none;
+  padding: 0;
+  overflow: visible;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+}
+
+:root .yp-settings-classic-title{
+  display: flex;
+  align-items: center;
+  flex: 0 0 56px;
+  margin: 0;
+  padding: 0 22px;
+  font-size: var(--yp-fs-lg);
+  font-weight: 600;
+  color: var(--yp-text-1);
+}
+
+:root .yp-settings-nav{
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+}
+
+:root .yp-settings-nav-rail{
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: var(--yp-s-1) 10px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+:root .yp-settings-nav-item{
+  flex: 0 0 36px;
+  width: 100%;
+  height: 36px;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 0 var(--yp-s-3);
+  border-radius: var(--yp-r-sm);
+  box-sizing: border-box;
+  color: var(--yp-text-2);
+  font-size: var(--yp-fs-md);
+  font-weight: 500;
+  text-align: start;
+}
+
+:root .yp-settings-nav-item-label{
+  display: block;
+  font-size: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The travelling highlight is the hover surface; the row only changes colour. */
+:root .yp-settings-nav-item:hover{
+  background: transparent;
+  color: var(--yp-text-1);
+  transform: none;
+}
+
+:root .yp-settings-nav-item:active{
+  transform: scale(.98);
+}
+
+:root .yp-settings-nav-item.active{
+  color: var(--yp-text-1);
+  box-shadow: none;
+}
+
+:root .yp-settings-nav-item.active>.yp-tab-pill{
+  background: var(--yp-fill-2);
+}
+
+:root .yp-settings-nav-item svg,
+:root .yp-settings-nav-item:hover svg{
+  transform: none;
+}
+
+:root .yp-settings-nav-item.active svg{
+  color: var(--yp-text-1);
+  transform: none;
+}
+
+/* ---- Column ---- */
+:root .yp-settings-column{
+  max-height: none;
+  gap: 0;
+}
+
+/* The section name is the window title of the column. */
+:root .yp-settings-topbar{
+  flex: 0 0 56px;
+  height: 56px;
+  padding: 0 60px 0 28px;
+  box-sizing: border-box;
+}
+
+:root .yp-settings-title,
+:root .yp-topbar-save,
+:root .yp-settings-side-actions{
+  display: none;
+}
+
+:root .yp-settings-active-label{
+  display: block;
+  font-size: var(--yp-fs-lg);
+  font-weight: 600;
+  color: var(--yp-text-1);
+  text-align: start;
+  text-transform: none;
+  letter-spacing: 0;
+  text-shadow: none;
+  opacity: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root .yp-settings-classic-close{
+  position: absolute;
+  top: 12px;
+  inset-inline-end: 14px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--yp-text-2);
+  cursor: pointer;
+  transition: transform var(--yp-dur-2) var(--yp-ease), background-color var(--yp-dur-2) var(--yp-ease), color var(--yp-dur-2) var(--yp-ease);
+}
+
+:root .yp-settings-classic-close:hover{
+  background: var(--yp-fill-2);
+  color: var(--yp-text-1);
+}
+
+:root .yp-settings-classic-close:active{
+  transform: scale(.94);
+}
+
+/* The comments panel covers the column and brings its own close button. */
+:root .yp-settings-modal:has(.yp-comments-sidepanel.open) .yp-settings-classic-close{
+  visibility: hidden;
+}
+
+:root .yp-settings-panel{
+  max-height: none;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+:root .yp-settings-content{
+  flex: 0 1 auto;
+  max-height: none;
+  padding: var(--yp-s-4);
+}
+
+:root .yp-settings-section[data-section="voting"]{
+  /* The list loads later: the window takes its full height at once. */
+  min-height: calc(var(--yp-window-max) - 58px - 2 * var(--yp-s-4));
+  padding: var(--yp-s-2) var(--yp-s-3);
+  box-sizing: border-box;
+}
+
+:root .yp-settings-section[data-section="report"],
+:root .yp-settings-section[data-section="about"]{
+  min-height: 0;
+  padding: var(--yp-s-2) var(--yp-s-3);
+}
+
+/* Once the window has opened, a hidden section keeps its computed styles and
+ * layout, so coming to it costs a paint instead of building it anew. It holds
+ * the width it is shown at. The script marks sections one by one when idle.
+ * Stays below the section sizes above: it takes them back. */
+@supports(content-visibility:hidden){
+  :root .yp-settings-section.yp-section-ready.hidden{
+    display: block;
+    position: absolute;
+    inset-inline: var(--yp-s-4);
+    height: 0;
+    min-height: 0;
+    padding-block: 0;
+    content-visibility: hidden;
+  }
+}
+
+/* ---- Rows ---- */
+:root .yp-settings-item{
+  min-height: 52px;
+  margin-bottom: 2px;
+  padding: var(--yp-s-2) var(--yp-s-3);
+  gap: var(--yp-s-3);
+  border-radius: var(--yp-r-sm);
+  box-sizing: border-box;
+}
+
+:root .yp-settings-item:hover{
+  background: var(--yp-fill-1);
+  box-shadow: none;
+  transform: none;
+}
+
+:root .yp-settings-item-label{
+  line-height: 1.35;
+}
+
+:root .yp-settings-item-description{
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+:root .yp-settings-item-actions{
+  gap: var(--yp-s-3);
+}
+
+:root .yp-submenu-toggle{
+  width: 28px;
+  height: 28px;
+  border: none;
+  color: var(--yp-text-2);
+  opacity: 1;
+}
+
+:root .yp-submenu-toggle:hover{
+  color: var(--yp-text-1);
+  transform: none;
+}
+
+/* A submenu is one quiet surface in line with the rows; what is nested in it
+ * is only indented. */
+:root .yp-settings-content [data-submenu]{
+  margin-inline: 0;
+}
+
+:root .yp-settings-content .glass-card{
+  gap: 2px;
+  padding: var(--yp-s-1);
+  border: none;
+  border-radius: var(--yp-r-md);
+  background: var(--yp-fill-1);
+  box-shadow: none;
+}
+
+:root .yp-settings-content .glass-card .glass-card{
+  padding: 0;
+  padding-inline-start: var(--yp-s-4);
+  border-radius: 0;
+  background: transparent;
+}
+
+:root .yp-settings-content :is(.loop-hotkeys-row,.speed-hotkeys-row){
+  padding-bottom: var(--yp-s-3);
+}
+
+:root .yp-settings-content .download-submenu-container{
+  gap: var(--yp-s-4);
+  padding: var(--yp-s-3) var(--yp-s-4) var(--yp-s-4);
+}
+
+:root .yp-settings-content .download-submenu-container .yp-settings-item{
+  padding-inline: 0;
+}
+
+/* ---- Buttons and fields ---- */
+:root .yp-button,
+:root .glass-button,
+:root .yp-voting-add-btn,
+:root .yp-voting-submit,
+:root .yp-voting-cancel,
+:root .yp-voting-load-more{
+  min-height: 36px;
+  padding: 0 var(--yp-s-4);
+  border: none;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-fill-2);
+  color: var(--yp-text-1);
+  font-family: inherit;
+  font-size: var(--yp-fs-md);
+  font-weight: 500;
+}
+
+:root .yp-button-primary:hover,
+:root .yp-settings-content .glass-button:hover,
+:root .update-open-page-btn:hover,
+:root .yp-voting-add-btn:hover,
+:root .yp-voting-cancel:hover,
+:root .yp-voting-load-more:hover{
+  background: var(--yp-fill-3);
+  color: var(--yp-text-1);
+  box-shadow: none;
+  transform: none;
+}
+
+:root .update-open-page-btn{
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+:root .yp-button:active,
+:root .glass-button:active,
+:root .yp-voting-add-btn:active{
+  transform: scale(.97);
+}
+
+/* One main action per section, filled like YouTube's Subscribe button. An
+ * update that was found takes the role over from the check button. */
+:root .yp-settings-modal :is(
+  .yp-about-update-check,
+  .yp-about-update-status .glass-button,
+  .yp-report-actions .glass-button:first-child,
+  .yp-voting-submit
+){
+  background: var(--yp-text-1);
+  color: var(--yp-text-on-ink);
+}
+
+:root .yp-settings-modal .yp-settings-content :is(
+  .yp-about-update-check,
+  .yp-about-update-status .glass-button,
+  .yp-report-actions .glass-button:first-child,
+  .yp-voting-submit
+):hover{
+  background: color-mix(in srgb, var(--yp-text-1) 86%, var(--yp-text-on-ink));
+  color: var(--yp-text-on-ink);
+  transform: none;
+}
+
+:root .yp-settings-modal .yp-about-update:has(.yp-about-update-status[data-state="update"]) .yp-about-update-check{
+  background: var(--yp-fill-2);
+  color: var(--yp-text-1);
+}
+
+:root .yp-about-update-check{
+  order: 0;
+  width: auto;
+}
+
+/* One field everywhere: the edge alone shows focus. */
+:root .yp-settings-modal :is(
+  .yp-report-field,
+  .download-site-input,
+  .loop-hotkey-input,
+  .speed-hotkey-input,
+  .yp-voting-add-form input,
+  .yp-voting-add-form textarea,
+  .glass-dropdown__toggle
+){
+  min-height: 40px;
+  height: auto;
+  padding: 0 var(--yp-s-3);
+  border: 1px solid var(--yp-line-1);
+  border-radius: var(--yp-r-field);
+  background: var(--yp-fill-1);
+  color: var(--yp-text-1);
+  font-family: inherit;
+  font-size: var(--yp-fs-md);
+  font-weight: 400;
+  box-sizing: border-box;
+}
+
+:root .yp-settings-modal .yp-settings-item .glass-dropdown__toggle{
+  min-height: 36px;
+}
+
+:root .yp-settings-modal :is(.yp-settings-section,.yp-voting-add-form) textarea{
+  min-height: 96px;
+  padding: 10px var(--yp-s-3);
+  line-height: 1.4;
+}
+
+:root .yp-settings-modal :is(
+  .yp-report-field,
+  .download-site-input,
+  .loop-hotkey-input,
+  .speed-hotkey-input,
+  .yp-voting-add-form input,
+  .yp-voting-add-form textarea,
+  .glass-dropdown__toggle
+):hover{
+  border-color: var(--yp-line-2);
+}
+
+:root .yp-settings-modal :is(
+  .yp-report-field,
+  .download-site-input,
+  .loop-hotkey-input,
+  .speed-hotkey-input,
+  .yp-voting-add-form input,
+  .yp-voting-add-form textarea
+):focus,
+:root :is(.yp-settings-modal,.settings-menu) .glass-dropdown__toggle:focus-visible{
+  --yp-focus-ring: none;
+  border-color: var(--yp-text-1);
+  outline: none;
+}
+
+/* The list of a field looks like a YouTube menu. */
+:root :is(.yp-settings-modal,.settings-menu) .glass-dropdown__list{
+  padding: var(--yp-s-2) 0;
+  border-radius: var(--yp-r-md);
+}
+
+:root :is(.yp-settings-modal,.settings-menu) .glass-dropdown__item{
+  margin: 0;
+  padding: 10px var(--yp-s-4);
+  border-radius: 0;
+  font-size: var(--yp-fs-md);
+}
+
+:root :is(.yp-settings-modal,.settings-menu) .glass-dropdown__item[aria-selected="true"]{
+  background: var(--yp-fill-2);
+}
+
+/* ---- Appearance ---- */
+:root .yp-theme-item,
+:root .yp-theme-item:hover{
+  background: transparent;
+  cursor: default;
+}
+
+:root .yp-theme-pref-bar,
+:root .yp-theme-style-bar{
+  padding: 3px;
+  gap: 2px;
+  border: none;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-fill-1);
+}
+
+:root .yp-theme-pref-btn,
+:root .yp-theme-style-btn{
+  border-radius: var(--yp-r-pill);
+}
+
+:root .yp-theme-pref-btn{
+  padding: 5px 14px;
+}
+
+:root .yp-theme-style-btn{
+  padding: 4px 9px;
+  font-size: var(--yp-fs-xs);
+}
+
+:root .yp-theme-pref-btn.active>.yp-tab-pill,
+:root .yp-theme-style-btn.active>.yp-tab-pill{
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-fill-3);
+  box-shadow: none;
+}
+
+:root .yp-theme-card{
+  border-color: var(--yp-line-1);
+  background: transparent;
+}
+
+:root .yp-theme-card:hover{
+  background: var(--yp-fill-1);
+  border-color: var(--yp-line-2);
+  transform: none;
+}
+
+:root .yp-theme-card.active{
+  background: var(--yp-fill-2);
+  border-color: var(--yp-text-1);
+  box-shadow: none;
+}
+
+:root .yp-theme-card:active{
+  transform: scale(.99);
+}
+
+:root .yp-theme-card-title{
+  letter-spacing: 0;
+}
+
+:root .yp-theme-card-desc{
+  font-size: var(--yp-fs-xs);
+}
+
+/* ---- Narrow windows ---- */
+@media(max-width:680px){
+  :root .yp-settings-sidebar{
+    flex-basis: 176px;
+    width: 176px;
+  }
+
+  :root .yp-theme-grid{
+    grid-template-columns: minmax(0,1fr);
+  }
+
+  :root .yp-theme-card{
+    min-height: 0;
+  }
+}
+
+/* The share of likes without colour, as on the watch page. */
+:root .yp-vote-bar-track:not(.is-empty){
+  --yp-vote-up: var(--yp-text-1);
+  --yp-vote-down: var(--yp-fill-3);
+}
+
+:root .yp-vote-bar-track[data-look="fill"]{
+  --yp-vote-up: var(--yp-fill-2);
+  --yp-vote-down: transparent;
+  opacity: 1;
+}
+
+/* YouTube's own thumbs. A given vote fills the icon and adds no colour. */
+:root :is(.yp-vote-btn,.yp-vote-bar-btn) .yp-vote-icon{
+  display: none;
+}
+
+:root :is(.yp-vote-btn,.yp-vote-bar-btn) .yp-vote-icon-yt{
+  display: block;
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+}
+
+:root [data-vote="1"] .yp-vote-icon-yt{
+  transform: rotate(180deg);
+}
+
+:root .yp-vote-icon-chosen,
+:root .active .yp-vote-icon-outline{
+  display: none;
+}
+
+:root .active .yp-vote-icon-chosen{
+  display: block;
+}
+
+:root :is(.yp-vote-btn,.yp-vote-bar-btn).active[data-vote]{
+  background: transparent;
+  color: var(--yp-text-1);
+}
+
+:root :is(.yp-vote-btn,.yp-vote-bar-btn).active[data-vote]:hover{
+  background: var(--yp-fill-1);
+}
+
+:root .yp-voting-comments-icon svg:not(.yp-comment-icon-yt){
+  display: none;
+}
+
+:root .yp-voting-comments-icon .yp-comment-icon-yt{
+  display: block;
+  width: 20px;
+  height: 20px;
+}

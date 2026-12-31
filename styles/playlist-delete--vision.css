@@ -1,0 +1,94 @@
+/* playlist-delete--vision $ Playlist search and delete controls, Vision */
+/* Vision variant only. StyleManager registers this bundle together with its
+ * base bundle while Vision is active, so the rules need no variant selector
+ * of their own. */
+:root .yp-playlist-search{
+  padding: 10px 12px;
+  border-bottom: none;
+}
+
+:root .yp-playlist-input-row{
+  gap: 8px;
+}
+
+:root .yp-playlist-input-row .yp-playlist-search-input,
+:root .yp-playlist-search-input{
+  height: 40px;
+  padding: 0 18px;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-well);
+  box-shadow: var(--yp-well-edge);
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+:root .yp-playlist-search-input::placeholder{
+  color: var(--yp-text-2);
+  opacity: 1;
+}
+
+:root .yp-playlist-search-input:focus-visible{
+  outline: var(--yp-focus-ring);
+}
+
+:root .yp-playlist-delete-toggle{
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  background: var(--yp-fill-2);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+  color: var(--yp-text-1);
+}
+
+:root .yp-playlist-delete-toggle:hover{
+  background: var(--yp-fill-3);
+}
+
+:root .yp-playlist-delete-toggle:is(.active,[aria-pressed="true"]){
+  background: var(--yp-ink);
+  box-shadow: var(--yp-ink-shadow);
+  color: var(--yp-text-on-ink);
+}
+
+:root .yp-playlist-delete-bar{
+  gap: 6px;
+  padding: 10px 0 0;
+}
+
+:root .yp-playlist-selected-count{
+  flex: 1 0 100%;
+  margin: 0;
+  padding-inline: 6px;
+  color: var(--yp-text-1);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+:root .yp-playlist-delete-action{
+  flex: 1 1 auto;
+  height: 36px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-fill-2);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+  color: var(--yp-text-1);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+:root .yp-playlist-delete-action:not(:disabled):hover{
+  background: var(--yp-fill-3);
+}
+
+:root .yp-playlist-delete-selected:not(:disabled){
+  background: var(--yp-ink);
+  box-shadow: var(--yp-ink-shadow);
+  color: var(--yp-text-on-ink);
+}
+
+:root .yp-playlist-delete-selected:not(:disabled):hover{
+  background: color-mix(in srgb,var(--yp-ink) 88%,transparent);
+}

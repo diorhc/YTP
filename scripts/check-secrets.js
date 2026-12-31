@@ -93,7 +93,7 @@ function run() {
     process.exit(1);
   }
 
-  console.log('✅ Secret check passed');
+  console.log('✓ Secret check passed');
 }
 
 module.exports = {

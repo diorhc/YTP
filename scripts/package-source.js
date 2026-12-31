@@ -45,11 +45,9 @@ const targetZip = path.resolve(
     : path.join('test-results', `youtube-plus-${pkg.version}-source.zip`)
 );
 
-// ---------------------------------------------------------------------------
 // Mandatory allowlist: every entry MUST exist, otherwise packaging fails.
 // (A missing required build/config, CI definition,
 // locale or instruction must never yield a silently incomplete archive.)
-// ---------------------------------------------------------------------------
 const REQUIRED = [
   // source and build configuration
   // build/config
@@ -70,6 +68,10 @@ const REQUIRED = [
   // floors
   'code-ratchet.json',
   'coverage-ratchet.json',
+  'css-ratchet.json',
+  'duplicate-ratchet.json',
+  'facade-ratchet.json',
+  'tsconfig.scripts.json',
   // locales
   'locales/en.json',
   'locales/ru.json',
@@ -81,11 +83,12 @@ const REQUIRED = [
   '.nvmrc',
   // runtime and developer utilities
   'src',
+  'styles',
   'scripts',
   'types',
 ];
 
-const INCLUDE_DIRS = ['src', 'locales', 'scripts', 'test', 'types', 'docs', '.github'];
+const INCLUDE_DIRS = ['src', 'styles', 'locales', 'scripts', 'test', 'types', 'docs', '.github'];
 
 const INCLUDE_FILES = [
   'package.json',
@@ -101,6 +104,9 @@ const INCLUDE_FILES = [
   'knip.json',
   'code-ratchet.json',
   'coverage-ratchet.json',
+  'css-ratchet.json',
+  'duplicate-ratchet.json',
+  'facade-ratchet.json',
   'README.md',
   'SECURITY.md',
   'LICENSE',
@@ -108,9 +114,7 @@ const INCLUDE_FILES = [
   '.gitignore',
 ];
 
-// ---------------------------------------------------------------------------
 // Mandatory-path gate: a missing required path fails packaging.
-// ---------------------------------------------------------------------------
 const missing = REQUIRED.filter(rel => !fs.existsSync(path.join(ROOT, rel)));
 if (missing.length > 0) {
   console.error('✗ Source packaging aborted — mandatory paths missing:');
@@ -118,10 +122,8 @@ if (missing.length > 0) {
   process.exit(1);
 }
 
-// ---------------------------------------------------------------------------
 // Exclusions inside copied trees (no installed deps, no historical
 // results, no build outputs / archives by default).
-// ---------------------------------------------------------------------------
 const EXCLUDED_BASENAMES = new Set(['node_modules', '.git', 'test-results', 'coverage']);
 const EXCLUDED_SUFFIXES = ['.zip', '.log', '.tmp'];
 
@@ -163,10 +165,8 @@ for (const f of files) {
   }
 }
 
-// ---------------------------------------------------------------------------
 // Deterministic ZIP writer (STORE method, fixed DOS timestamps, sorted
 // entries). Two runs on the same input produce byte-identical archives.
-// ---------------------------------------------------------------------------
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
   for (let n = 0; n < 256; n++) {
@@ -187,10 +187,8 @@ function crc32(/** @type {Buffer} */ buf) {
 const DOS_TIME = 0;
 const DOS_DATE = 0x0021;
 
-// ---------------------------------------------------------------------------
 // Assemble: collect payload entries, then inject the self-describing manifest
 // (sorted position computed after the manifest exists).
-// ---------------------------------------------------------------------------
 const manifestFiles = files.map(f => ({
   path: f.relPath,
   sha256: crypto.createHash('sha256').update(fs.readFileSync(f.absPath)).digest('hex'),

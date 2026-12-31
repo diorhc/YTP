@@ -82,9 +82,7 @@ describe('Performance Baselines & Measured Overhead', () => {
     tracker?.restore();
   });
 
-  // ---------------------------------------------------------------------------
   // Negative Controls: Prove the measurement harness catches faults
-  // ---------------------------------------------------------------------------
   describe('Negative Controls (harness validation)', () => {
     test('negative control: harness catches failing init and does not count as success', () => {
       const faultyInit = () => {
@@ -131,9 +129,7 @@ describe('Performance Baselines & Measured Overhead', () => {
     });
   });
 
-  // ---------------------------------------------------------------------------
   // Real Baseline: OFF vs ON under verified execution
-  // ---------------------------------------------------------------------------
   test('executes off vs on baseline and records metrics with logical budgets', async () => {
     // 1. Baseline OFF: Bare YouTube DOM without userscript
     setupYouTubeDom();
@@ -192,6 +188,14 @@ describe('Performance Baselines & Measured Overhead', () => {
     // navigation cycles under test, so wait for the real post-boot marker and
     // then for a settled microtask/timer queue.
     await waitForMainExecDone(window);
+    await settlePendingWork();
+
+    // Warm-up transition: the first page transition mounts route-scoped UI
+    // (dock buttons and their hover popovers). Settling it before the baseline
+    // makes those one-time registrations part of `before`, so the measured
+    // cycles reflect steady-state navigation rather than the first mount.
+    window.dispatchEvent(new CustomEvent('yt-navigate-start'));
+    window.dispatchEvent(new CustomEvent('yt-navigate-finish'));
     await settlePendingWork();
     const listenersSettled = tracker.getTotalCount();
 

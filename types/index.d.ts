@@ -1,29 +1,13 @@
 /**
- * YouTube+ Userscript: global type definitions
- *
- * Type surface for `window.*` properties installed by the
- * ~37 ES2020 modules concatenated into youtube.user.js. This file
- * is the single source of truth for the global namespace; the
- * legacy src/types.d.ts (which duplicated and diverged from this
- * file) has been removed.
- *
- * Conventions:
- *   - Interfaces use the runtime global name (YouTubeUtils, not
- *     YouTubeUtilsAPI) so `var X: X` declarations and `Window`
- *     property types all reference the same identifier.
- *   - Where two source files declare overlapping interfaces, the more
- *     specific definition wins.
- *   - Every interface that also appears on `Window` lives in one
- *     place. Property additions are made to the interface, not
- *     duplicated into the Window declaration.
- *   - Dynamic host objects are typed with the members the code reads;
- *     a caller that reaches a name outside that shape casts at the use site.
+ * Types of the `window.*` globals the modules install. Interfaces carry the
+ * runtime global's name; members go into the interface, not into `Window`.
+ * Dynamic host objects list only the members the code reads.
  */
 
 export {};
 
 declare global {
-  /** Tabview page-realm tick function, shared across realms (main.js). */
+  /** Tabview page-realm tick function, shared across realms (basic.js). */
   var nextBrowserTick:
     | (((callback: () => void) => void) & { version?: number })
     | undefined;
@@ -65,15 +49,19 @@ declare global {
       opts?: { scope?: 'page' | 'session' }
     ): ReturnType<typeof setTimeout> | number;
     unregisterTimeout?(id: ReturnType<typeof setTimeout> | number): void;
+    clearTimeout(id: ReturnType<typeof setTimeout> | number): void;
+    clearInterval(id: ReturnType<typeof setTimeout> | number): void;
     registerAnimationFrame(id: number, opts?: { scope?: 'page' | 'session' }): number;
+    requestFrame(fn: FrameRequestCallback, opts?: { scope?: 'page' | 'session' }): number;
     unregisterAnimationFrame?(id: number): void;
-    register(cb: () => void): void;
+    register(cb: () => void, opts?: { scope?: "page" | "session" }): void;
     unregister?(cb: () => void): void;
     unregisterObserver?(observer: MutationObserver | IntersectionObserver | ResizeObserver): void;
     unregisterListener?(key: symbol | null): void;
     cleanup(): void;
     disconnectForElement?(el: Element): void;
     disconnectSubtree?(root: Node): void;
+    disconnectTransientSubtree?(root: Node): void;
     disconnectObserver?(observer: MutationObserver | IntersectionObserver | ResizeObserver): void;
     getListenerStats?(): { active: number; registeredTotal: number };
     onNavigateStart(cb: () => void): () => void;
@@ -136,8 +124,6 @@ declare global {
       error: (...args: unknown[]) => void;
       [key: string]: unknown;
     };
-    /** Which host classes the bundle runs modules on (see the build prologue). */
-    hostPolicy?: YouTubePlusHostPolicy;
     // ----- DOM helpers -----
     $: (selector: string, ctx?: Element | Document) => Element | null;
     $$: (selector: string, ctx?: Element | Document) => Element[];
@@ -179,7 +165,7 @@ declare global {
     openSafe?: (rawUrl: string, target?: string) => boolean;
     onDomReady: (cb: () => void) => void;
     /** Publishes feature-internal test hooks on a facade when the test flag is on. */
-    exposeTestHooks?: (facade: object, hooks: Record<string, unknown>) => void;
+    exposeTestHooks?: (facadeName: string, hooks: Record<string, unknown>) => void;
 
     // ----- Utilities -----
     debounce: <T extends (...args: never[]) => unknown>(
@@ -207,6 +193,7 @@ declare global {
     }) => Promise<boolean>;
     renderTemplateClone: (container: Element, html: string | unknown) => void;
     escapeHTML: (input: string) => string;
+    renderIcon: (name: string, size?: number) => string;
     escapeHTMLAttribute?: (str: string) => string;
     isValidURL?: (url: string) => boolean;
     safeMerge?: (
@@ -219,16 +206,12 @@ declare global {
     isChannelPage?: (urlLike?: string) => boolean;
     formatTime?: (seconds: number) => string;
     isEditableTarget?: (target: EventTarget | null | undefined) => boolean;
-    isEditableActiveElement: (
-      enhancer?: { isEditableTarget?: (target: EventTarget | null | undefined) => boolean } | null
-    ) => boolean;
     registerListenerSafe?: (
       target: EventTarget,
       type: string,
       handler: EventListenerOrEventListenerObject,
       opts?: AddEventListenerOptions | boolean | { owner?: HTMLElement; [key: string]: unknown }
     ) => unknown;
-    createExperimentalNavClickHandler?: (attachSettingsHandler: () => void) => (e: Event) => void;
     createIsRelevantRoute: (options?: {
       watch?: boolean;
       shorts?: boolean;
@@ -243,11 +226,29 @@ declare global {
     createHTML: (html: string) => string;
     logError: (module: string, message: string, error: Error | unknown) => void;
     logSuppressed: (error: unknown, module: string, message?: string) => void;
+    /** Builds the `logS` suppressor bound to a module name. */
+    makeLogS: (moduleName: string) => (error: unknown, label?: string) => void;
+    /** Assembles a YouTube InnerTube endpoint URL (see utils.js). */
+    buildInnerTubeUrl: (
+      endpoint: string,
+      options?: { key?: string | null; prettyPrint?: boolean }
+    ) => string;
     normalizeSuppressedError: (error: unknown) => Error;
     isStudioPage?: () => boolean;
 
     // ----- Settings modal detection (utils.js) -----
     isSettingsModalOpen: () => boolean;
+
+    // ----- Scroll registry (utils.js) -----
+    ScrollManager: {
+      addScrollListener(
+        el: Element,
+        handler: () => void,
+        opts?: Record<string, unknown>
+      ): () => void;
+      removeAllListeners(el: Element): void;
+      size(): number;
+    };
 
     // ----- Route matching (utils.js) -----
     isYouTubeDomain: () => boolean;
@@ -255,6 +256,9 @@ declare global {
     isStudioDomain: () => boolean;
     getHostname: () => string;
     isWatchRoute: () => boolean;
+    isLiveWatchRoute: () => boolean;
+    getShortsPlayer: () => HTMLElement | null;
+    getShortsReel: () => Element | null;
     isShortsRoute: () => boolean;
     isChannelRoute: () => boolean;
     getRoute: () => YouTubePlusRoute;
@@ -298,6 +302,50 @@ declare global {
 
     /** Full page load of a URL. */
     navigateTo: (url: string) => void;
+    navigateReplace: (url: string) => void;
+
+    /**
+     * Session-lifetime global shortcut (non-feature code). Returns an
+     * idempotent release. `combo` may be a function so a settings change is
+     * picked up without re-registering; a function may resolve to an array of
+     * combinations (one registration, several accepted key sets).
+     */
+    hotkey: (
+      combo:
+        | YouTubePlusHotkeyCombo
+        | (() => YouTubePlusHotkeyCombo | YouTubePlusHotkeyCombo[] | null | undefined),
+      fn: (event: KeyboardEvent) => void,
+      opts?: YouTubePlusHotkeyOptions
+    ) => () => void;
+    /** Labels of the live registrations that claim `combo`. */
+    hotkeyOwners: (
+      combo: YouTubePlusHotkeyCombo | null | undefined,
+      excludeLabel?: string
+    ) => string[];
+    /** Combinations claimed by more than one live registration. */
+    getHotkeyConflicts: () => YouTubePlusHotkeyConflict[];
+    /**
+     * Notify the user that the combination just configured is already handled by
+     * another function (`ownerLabel` names the function being edited).
+     */
+    warnHotkeyConflict: (
+      combo: YouTubePlusHotkeyCombo | null | undefined,
+      ownerLabel: string
+    ) => void;
+
+    // ----- SPA navigation (utils.js is the single source) -----
+    /** Phase-filtered listener for the 'yp-navigate' event. */
+    navListener: (fn: (detail: YouTubePlusNavigateDetail) => void, phase: string) => EventListener;
+    /**
+     * Subscribe to SPA navigation phases: 'start' (the page is being left) or
+     * 'finish' (the URL changed and the page data is ready), 'all' for both.
+     * `scope: 'session'` keeps it for the page lifetime instead of one
+     * navigation. Returns an idempotent unsubscribe.
+     */
+    onNavigate: (
+      fn: (detail: YouTubePlusNavigateDetail) => void,
+      opts?: { phase?: 'start' | 'finish' | 'all'; scope?: 'page' | 'session' }
+    ) => () => void;
 
     // ----- Storage -----
     storage: {
@@ -320,13 +368,10 @@ declare global {
 
     // ----- i18n shortcut -----
     i18n?: YouTubePlusI18n;
+    /** Pre-3.0 storage key registry (migrations.js). */
+    migrations?: YouTubePlusMigrations;
 
     // ----- Observers / schedulers -----
-    ObserverRegistry?: {
-      track(key?: string, observer?: unknown): void;
-      untrack(key?: string): void;
-      loadFeatureEnabled: (featureKey: string, defaultValue?: boolean) => boolean;
-    };
     createRetryScheduler?: (
       opts: {
         check: () => boolean;
@@ -407,72 +452,6 @@ declare global {
   type YouTubePlusErrorBoundary = YouTubeErrorBoundary;
 
   // -------------------------------------------------------------------------
-  // YouTubePerformance (performance.js)
-  // -------------------------------------------------------------------------
-
-  interface YouTubePerformance {
-    mark(name: string): void;
-    measure(name: string, startMark: string, endMark?: string): number;
-    timeFunction: (name: string, fn: (...args: never[]) => unknown) => (...args: never[]) => unknown;
-    timeAsyncFunction: (name: string, fn: (...args: never[]) => Promise<unknown>) => (...args: never[]) => Promise<unknown>;
-    recordMetric(name: string, value: number, metadata?: Record<string, unknown>): void;
-    getStats(metricName?: string): Record<string, unknown> | null;
-    exportMetrics?(): string;
-    exportToFile?(filename?: string): boolean;
-    clearMetrics(): void;
-    monitorMutations?(element: Element, name: string): MutationObserver | null;
-    getPerformanceEntries?(type: string): PerformanceEntry[];
-    getMemoryUsage?(): {
-      usedJSHeapSize: number;
-      totalJSHeapSize: number;
-      jsHeapSizeLimit: number;
-      usedPercent: string;
-    } | null;
-    trackMemory?(): void;
-    checkThresholds?(
-      thresholds: Record<string, number>
-    ): Array<{ metric: string; threshold: number; actual: number; exceeded: number }>;
-    aggregateByPeriod?(periodMs?: number): Array<Record<string, unknown>>;
-    config: {
-      enabled: boolean;
-      sampleRate?: number;
-      storageKey?: string;
-      metricsRetention?: number;
-      enableConsoleOutput?: boolean;
-      logLevel?: string;
-      [key: string]: unknown;
-    };
-    RAFScheduler?: { schedule(callback: () => void): () => void; cancelAll(): void };
-    LazyLoader?: {
-      create(options: Record<string, unknown>): {
-        observe(el: Element): void;
-        unobserve(el: Element): void;
-        disconnect(): void;
-      };
-      disconnectAll(): void;
-    };
-    DOMBatcher?: {
-      batch(container: Element, elements: Element[]): void;
-      flush(): void;
-      clear(container: Element): void;
-    };
-    ElementCache?: {
-      get(el: Element, key: string): unknown;
-      set(el: Element, key: string, val: unknown): void;
-      has(el: Element, key: string): boolean;
-      delete(el: Element, key: string): void;
-    };
-    ObserverRegistry: {
-      track(key?: string, observer?: unknown): void;
-      untrack(key?: string): void;
-      getStats(): { active: number; peak: number; created: number; disconnected: number };
-      reset(): void;
-      dump(): { observers: { active: number; peak: number; created: number; disconnected: number }; cleanup: unknown };
-    };
-    [key: string]: unknown;
-  }
-
-  // -------------------------------------------------------------------------
   // DTOs (i18n.js): the shapes the delivery pipeline actually exchanges.
   // -------------------------------------------------------------------------
 
@@ -548,12 +527,8 @@ declare global {
 
   interface YouTubePlusConfig {
     enabled: boolean;
-    downloaders: { y2mate: boolean; xbbuddy: boolean };
     debug?: boolean;
     communityWritesEnabled?: boolean;
-    performance?: { sampleRate?: number };
-    performanceSampleRate?: number;
-    perfSampleRate?: number;
     settings?: Record<string, unknown>;
     rebuildDownloadDropdown?: () => void;
   }
@@ -603,17 +578,28 @@ declare global {
    * tabview DOM internals: reads come from shared attributes, writes are
    * forwarded to the page-context core, which applies them under its own locks.
    */
+  interface YouTubePlusUpdate {
+    /** One metadata request; resolves through the About-section status text. */
+    check: () => void;
+    /** Localised time of the last answered check; empty before the first one. */
+    lastCheckLabel: () => string;
+  }
+
+  /**
+   * Release surface carries only the members other modules call. The rest are
+   * handed to unit tests through U.exposeTestHooks and stripped from the build.
+   */
   interface YouTubePlusMain {
-    communicationKey: () => string;
-    isEnabled: () => boolean;
+    communicationKey?: () => string;
+    isEnabled?: () => boolean;
     /** True once the overlay has been mounted for the current page. */
-    isReady: () => boolean;
+    isReady?: () => boolean;
     /** Currently selected tab, or null when tabview is not mounted. */
-    getActiveTab: () => YouTubePlusTabId | string | null;
+    getActiveTab?: () => YouTubePlusTabId | string | null;
     /** The tab ids this build ships. */
-    getTabs: () => YouTubePlusTabId[];
+    getTabs?: () => YouTubePlusTabId[];
     /** Select a tab. Returns false when the command could not be dispatched. */
-    switchToTab: (tab: YouTubePlusTabId | string) => boolean;
+    switchToTab?: (tab: YouTubePlusTabId | string) => boolean;
     /**
      * Render the comments tab once so YouTube loads it, then restore the
      * prior tab. Runs under the core's keep-comments-scroller lock; callers
@@ -621,15 +607,17 @@ declare global {
      */
     preloadComments: () => boolean;
     /** Release the keep-comments-scroller lock taken by preloadComments(). */
-    releaseCommentsScroller: () => boolean;
+    releaseCommentsScroller?: () => boolean;
     /** Expand the live chat frame and repair an unloaded chat iframe. */
     expandLiveChat: () => boolean;
+    /** Open the playlist, or the engagement panel this page last showed. */
+    openSide: (kind: 'playlist' | 'panel') => boolean;
     /** Collapse the live chat frame. */
-    collapseLiveChat: () => boolean;
+    collapseLiveChat?: () => boolean;
     /** Subscribe to tab switches. Returns an unsubscribe function. */
-    onTabChange: (cb: (detail: { tab: string | null }) => void) => () => void;
+    onTabChange?: (cb: (detail: { tab: string | null }) => void) => () => void;
     /** Fires once the page-context command bridge is installed. */
-    onReady: (cb: (detail: { tabs: string[] }) => void) => () => void;
+    onReady?: (cb: (detail: { tabs: string[] }) => void) => () => void;
   }
 
   interface YouTubePlusScreenshotFeatureDescriptor {
@@ -669,11 +657,33 @@ declare global {
       handler: (ev: Event, target: Element) => void,
       opts?: AddEventListenerOptions
     ) => () => void;
+    /**
+     * SPA navigation hook owned by the feature: 'start' (leaving the page) or
+     * 'finish' (URL changed, page data ready), 'all' for both; defaults to
+     * 'finish'. Released when the feature stops.
+     */
+    onNavigate: (
+      fn: (detail: YouTubePlusNavigateDetail) => void,
+      opts?: { phase?: 'start' | 'finish' | 'all' }
+    ) => () => void;
+    /**
+     * Global shortcut owned by the feature (one shared keydown listener for the
+     * whole page). The combination may be a function so a changed setting is
+     * picked up without re-registering; a function may resolve to an array of
+     * combinations. Released when the feature stops.
+     */
+    hotkey: (
+      combo:
+        | YouTubePlusHotkeyCombo
+        | (() => YouTubePlusHotkeyCombo | YouTubePlusHotkeyCombo[] | null | undefined),
+      fn: (event: KeyboardEvent) => void,
+      opts?: YouTubePlusHotkeyOptions
+    ) => () => void;
     observe: <T extends MutationObserver | IntersectionObserver | ResizeObserver>(observer: T) => T;
     timeout: (fn: () => void, ms: number) => () => void;
     interval: (fn: () => void, ms: number) => () => void;
     frame: (fn: FrameRequestCallback) => () => void;
-    style: (styleId: string, css: string) => () => void;
+    style: (styleId: string, css?: string) => () => void;
     own: <E extends Element>(el: E) => E;
     onDispose: (fn: () => void) => () => void;
     scope: () => YouTubePlusFeatureContext;
@@ -694,6 +704,51 @@ declare global {
     | 'music'
     | 'studio'
     | 'other';
+
+  /** Payload of the single 'yp-navigate' event emitted by utils.js. */
+  interface YouTubePlusNavigateDetail {
+    phase: 'start' | 'finish';
+    route: YouTubePlusRoute;
+    href: string;
+    videoId: string | null;
+  }
+
+  /**
+   * One global shortcut. `match: 'key-or-code'` also accepts the physical key
+   * that produces the character, so a non-Latin layout still triggers it.
+   */
+  interface YouTubePlusHotkeyCombo {
+    key?: string | string[];
+    code?: string | string[];
+    ctrlKey?: boolean;
+    altKey?: boolean;
+    shiftKey?: boolean;
+    metaKey?: boolean;
+    match?: 'key' | 'code' | 'key-or-code';
+    /**
+     * 'exact' (default) requires the unset modifiers to be up; 'at-least' only
+     * requires the ones set to true.
+     */
+    modifiers?: 'exact' | 'at-least';
+  }
+
+  interface YouTubePlusHotkeyOptions {
+    /** Fire while a text field is focused (default false). */
+    allowInInputs?: boolean;
+    /** Fire on auto-repeat keydown events (default false). */
+    ignoreRepeat?: boolean;
+    /** Call preventDefault on a match (default true). */
+    preventDefault?: boolean;
+    /** Stop the event from reaching the page (default false). */
+    stopPropagation?: boolean;
+    /** Name shown in conflict reports; defaults to the feature id. */
+    label?: string;
+  }
+
+  interface YouTubePlusHotkeyConflict {
+    combo: string;
+    labels: string[];
+  }
 
   interface YouTubePlusLifecycleFeature {
     id: string;
@@ -730,6 +785,30 @@ declare global {
     get: (id: string) => YouTubePlusScreenshotFeatureDescriptor | null;
     has: (id: string) => boolean;
     list: () => YouTubePlusScreenshotFeatureDescriptor[];
+    /** Session-lifetime global shortcut (see `YouTubeUtils.hotkey`). */
+    hotkey: (
+      combo:
+        | YouTubePlusHotkeyCombo
+        | (() => YouTubePlusHotkeyCombo | YouTubePlusHotkeyCombo[] | null | undefined),
+      fn: (event: KeyboardEvent) => void,
+      opts?: YouTubePlusHotkeyOptions
+    ) => () => void;
+    hotkeyOwners: (
+      combo: YouTubePlusHotkeyCombo | null | undefined,
+      excludeLabel?: string
+    ) => string[];
+    getHotkeyConflicts: () => YouTubePlusHotkeyConflict[];
+    /** Uppercased `KeyboardEvent.key` → `KeyboardEvent.code` (page-realm data). */
+    hotkeyKeyCodes: Record<string, string>;
+    /** Shared key→code derivation. */
+    hotkeyKeyToCode: (key: string) => string;
+    /** Shared combination matcher used by the dispatcher and page-realm mirrors. */
+    matchesHotkey: (
+      combo: YouTubePlusHotkeyCombo | null | undefined,
+      event: KeyboardEvent | null | undefined
+    ) => boolean;
+    /** The single editable-target check used by the hotkey dispatcher. */
+    isEditableTarget: (target: EventTarget | null | undefined) => boolean;
   }
 
   interface YouTubePlusVisionDockHost {
@@ -793,11 +872,15 @@ declare global {
   interface YouTubePlusSpeedControl {
     addButton: (enhancer: unknown, controls?: unknown) => void;
     removeClassicButton?: () => void;
-    changeSpeed: (enhancer: unknown, speed: number | string) => void;
+    changeSpeed: (enhancer: unknown, speed: number | string, opts?: { silentIndicator?: boolean }) => void;
     applyCurrentSpeed: (enhancer: unknown) => void;
     setupVideoObserver: (enhancer: unknown) => void;
     showSpeedIndicator: (enhancer: unknown, speed: number) => void;
-    adjustSpeedByStep: (enhancer: unknown, direction: number) => void;
+    adjustSpeedByStep: (
+      enhancer: unknown,
+      direction: number,
+      opts?: { silentIndicator?: boolean }
+    ) => number | null | undefined | void;
     refreshVisibility: (enabled: boolean) => void;
     registerHotkeys: (enhancer: unknown) => void;
     /** The Speed Control module owns the speed state;
@@ -853,24 +936,6 @@ declare global {
     [key: string]: unknown;
   }
 
-  interface YouTubePlusUpdate {
-    compareVersions: (a: string, b: string) => number;
-    parseMetadata: (content: unknown) => {
-      version: string | null;
-      description: string;
-      downloadUrl: string;
-      changelog?: string;
-    };
-    formatTimeAgo: (timestamp: number | null | undefined) => string;
-    saveSettings: () => void;
-    loadSettings: () => void;
-    checkForUpdates: (force?: boolean, retryCount?: number) => Promise<void>;
-    UPDATE_CONFIG: Record<string, unknown>;
-    updateState: Record<string, unknown>;
-    init: () => void;
-    [key: string]: unknown;
-  }
-
   interface YouTubePlusEndscreen {
     // Test-only surface (not public API): internal entry points and state
     // accessors for the end-screen remover.
@@ -883,25 +948,6 @@ declare global {
     };
   }
 
-  interface YouTubePlusPerformanceMode {
-    // Test-only surface (not public API): the route-scoped page-cost
-    // reductions and their entry points.
-    testHooks?: {
-      MASTER_KEY: string;
-      PARTS: ReadonlyArray<{
-        id: string;
-        setting: string;
-        styleId: string | null;
-        routeKey: string;
-        routes: YouTubePlusRoute[];
-      }>;
-      CSS: Readonly<Record<string, string>>;
-      masterOn: () => boolean;
-      partOn: (key: string) => boolean;
-      syncAll: () => void;
-    };
-  }
-
   interface YouTubePlusAnimations {
     // Test-only surface (not public API).
     testHooks?: {
@@ -909,7 +955,6 @@ declare global {
       STYLE_ID: string;
       ROUTES: YouTubePlusRoute[];
       CSS: string;
-      performanceModeOn: () => boolean;
     };
   }
 
@@ -934,7 +979,7 @@ declare global {
     init: () => void;
     cleanup: () => void;
     DESCRIPTOR?: import('../src/feature-registry').FeatureDescriptor;
-    openStatsModal?: (type: string, videoId: string) => void;
+    openStatsModal?: (type: string, videoId: string, anchor?: Element | null) => void;
     initVideoStats?: () => void;
     ensureShortsStatsButton?: () => void;
     getPageVideoStats?: () => Record<string, unknown> | null;
@@ -1152,8 +1197,11 @@ declare global {
       extractShortsId: (href: string) => string | null;
       getVideoThumbnailUrls: (videoId: string) => { primary: string; fallback: string };
     };
-    getShortsThumbnailUrls: (videoId: string) => { primary: string; fallback: string };
-    showImageModal: (url: string) => void;
+    showImageModal: (
+      url: string,
+      anchor?: Element | null,
+      picture?: HTMLImageElement | null
+    ) => void;
     /** Register a deduped click handler for a dock button; returns its disposer. */
     registerDockButtonListener: (
       button: HTMLElement,
@@ -1197,30 +1245,6 @@ declare global {
     resolveMusicContainers?: () => Element[];
     invalidateMusicContainersCache?: () => void;
     getUniversalScrollContainer?: () => Element | null;
-    [key: string]: unknown;
-  }
-
-  // -------------------------------------------------------------------------
-  // YouTubePlusPlaylistSearch (playlist-search.js): playlist page detection
-  // -------------------------------------------------------------------------
-
-  interface YouTubePlusPlaylistSearch {
-    isPlaylistPage: () => boolean;
-    shouldRunOnThisPage: () => boolean;
-    isRelevantRoute: () => boolean;
-    getCurrentPlaylistId: () => string | null;
-    getPlaylistDisplayName: (playlistPanel: Element | HTMLElement, listId: string) => string;
-    getPlaylistContext: () => Record<string, unknown> | null;
-    deleteSelectedItems?: () => Promise<void>;
-    removeItemViaMenu?: (
-      item: Element,
-      opts?: { token?: { item: Element; videoId: string; itemsRoot: Element } }
-    ) => Promise<{
-      status: 'unconfirmed' | 'failed' | 'cancelled' | 'unknown' | 'not_removed';
-      clicked: boolean;
-      detail?: string;
-    }>;
-    cancelBatchDeletion?: () => void;
     [key: string]: unknown;
   }
 
@@ -1273,8 +1297,6 @@ declare global {
       videoId?: string,
       scope?: YouTubePlusFeatureContext
     ) => void;
-    readResumeEntries: () => Map<string, ResumeEntry>;
-    stageResumeEntry: (videoId: string, seconds: number) => void;
     initResume?: () => void;
     [key: string]: unknown;
   }
@@ -1291,13 +1313,6 @@ declare global {
       handler: Function,
       options?: object
     ) => () => void;
-    undelegate: (
-      parent: Element | Document,
-      eventType: string,
-      selector: string,
-      handler: Function,
-      options?: object
-    ) => void;
     on: (
       parent: Element | Document,
       eventType: string,
@@ -1332,7 +1347,6 @@ declare global {
   interface YouTubeSafeDOM {
     setInnerHTML?: (element: Element, html: string) => void;
     createHTML(html: string): string;
-    createSafeHTML(html: string): string;
     createFragment(html: string): DocumentFragment;
     sanitizeHTML(html: string): string;
     setHTML(element: Element, html: string, options?: { sanitize?: boolean }): void;
@@ -1341,14 +1355,11 @@ declare global {
     escapeHTML(text: string): string;
     createTrustedHTML(html: string): string;
     createTrustedScript(text: string): string | null;
-    getTrustedTypesPolicy(): unknown;
     sanitizeAttribute(name: string, value: string): string | null;
     setAttributeSafe(element: Element, name: string, value: string): void;
     isSafeUrl(url: string): boolean;
     /** @deprecated Use a module-local helper. */
     isValidVideoId(id: string): boolean;
-    /** @deprecated Sanitize via the HTML allowlist path instead. */
-    sanitizeText(text: string): string;
   }
 
   // -------------------------------------------------------------------------
@@ -1376,10 +1387,8 @@ declare global {
     getAll(selector: string): Element[];
     waitForElement(selector: string, timeout?: number, parent?: Element | Document): Promise<Element | null>;
 
-    // Internal fields used by the DOMCache class (not part of the
-    // public API, but referenced by the wait/retry helpers).
+    // Internal helper used by the wait/retry helpers.
     initSharedObserver?: () => void;
-    observerCallbacks?: Set<() => boolean>;
   }
 
   // -------------------------------------------------------------------------
@@ -1400,19 +1409,8 @@ declare global {
       callback: (mutations: MutationRecord[]) => void,
       options?: SubscriptionOptions
     ): string | null;
-    subscribe(
-      id: string,
-      callback: (mutations: MutationRecord[]) => void,
-      options?: SubscriptionOptions
-    ): string | null;
     unsubscribe(id: string | null): void;
     watchTarget(
-      id: string,
-      target: Node,
-      callback: (mutations: MutationRecord[]) => void,
-      options?: SubscriptionOptions
-    ): string | null;
-    watch(
       id: string,
       target: Node,
       callback: (mutations: MutationRecord[]) => void,
@@ -1428,6 +1426,7 @@ declare global {
     }): { stop: () => void };
     getStats(): {
       rootSubscribers: number;
+      targetSubscribers: number;
       rootObserverActive: boolean;
       managedTimers: number;
       paused: boolean;
@@ -1453,23 +1452,27 @@ declare global {
   // YouTubePlusSettingsHelpers (settings-helpers.js template HTML).
   // -------------------------------------------------------------------------
 
+  /**
+   * Release surface: the shell builders settings-modal.js calls plus the
+   * submenu state reader. Section builders reach tests via U.exposeTestHooks.
+   */
   interface YouTubePlusSettingsHelpers {
     createSettingsSidebar: (t: Function) => string;
     createMainContent: (settings: Record<string, unknown>, t: Function) => string;
-    createSettingsItem: (
+    createSettingsItem?: (
       label: string,
       description: string,
       setting: string,
       checked: boolean
     ) => string;
-    createSettingsSelect: (
+    createSettingsSelect?: (
       label: string,
       description: string,
       setting: string,
       value: string | number,
       options: Array<{ value: string | number; label: string }>
     ) => string;
-    createDownloadSiteOption: (
+    createDownloadSiteOption?: (
       site: {
         key: string;
         name: string;
@@ -1480,13 +1483,13 @@ declare global {
       },
       t: Function
     ) => string;
-    createAdvancedSettingsSection: (settings: Record<string, unknown>, t: Function) => string;
-    createExperimentalSettingsSection: (settings: Record<string, unknown>, t: Function) => string;
-    createBasicSettingsSection: (settings: Record<string, unknown>, t: Function) => string;
+    createAdvancedSettingsSection?: (settings: Record<string, unknown>, t: Function) => string;
+    createExperimentalSettingsSection?: (settings: Record<string, unknown>, t: Function) => string;
+    createBasicSettingsSection?: (settings: Record<string, unknown>, t: Function) => string;
     readSubmenuExpanded: (key: string) => boolean | null;
-    buildScreenshotSettingsHTML: (settings: Record<string, unknown>, t: Function) => string;
-    createVotingSection: (settings: Record<string, unknown>, t: Function) => string;
-    getMusicSettings: () => Record<string, unknown>;
+    buildScreenshotSettingsHTML?: (settings: Record<string, unknown>, t: Function) => string;
+    createVotingSection?: (settings: Record<string, unknown>, t: Function) => string;
+    getMusicSettings?: () => Record<string, unknown>;
   }
 
   // -------------------------------------------------------------------------
@@ -1496,8 +1499,6 @@ declare global {
   interface YouTubePlusSettingsStore {
     STORAGE_KEYS: Readonly<{ main: string; all: string; music: string }>;
     DEFAULTS: Readonly<Record<string, unknown>>;
-    MUSIC_DEFAULTS: Readonly<Record<string, unknown>>;
-    FEATURE_DEFAULTS: Readonly<Record<string, unknown>>;
     KEY_REGISTRY: ReadonlySet<string>;
     load: () => Record<string, unknown>;
     save: (settings: Record<string, unknown> | null | undefined) => void;
@@ -1506,15 +1507,17 @@ declare global {
     set: (path: string, value: unknown) => boolean;
     update: (path: string, patch: unknown) => boolean;
     hasKey: (key: string) => boolean;
-    getFeature: (featureId: string) => Record<string, unknown>;
-    updateFeature: (featureId: string, patch: Record<string, unknown> | null | undefined) => boolean;
     getModuleSettings: (name: string) => Record<string, unknown>;
     updateModuleSettings: (name: string, patch: Record<string, unknown>) => boolean;
     hasSharedSettings: () => boolean;
+    ownsSharedSettings: () => boolean;
     moduleBridge: () => YouTubePlusSettingsStore | null;
     affectsModule: (event: unknown, name: string, alsoKeys?: string[]) => boolean;
     readGmKey: (key: string) => string | null;
     writeGmKey: (key: string, value: string) => boolean;
+    readGmValue: (key: string) => unknown;
+    writeGmValue: (key: string, value: unknown) => boolean;
+    capMapByUpdatedAt: (map: Map<string, { updatedAt: number }>, max: number) => void;
     subscribe: (pathOrFeature: string, callback: (value: unknown) => void) => () => void;
     getMusicSettings: () => Record<string, unknown>;
     updateMusicSettings: (patch: Record<string, unknown>) => boolean;
@@ -1528,12 +1531,26 @@ declare global {
   }
 
   // -------------------------------------------------------------------------
+  // YouTubePlusMigrations (migrations.js): pre-3.0 storage keys, one place.
+  // -------------------------------------------------------------------------
+
+  interface YouTubePlusMigrations {
+    LEGACY_KEYS: Readonly<Record<string, string>>;
+    MARKER_KEY: string;
+    REGISTRY: ReadonlyArray<{ id: string; from: string[]; to: string; owner: string }>;
+    /** Concrete storage key for a logical name, or null when unregistered. */
+    keyOf: (name: string, id?: string | number) => string | null;
+    runPending: () => boolean;
+    appliedIds: () => string[];
+  }
+
+  // -------------------------------------------------------------------------
   // YouTubePlusSettingsModal (settings-modal.js): modal builder/open API.
   // -------------------------------------------------------------------------
 
   interface YouTubePlusSettingsModal {
     create: (enhancer: unknown) => HTMLElement;
-    open: (enhancer: unknown) => void;
+    open: (enhancer: unknown, event?: Event) => void;
     /** Idempotent dispose of the active modal session. */
     close: () => boolean;
     /** Modal-owned UI session state: submenu states, section hints. */
@@ -1556,11 +1573,17 @@ declare global {
     initializeDownloadSites: (settings: object) => void;
     toggleDownloadSiteControls: (checkbox: HTMLInputElement) => void;
     safelySaveSettings: (settings: object) => void;
-    createFocusTrap: (container: HTMLElement) => () => void;
     applySettingLive: (setting: string, context: SettingsModalContext) => void;
+    /** Announce and schedule the theme-reload UI reaction without navigating immediately. */
+    scheduleThemeReload: (context: SettingsModalContext) => void;
     /** Swap the active nav item and make its section visible; returns the section id. */
-    activateSettingsSection: (navItem: HTMLElement, modal: HTMLElement) => string | undefined;
-    handleSidebarNavigation: (navItem: HTMLElement, modal: HTMLElement) => void;
+    activateSettingsSection: (
+      navItem: HTMLElement,
+      modal: HTMLElement,
+      onApplied?: () => void,
+      options?: { animate?: boolean }
+    ) => string | undefined;
+    handleSidebarNavigation: (navItem: HTMLElement, modal: HTMLElement) => Promise<void>;
     handleDownloadSiteToggle: (
       target: HTMLElement,
       key: string,
@@ -1584,7 +1607,7 @@ declare global {
       settings: object,
       t: Function
     ) => void;
-    // Settings-modal UI widget helpers. design-system.js keeps a lazy
+    // Settings-modal UI widget helpers. styles.js keeps a lazy
     // back-compat shim that delegates here.
     resolveModifierComboValue: (shortcut: {
       ctrlKey?: boolean;
@@ -1614,7 +1637,8 @@ declare global {
       modal: HTMLElement,
       handlers: YouTubePlusModalHandlers,
       context: SettingsModalContext,
-      translate: Function
+      translate: Function,
+      closeModal?: () => void
     ) => void;
     handleThemeOptionsClick: (
       target: HTMLElement,
@@ -1641,10 +1665,6 @@ declare global {
       settings: object,
       saveSettings: Function
     ) => void;
-    initializeDownloadCustomization: (settings: object) => void;
-    initializeDownloadSite: (settings: object, site: string) => void;
-    getDownloadSiteFallbackName: (key: string, t: Function) => string;
-    updateDownloadSiteName: (target: HTMLElement, site: string, t: Function) => void;
     rebuildDownloadDropdown: (settings: object) => void;
     handleDownloadSiteInput: (
       target: HTMLElement,
@@ -1653,8 +1673,6 @@ declare global {
       settings: object,
       t: Function
     ) => void;
-    ensureExternalDownloaderStructure: (settings: object) => void;
-    readExternalDownloaderInputs: (container: HTMLElement, settings: object) => void;
     handleExternalDownloaderSave: (
       target: HTMLElement,
       settings: object,
@@ -1662,8 +1680,6 @@ declare global {
       showNotification: Function,
       t: Function
     ) => void;
-    resetExternalDownloaderToDefaults: (settings: object) => void;
-    updateExternalDownloaderModalInputs: (container: HTMLElement, settings: object) => void;
     handleExternalDownloaderReset: (
       modal: HTMLElement,
       settings: object,
@@ -1674,7 +1690,7 @@ declare global {
   }
 
   // -------------------------------------------------------------------------
-  // YouTubePlusDesignSystem (design-system.js): theme sync, StyleManager,
+  // YouTubePlusDesignSystem (styles.js): theme sync, StyleManager,
   // the design-system token CSS bundle and the static CSS registry. The
   // settings-modal UI widget helpers live in YouTubePlusModalHandlers and
   // stay reachable here through a lazy back-compat bridge.
@@ -1683,26 +1699,22 @@ declare global {
   interface YouTubePlusDesignSystem {
     StyleManager: {
       styles: Map<string, string>;
+      /** Delivery path chosen at boot: constructed sheets, or one `<style>` each. */
+      mode: 'adopted' | 'element';
       has: (id: string) => boolean;
       get: (id: string) => string;
       add: (id: string, css: string) => void;
       remove: (id: string) => void;
       clear: () => void;
+      size: () => number;
+      ids: () => string[];
     };
     getStyle: (id: string) => string;
+    isStylesReady: () => boolean;
     resolveTheme: () => 'dark' | 'light';
     syncTheme: () => void;
     applyThemeVariant: (explicitVariant?: string, explicitStyle?: string) => void;
     getThemeVariant: () => 'classic' | 'vision';
-    repairStyles?: () => void;
-    inspectStyles?: () => {
-      hostPresent: boolean;
-      hostConnected: boolean;
-      hostTextLength: number;
-      expectedTextLength: number;
-      registeredStyleIds: string[];
-      textMatchesExpected: boolean;
-    };
     // Back-compat bridge (lazy delegation to YouTubePlusModalHandlers):
     resolveModifierComboValue: YouTubePlusModalHandlers['resolveModifierComboValue'];
     formatModifierComboLabel: YouTubePlusModalHandlers['formatModifierComboLabel'];
@@ -1740,24 +1752,28 @@ declare global {
     trackId?: string;
   }
 
+  /**
+   * Release surface keeps only openModal (called by shorts.js); the rest are
+   * internal entry points handed to tests via U.exposeTestHooks.
+   */
   interface YouTubePlusDownload {
-    downloadVideo(options?: DownloadOptions): Promise<void>;
-    downloadViaCobalt(options?: DownloadOptions): Promise<void>;
-    downloadViaDirectStream(options?: DownloadOptions): Promise<void>;
-    enqueueDownload(options: DownloadOptions): Promise<void>;
-    getSubtitles(videoId: string): Promise<SubtitleData | null>;
-    downloadSubtitle(options: SubtitleDownloadOptions): Promise<void>;
+    downloadVideo?(options?: DownloadOptions): Promise<void>;
+    downloadViaCobalt?(options?: DownloadOptions): Promise<void>;
+    downloadViaDirectStream?(options?: DownloadOptions): Promise<void>;
+    enqueueDownload?(options: DownloadOptions): Promise<void>;
+    getSubtitles?(videoId: string): Promise<SubtitleData | null>;
+    downloadSubtitle?(options: SubtitleDownloadOptions): Promise<void>;
     openModal(): void;
-    init(): void;
-    isHttpUrl(url: string): boolean;
-    isHttpsUrl(url: string): boolean;
-    DownloadConfig: Record<string, unknown>;
+    init?(): void;
+    isHttpUrl?(url: string): boolean;
+    isHttpsUrl?(url: string): boolean;
+    DownloadConfig?: Record<string, unknown>;
     DESCRIPTOR?: YouTubePlusFeatureDescriptor;
     /** POT hook lifecycle (session-once): exported for lifecycle tests. */
-    _installPotHooksOnce(): void;
+    _installPotHooksOnce?(): void;
     /** Transport primitives: exported for cancel/lifecycle tests. */
-    gmXmlHttpRequest(options: Record<string, unknown>): Promise<unknown>;
-    downloadBlobFromUrl(options?: {
+    gmXmlHttpRequest?(options: Record<string, unknown>): Promise<unknown>;
+    downloadBlobFromUrl?(options?: {
       url?: string;
       converter?: { referer?: string };
       onProgress?: ((p: unknown) => void) | null;
@@ -1939,7 +1955,7 @@ declare global {
   }
 
   // -------------------------------------------------------------------------
-  // Browser extension targets (used by main.js for prototype-patched
+  // Browser extension targets (used by basic.js for prototype-patched
   // element shims; see `000`/`111` naming convention).
   // -------------------------------------------------------------------------
 
@@ -2060,6 +2076,11 @@ declare global {
   interface Window {
     // Browser facades
     __ytpMainExecDone__?: boolean;
+    /**
+     * The page-realm Tabview core as injectable text. build.js inlines
+     * src/tabview.js here; the sandbox bundle never compiles it as code.
+     */
+    __YTP_TABVIEW_CORE_SOURCE__?: string;
     /** Set when the basic runtime finishes its boot step. */
     __ytpBasicInitDone__?: boolean;
     /** Set once the Firefox page-side PiP bridge handled a request. */
@@ -2073,10 +2094,7 @@ declare global {
     _ytConfigHacks?: Set<(config: Record<string, unknown>) => void>;
     YouTubeUtils: YouTubeUtils;
     YouTubeSafeDOM: YouTubeSafeDOM;
-    /** Legacy escape-HTML helper some modules still probe for. */
-    YouTubeSecurityUtils?: { escapeHtml?: (value: string) => string };
     YouTubePlusErrorBoundary: YouTubeErrorBoundary;
-    YouTubePlusPerformance: YouTubePerformance;
     YouTubePlusLogger: YouTubePlusLogger;
     YouTubePlusI18n: YouTubePlusI18n;
     YouTubePlusEventDelegation: YouTubePlusEventDelegation | undefined;
@@ -2094,20 +2112,18 @@ declare global {
     YouTubePlusShorts: YouTubePlusShorts;
     YouTubePlusPlayall: YouTubePlusPlayall;
     YouTubePlusEnhanced: YouTubePlusEnhanced;
-    YouTubePlusPlaylistSearch: YouTubePlusPlaylistSearch;
     YouTubePlusReport: YouTubePlusReport;
     YouTubePlusTimeLoop: YouTubePlusTimeLoop;
     YouTubePlusTimeResume: YouTubePlusTimeResume;
     YouTubePlusComment: YouTubePlusComment;
-    YouTubePlusUpdate: YouTubePlusUpdate;
     YouTubePlusEndscreen: YouTubePlusEndscreen;
-    YouTubePlusPerformanceMode: YouTubePlusPerformanceMode;
     YouTubePlusAnimations: YouTubePlusAnimations;
     YouTubePlusTimecode: YouTubePlusTimecode;
     YouTubePlusVoting: YouTubePlusVoting;
     YouTubePlusAdBlocker: YouTubePlusAdBlocker;
     YouTubePlusHostPolicy: YouTubePlusHostPolicy;
     YouTubePlusDownload: YouTubePlusDownload;
+    YouTubePlusUpdate: YouTubePlusUpdate;
     YouTubePlusDownloadButton: {
       createDownloadButtonManager: (config: Record<string, unknown>) => {
         refreshDownloadButton(): void;
@@ -2138,17 +2154,6 @@ declare global {
     YouTubePlusCleanupManager: CleanupManager;
     YouTubePlusConfig: YouTubePlusConfig;
     YouTubePlusDebug: YouTubePlusDebug;
-    YouTubePlusScrollManager:
-      | {
-          addScrollListener(
-            el: Element,
-            handler: () => void,
-            opts?: Record<string, unknown>
-          ): () => void;
-          removeAllListeners?(el: Element): void;
-          size(): number;
-        }
-      | undefined;
     YouTubePlusConstants?: {
       DOWNLOAD_SITES: {
         EXTERNAL_DOWNLOADER: { name: string; url: string };
@@ -2159,7 +2164,6 @@ declare global {
 
     // Legacy aliases (same object, kept for backward compat)
     YouTubeErrorBoundary: YouTubeErrorBoundary;
-    YouTubePerformance: YouTubePerformance;
     YouTubeDOMCache: YouTubeDOMCache;
     YouTubeMusic: {
       saveSettings?(settings: Record<string, unknown>): void;
@@ -2172,6 +2176,8 @@ declare global {
     // and tests.
     YouTubePlusSafeDOM: YouTubeSafeDOM;
     YouTubePlusUtils: YouTubeUtils;
+    /** Builds the `logS` suppressor bound to a module name. See utils.js. */
+    YouTubePlusMakeLogS: (moduleName: string) => (error: unknown, label?: string) => void;
     YouTubeStats: YouTubePlusStats;
     waitForElement: YouTubePlusDOMCache['waitForElement'];
 
@@ -2216,13 +2222,12 @@ declare global {
     _timecodeModuleInitialized?: boolean;
     __ytpDevMode?: boolean;
     __ytpDebug__?: boolean;
-    __ytpDiagnostics?: Function;
     __ytpVideoStatsModuleInit?: boolean;
     __ytpChannelStatsModuleInit?: boolean;
     __ytpTimeInitDone__?: boolean;
     __ytpMainBootDone__?: boolean;
+    __ytpMotionYouTubeInit?: boolean;
     _enhancedInitialized?: boolean;
-    _playlistSearchInitialized?: boolean;
     __ytp_history_wrapped?: boolean;
     /** Set by the unit-test harness; gates facade.testHooks exposure (utils.js). */
     __YTP_TEST_HOOKS__?: true;
@@ -2277,9 +2282,9 @@ n   * GM_* variants by the owner-capability storage adapter in voting.js.
   function GM_addStyle(css: string): void;
   function GM_getResourceText(name: string): string | null;
   /**
-   * Tampermonkey-specific API used by src/main.js to inject the
+   * Tampermonkey-specific API used by src/basic.js to inject the
    * page-context boot body. Not part of the standard GM_* surface;
-   * declared here because main.js depends on it.
+   * declared here because basic.js depends on it.
    */
   function GM_addElement(tagName: string, attrs?: Record<string, string | undefined>): HTMLElement;
   function GM_addElement(
@@ -2333,8 +2338,6 @@ n   * GM_* variants by the owner-capability storage adapter in voting.js.
   // above) and a value declaration (var below).
   var YouTubeUtils: YouTubeUtils;
   var YouTubePlusLogger: YouTubePlusLogger;
-  var YouTubePerformance: YouTubePerformance;
-  var YouTubePlusPerformance: YouTubePerformance;
   var YouTubeErrorBoundary: YouTubeErrorBoundary;
   var YouTubePlusErrorBoundary: YouTubeErrorBoundary;
   var YouTubePlusI18n: YouTubePlusI18n;
@@ -2343,11 +2346,85 @@ n   * GM_* variants by the owner-capability storage adapter in voting.js.
   var YouTubePlusDOMCache: YouTubeDOMCache;
   var YouTubePlusCleanupManager: CleanupManager;
   var YouTubeSafeDOM: YouTubeSafeDOM;
+
+  // ----- Motion engine (src/styles.js `@motion-core`, docs §3.4) -----
+  type MotionSpringPair = [number, number];
+  interface MotionPlayOptions {
+    duration?: number;
+    delay?: number;
+    easing?: string;
+    hold?: boolean;
+    backwards?: boolean;
+    composite?: CompositeOperation;
+  }
+  interface MotionPlayback {
+    finished: Promise<unknown>;
+    cancel: () => void;
+  }
+  interface MotionHighlightOptions {
+    item: string;
+    cls?: string;
+    hover?: boolean;
+    easing?: string;
+  }
+  interface MotionHighlight {
+    to: (el: Element | null) => void;
+    place: (el?: Element | null) => void;
+    destroy: () => void;
+  }
+  interface MotionSwapOptions {
+    axis?: 'x' | 'y';
+    dir?: number;
+    apply?: () => void;
+    box?: Element;
+    waves?: Iterable<Element>;
+  }
+  interface MotionStopOptions {
+    /** Also cancel the element's CSS animations and transitions. */
+    css?: boolean;
+  }
+  interface YouTubePlusMotion {
+    spring: (name: string) => { easing: string; duration: number };
+    tokensCss: () => string;
+    live: () => boolean;
+    play: (
+      el: Element | null | undefined,
+      frames: Keyframe[],
+      o?: MotionPlayOptions
+    ) => MotionPlayback;
+    stop: (el: Element | null | undefined, o?: MotionStopOptions) => void;
+    animations: (el: Element | null | undefined) => Animation[];
+    /** In Vision a surface given its `anchor` button grows out of it, and `exit` returns it there. */
+    enter: (
+      el: Element | null | undefined,
+      name: string,
+      anchor?: Element | null
+    ) => MotionPlayback;
+    /** `done` is skipped when an `enter` on the same element takes over. */
+    exit: (el: Element, name: string, done?: () => void) => Promise<void>;
+    /** True while an exit of this element is on screen. */
+    leaving: (el: Element | null | undefined) => boolean;
+    /** Play the exit, then close the dialog; pass a `cancel` event for Escape. */
+    dismiss: (
+      dialog: HTMLDialogElement,
+      cancelEvent?: Event | null,
+      surface?: Element | null
+    ) => void;
+    highlight: (box: Element, options: MotionHighlightOptions) => MotionHighlight;
+    slidePill: (from: Pick<Element, 'getBoundingClientRect'> | null | undefined, to: Element | null | undefined) => void;
+    wave: (list: Iterable<Element>, o?: { gap?: number; max?: number; base?: number }) => void;
+    height: (box: Element, mutate: () => void) => Promise<void>;
+    swap: (stage: Element, next: Element | null, o?: MotionSwapOptions) => Promise<void>;
+    flip: (els: Iterable<Element>, mutate: () => void) => void;
+    roll: (slot: Element, text: string, dir?: number) => void;
+    tempo: number;
+  }
+  var YouTubePlusMotion: YouTubePlusMotion;
+  function createMotion(win: Window & typeof globalThis): YouTubePlusMotion;
   var YouTubePlusMutationCoordinator: YouTubePlusMutationCoordinatorAPI;
   var YouTubePlusDesignSystem: YouTubePlusDesignSystem;
   var YouTubePlusSettingsStore: YouTubePlusSettingsStore;
   var YouTubePlusEnhanced: YouTubePlusEnhanced;
-  var YouTubePlusPlaylistSearch: YouTubePlusPlaylistSearch;
   var YouTubePlusReport: YouTubePlusReport;
   var YouTubePlusTimeLoop: YouTubePlusTimeLoop;
   var YouTubePlusTimeResume: YouTubePlusTimeResume;

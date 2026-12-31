@@ -22,7 +22,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const statsJsSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'stats.js'), 'utf8');
+const statsJsSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'stats-video.js'), 'utf8');
 
 // The dedupe/TTL implementation must be the measured
 // change — the negative security corpus and the deferred idle path stay.
@@ -59,6 +59,12 @@ function installStatsGlobals() {
       logger: { debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
       logError: jest.fn(),
       createWithErrorBoundary: jest.fn(() => fn => fn),
+      registerListenerSafe: (target, type, handler, opts) => {
+        if (target && typeof target.addEventListener === 'function') {
+          target.addEventListener(type, handler, opts);
+        }
+        return null;
+      },
       createRetryScheduler: jest.fn(() => ({ stop: jest.fn() })),
       onDomReady: cb => cb(),
       whenRelevant: jest.fn(({ onEnter }) => onEnter()),
@@ -92,7 +98,8 @@ describe('shared RYD fetch service (dedupe, TTL, bound, deadline)', () => {
     // them per test (same contract as test/stats.test.js).
     delete window.__ytpVideoStatsModuleInit;
     delete window.__ytpChannelStatsModuleInit;
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     if (!window.YouTubePlusStats) {
       // The require must not silently leave the facade
       // unset — surface the actual failure instead of a downstream TypeError.
@@ -393,36 +400,5 @@ describe('shared RYD fetch service (dedupe, TTL, bound, deadline)', () => {
     await second;
     // The expired vid-ttl entry was swept; only the fresh insert remains.
     expect(stats2.getDislikesServiceStats().cached).toBe(1);
-  });
-
-  // ── livecounts counter payload validation ─────────────────────────
-
-  describe('numbersAreValidCounts (livecounts channel counters)', () => {
-    test('accepts payloads whose numbers are finite and non-negative', () => {
-      const stats = boot();
-      expect(typeof stats.numbersAreValidCounts).toBe('function');
-      expect(stats.numbersAreValidCounts({ liveSubscriber: 0, liveViews: 12, liveVideos: 3 })).toBe(
-        true
-      );
-      expect(stats.numbersAreValidCounts({ followerCount: 5, bottomOdos: [1, 2] })).toBe(true);
-    });
-
-    test('rejects malformed payloads (NaN, negative, non-numeric, shapeless)', () => {
-      const stats = boot();
-      const badPayloads = [
-        null,
-        undefined,
-        'nope',
-        [],
-        {},
-        { liveSubscriber: Number.NaN },
-        { liveViews: -1 },
-        { liveSubscriber: '10' },
-        { followerCount: 5, bottomOdos: [1, -2] },
-      ];
-      for (const payload of badPayloads) {
-        expect(stats.numbersAreValidCounts(payload)).toBe(false);
-      }
-    });
   });
 });

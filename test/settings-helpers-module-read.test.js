@@ -43,6 +43,7 @@ function loadHelpers() {
   jest.resetModules();
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/settings-helpers.js');
   return window.YouTubePlusSettingsHelpers;
 }

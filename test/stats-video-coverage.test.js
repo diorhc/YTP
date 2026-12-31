@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  *
- * Coverage-oriented tests for src/stats.js IIFE 1 (video stats).
+ * Coverage-oriented tests for src/stats-video.js (video stats).
  * Exercises openStatsModal, displayVideoStats, duration formatting,
  * channel tab analysis, rate limiter, InnerTube fetch pipeline,
  * modal event handlers, and rendering helpers through the real module.
@@ -107,7 +107,9 @@ function setupVideoCoverageDeps() {
     value: {
       StyleManager: { add: jest.fn(), remove: jest.fn() },
       getVideoIdFromUrl: canonUtils.getVideoIdFromUrl,
+      buildInnerTubeUrl: canonUtils.buildInnerTubeUrl,
       getVideoIdFromLocation: canonUtils.getVideoIdFromLocation,
+      getShortsReel: canonUtils.getShortsReel,
       logError: jest.fn(),
       debounce: fn => fn,
       logger: { debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -119,6 +121,7 @@ function setupVideoCoverageDeps() {
       SETTINGS_KEY: 'youtube_plus_settings',
       createWithErrorBoundary: jest.fn(() => fn => fn),
       logSuppressed: jest.fn(),
+      exposeTestHooks: global.ytpExposeTestHooks,
       onDomReady: cb => cb(),
       getRoute: () => {
         const p = window.location.pathname || '/';
@@ -159,18 +162,6 @@ function setupVideoCoverageDeps() {
         }
         return `${event}-listener`;
       }),
-      createExperimentalNavClickHandler: attachSettingsHandler => {
-        const handleExperimentalNavClick = e => {
-          const navItem = e.target?.closest?.('.yp-settings-nav-item');
-          if (navItem?.dataset?.section === 'experimental') {
-            attachSettingsHandler();
-          }
-        };
-        window.YouTubeUtils.registerListenerSafe(document, 'youtube-plus-language-changed', () =>
-          attachSettingsHandler()
-        );
-        return handleExperimentalNavClick;
-      },
       createRetryScheduler: jest.fn(({ check }) => {
         try {
           if (typeof check === 'function') check();
@@ -250,6 +241,7 @@ function setupVideoCoverageDeps() {
             own: el => el,
             onDispose: jest.fn(),
             scope: () => makeCtx(),
+            onNavigate: globalThis.ytpOnNavigate,
             dispose: jest.fn(),
           });
           const ctx = makeCtx();
@@ -365,13 +357,6 @@ function installFetchMock(innertube, browse, ryd) {
         text: async () => JSON.stringify(ryd),
       };
     }
-    if (urlStr.includes('livecounts.io')) {
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({ liveSubscriber: 50000, liveViews: 9999999, liveVideos: 200 }),
-      };
-    }
     return { ok: false, status: 404 };
   });
 
@@ -391,7 +376,8 @@ describe('Stats Video Coverage Tests', () => {
     setupVideoCoverageDeps();
     fetchMock = installFetchMock(mockInnerTubeResponse(), mockBrowseResponse(), mockRydResponse());
     delete globalThis.GM_xmlhttpRequest;
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
   });
 
   afterEach(() => {
@@ -399,7 +385,7 @@ describe('Stats Video Coverage Tests', () => {
     jest.useRealTimers();
   });
 
-  // ─── openStatsModal video path ─────────────────────────────────────
+  // openStatsModal video path
 
   describe('openStatsModal video path', () => {
     test('creates modal overlay, fetches InnerTube + RYD, displays video stats', async () => {
@@ -409,11 +395,12 @@ describe('Stats Video Coverage Tests', () => {
       const overlay = document.querySelector('.stats-modal-overlay');
       expect(overlay).not.toBeNull();
 
-      // Modal has expected structure
+      // Modal has expected structure. The <dialog> is the labelled modal.
       const container = overlay.querySelector('.stats-modal-container');
       expect(container).not.toBeNull();
-      expect(container.getAttribute('role')).toBe('dialog');
-      expect(container.getAttribute('aria-modal')).toBe('true');
+      expect(overlay.tagName).toBe('DIALOG');
+      expect(overlay.open).toBe(true);
+      expect(overlay.getAttribute('aria-label')).toBe('videoStats');
 
       // Stats were rendered — check for stats grid
       const body = overlay.querySelector('.stats-modal-body');
@@ -426,6 +413,107 @@ describe('Stats Video Coverage Tests', () => {
 
       // Author handle rendered
       expect(body.innerHTML).toContain('@testauthor');
+    });
+
+    test('the modal enters as modal, cards wave, and the first render does not roll', async () => {
+      const motion = {
+        live: () => true,
+        enter: jest.fn(),
+        // The exit plays while the dialog is still open, then closes it.
+        dismiss: jest.fn(el => {
+          expect(el.open).toBe(true);
+          el.close();
+        }),
+        wave: jest.fn(),
+        roll: jest.fn(),
+      };
+      Object.defineProperty(window, 'YouTubePlusMotion', {
+        configurable: true,
+        writable: true,
+        value: motion,
+      });
+      try {
+        await window.YouTubePlusStats.openStatsModal('video', 'dQw4w9WgXcQ');
+        const overlay = document.querySelector('.stats-modal-overlay');
+        expect(motion.enter).toHaveBeenCalledWith(overlay, 'modal', undefined);
+        expect(motion.wave).toHaveBeenCalled();
+        expect(motion.roll).not.toHaveBeenCalled();
+
+        overlay.click();
+        expect(motion.dismiss).toHaveBeenCalledWith(overlay, null, overlay.firstElementChild);
+        expect(document.querySelector('.stats-modal-overlay')).toBeNull();
+      } finally {
+        delete window.YouTubePlusMotion;
+      }
+    });
+
+    test('from the dock the window grows out of its button, not the dialog', async () => {
+      const motion = {
+        live: () => true,
+        enter: jest.fn(),
+        stop: jest.fn(),
+        dismiss: jest.fn(),
+        wave: jest.fn(),
+      };
+      Object.defineProperty(window, 'YouTubePlusMotion', {
+        configurable: true,
+        writable: true,
+        value: motion,
+      });
+      const button = document.body.appendChild(document.createElement('button'));
+      try {
+        await window.YouTubePlusStats.openStatsModal('video', 'dQw4w9WgXcQ', button);
+        const overlay = document.querySelector('.stats-modal-overlay');
+        const container = overlay.firstElementChild;
+        expect(motion.stop).toHaveBeenCalledWith(overlay, { css: true });
+        expect(motion.enter).toHaveBeenCalledWith(container, 'modal', button);
+
+        const cancel = new Event('cancel', { cancelable: true });
+        overlay.dispatchEvent(cancel);
+        expect(motion.dismiss).toHaveBeenLastCalledWith(overlay, cancel, container);
+      } finally {
+        delete window.YouTubePlusMotion;
+        button.remove();
+      }
+    });
+
+    test('only changed numbers roll on a re-render, and not with motion off', () => {
+      const motion = {
+        live: () => true,
+        roll: jest.fn((el, text) => {
+          el.textContent = text;
+        }),
+      };
+      Object.defineProperty(window, 'YouTubePlusMotion', {
+        configurable: true,
+        writable: true,
+        value: motion,
+      });
+      try {
+        const hooks = window.YouTubePlusStats.testHooks;
+        const body = document.createElement('div');
+        document.body.appendChild(body);
+        const exact = value => ({ value, rounded: null });
+        const channelNumbers = subscribers => ({
+          subscribers: exact(subscribers),
+          views: exact(200),
+          videos: exact(3),
+        });
+
+        hooks.displayChannelStats(body, channelNumbers(100));
+        expect(motion.roll).not.toHaveBeenCalled();
+
+        hooks.displayChannelStats(body, channelNumbers(101));
+        expect(motion.roll).toHaveBeenCalledTimes(1);
+        expect(motion.roll.mock.calls[0][1]).toBe('101');
+
+        motion.live = () => false;
+        hooks.displayChannelStats(body, channelNumbers(999));
+        expect(motion.roll).toHaveBeenCalledTimes(1);
+        expect(body.querySelector('.stats-value')?.textContent).toBe('999');
+      } finally {
+        delete window.YouTubePlusMotion;
+      }
     });
 
     test('displays views, likes, dislikes cards with correct values', async () => {
@@ -465,20 +553,21 @@ describe('Stats Video Coverage Tests', () => {
       const overlay = document.querySelector('.stats-modal-overlay');
       expect(overlay).not.toBeNull();
 
-      // Click overlay (not container) to close
+      // A click that lands on the dialog element itself is a backdrop click.
       overlay.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      // Overlay has _ytpCloseOverlay set
-      expect(
-        overlay._ytpCloseOverlay || overlay.parentNode === null || !document.contains(overlay)
-      ).toBeTruthy();
+      expect(document.querySelector('.stats-modal-overlay')).toBeNull();
     });
 
-    test('modal close via Escape key', async () => {
+    test('modal close via the native dialog close', async () => {
       await window.YouTubePlusStats.openStatsModal('video', 'dQw4w9WgXcQ');
-      const overlay = document.querySelector('.stats-modal-overlay');
-      expect(overlay).not.toBeNull();
+      const overlay = /** @type {HTMLDialogElement} */ (
+        document.querySelector('.stats-modal-overlay')
+      );
+      expect(overlay.open).toBe(true);
 
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      // Escape calls close() natively; the `close` event removes the overlay.
+      overlay.close();
+      expect(document.querySelector('.stats-modal-overlay')).toBeNull();
     });
 
     test('rejects invalid parameters', async () => {
@@ -498,7 +587,7 @@ describe('Stats Video Coverage Tests', () => {
     });
   });
 
-  // ─── openStatsModal error / fallback paths ─────────────────────────
+  // openStatsModal error / fallback paths
 
   describe('openStatsModal error paths', () => {
     test('renders error message when InnerTube fetch fails', async () => {
@@ -523,39 +612,29 @@ describe('Stats Video Coverage Tests', () => {
       const body = document.querySelector('.stats-modal-body');
       // Should show page fallback with view count
       expect(body.innerHTML).toContain('stats-grid');
+      // The cards under the thumbnail carry their names too.
+      const extras = [...body.querySelectorAll('.stats-thumb-extras .stats-card')];
+      expect(extras).toHaveLength(3);
+      expect(extras.every(card => card.querySelector('.stats-label')?.textContent)).toBe(true);
+      delete window.ytInitialPlayerResponse;
+    });
+
+    test('a failed channel request never shows the numbers of the open video', async () => {
+      window.ytInitialPlayerResponse = {
+        videoDetails: { videoId: 'dQw4w9WgXcQ', viewCount: '999' },
+      };
+      fetchMock.mockImplementation(async () => ({ ok: false, status: 503 }));
+
+      await window.YouTubePlusStats.openStatsModal('channel', 'UCfailed567890abcdefg');
+
+      const body = document.querySelector('.stats-modal-body');
+      expect(body.querySelector('.stats-error')).not.toBeNull();
+      expect(body.querySelector('.stats-card')).toBeNull();
       delete window.ytInitialPlayerResponse;
     });
   });
 
-  // ─── openStatsModal channel path ───────────────────────────────────
-
-  describe('openStatsModal channel path', () => {
-    test('displays channel stats with subscribers, views, videos', async () => {
-      await window.YouTubePlusStats.openStatsModal('channel', 'UCtest1234567890abcdefg');
-
-      const body = document.querySelector('.stats-modal-body');
-      expect(body).not.toBeNull();
-      // Channel stats should include subscriber/view/video cards
-      expect(body.innerHTML).toContain('stats-card');
-    });
-
-    test('renders error when livecounts returns invalid payload', async () => {
-      fetchMock.mockImplementation(async url => {
-        const urlStr = String(url);
-        if (urlStr.includes('livecounts.io')) {
-          return { ok: true, status: 200, json: async () => ({}) };
-        }
-        return { ok: false, status: 404 };
-      });
-
-      await window.YouTubePlusStats.openStatsModal('channel', 'UCtest');
-
-      const body = document.querySelector('.stats-modal-body');
-      expect(body.innerHTML.length).toBeGreaterThan(0);
-    });
-  });
-
-  // ─── Duration formatting ──────────────────────────────────────────
+  // Duration formatting
 
   describe('duration formatting via openStatsModal', () => {
     test('ISO 8601 duration PT3M32S renders as 3:32', async () => {
@@ -604,7 +683,7 @@ describe('Stats Video Coverage Tests', () => {
     });
   });
 
-  // ─── InnerTube API key resolution ─────────────────────────────────
+  // InnerTube API key resolution
 
   describe('InnerTube API config resolution', () => {
     test('uses ytcfg.get when available', async () => {
@@ -628,7 +707,8 @@ describe('Stats Video Coverage Tests', () => {
         data_: {},
       };
       installFetchMock(mockInnerTubeResponse(), mockBrowseResponse(), mockRydResponse());
-      require('../src/stats.js');
+      require('../src/stats-video.js');
+      require('../src/stats-channel.js');
 
       await window.YouTubePlusStats.openStatsModal('video', 'dQw4w9WgXcQ');
 
@@ -656,7 +736,8 @@ describe('Stats Video Coverage Tests', () => {
       };
       try {
         installFetchMock(mockInnerTubeResponse(), mockBrowseResponse(), mockRydResponse());
-        require('../src/stats.js');
+        require('../src/stats-video.js');
+        require('../src/stats-channel.js');
 
         await window.YouTubePlusStats.openStatsModal('video', 'dQw4w9WgXcQ');
 
@@ -678,7 +759,8 @@ describe('Stats Video Coverage Tests', () => {
         data_: { INNERTUBE_API_KEY: 'key-from-data', INNERTUBE_CLIENT_VERSION: '2.20260102.00.00' },
       };
       installFetchMock(mockInnerTubeResponse(), mockBrowseResponse(), mockRydResponse());
-      require('../src/stats.js');
+      require('../src/stats-video.js');
+      require('../src/stats-channel.js');
 
       await window.YouTubePlusStats.openStatsModal('video', 'dQw4w9WgXcQ');
 
@@ -701,7 +783,8 @@ describe('Stats Video Coverage Tests', () => {
         },
       };
       installFetchMock(mockInnerTubeResponse(), mockBrowseResponse(), mockRydResponse());
-      require('../src/stats.js');
+      require('../src/stats-video.js');
+      require('../src/stats-channel.js');
 
       await window.YouTubePlusStats.openStatsModal('video', 'dQw4w9WgXcQ');
 
@@ -714,7 +797,7 @@ describe('Stats Video Coverage Tests', () => {
     });
   });
 
-  // ─── Thumbnail URL validation ─────────────────────────────────────
+  // Thumbnail URL validation
 
   describe('thumbnail URL validation in modal', () => {
     test('accepts trusted ytimg.com domain', async () => {
@@ -751,7 +834,7 @@ describe('Stats Video Coverage Tests', () => {
     });
   });
 
-  // ─── Country card with flag ───────────────────────────────────────
+  // Country card with flag
 
   describe('country card rendering', () => {
     test('renders flag image for valid country code', async () => {
@@ -792,7 +875,7 @@ describe('Stats Video Coverage Tests', () => {
     });
   });
 
-  // ─── formatNumber coverage ────────────────────────────────────────
+  // formatNumber coverage
 
   describe('number formatting via modal display', () => {
     test('billion value renders with B suffix', async () => {
@@ -862,7 +945,7 @@ describe('Stats Video Coverage Tests', () => {
     });
   });
 
-  // ─── Live viewer card ─────────────────────────────────────────────
+  // Live viewer card
 
   describe('live viewer card', () => {
     test('renders live viewer card when liveViewer is present', async () => {
@@ -896,7 +979,7 @@ describe('Stats Video Coverage Tests', () => {
     });
   });
 
-  // ─── mergeVideoStats ──────────────────────────────────────────────
+  // mergeVideoStats
 
   describe('mergeVideoStats via openStatsModal with page data', () => {
     test('API data takes priority over page data', async () => {
@@ -917,7 +1000,7 @@ describe('Stats Video Coverage Tests', () => {
     });
   });
 
-  // ─── URL helpers ──────────────────────────────────────────────────
+  // URL helpers
 
   describe('URL helpers exercised via icon insertion', () => {
     test('stats icon inserts on watch page', () => {
@@ -958,7 +1041,7 @@ describe('Stats Video Coverage Tests', () => {
     });
   });
 
-  // ─── Settings checkbox ownership ─────────────────────────────────
+  // Settings checkbox ownership
 
   describe('the settings checkbox is owned by the settings modal', () => {
     test('the module does not touch the stats-button checkbox', () => {
@@ -980,33 +1063,6 @@ describe('Stats Video Coverage Tests', () => {
         'enableStatsButton',
         true
       );
-    });
-  });
-
-  // ─── Navigation event handling ────────────────────────────────────
-
-  describe('navigation events', () => {
-    test('yt-navigate-finish triggers icon re-check', () => {
-      window.dispatchEvent(new Event('yt-navigate-finish'));
-      // No throw
-    });
-
-    test('yt-page-data-updated triggers icon re-check', () => {
-      document.dispatchEvent(new Event('yt-page-data-updated'));
-      // No throw
-    });
-
-    test('yp:nav-refresh triggers icon re-check', () => {
-      window.dispatchEvent(new Event('yp:nav-refresh'));
-      // No throw
-    });
-
-    test('yt-action with reload-continuation triggers re-check', () => {
-      const event = new CustomEvent('yt-action', {
-        detail: { actionName: 'yt-reload-continuation-items-command' },
-      });
-      document.dispatchEvent(event);
-      // No throw
     });
   });
 
@@ -1044,7 +1100,8 @@ describe('Stats Video Coverage Tests', () => {
       installFetchMock(mockInnerTubeResponse(), mockBrowseResponse(), mockRydResponse());
       document.body.innerHTML =
         '<div id="owner"><div id="top-row"><div id="buttons"></div></div></div>';
-      require('../src/stats.js');
+      require('../src/stats-video.js');
+      require('../src/stats-channel.js');
 
       const buttons = document.querySelector('#owner #top-row #buttons');
       const menu = buttons.querySelector('.stats-menu-container');
@@ -1058,7 +1115,7 @@ describe('Stats Video Coverage Tests', () => {
     });
   });
 
-  // ─── fetchChannelCountryFromInnerTube paths ───────────────────────
+  // fetchChannelCountryFromInnerTube paths
 
   describe('country resolution from InnerTube', () => {
     test('pageHeaderRenderer path for newer channels', async () => {
@@ -1164,7 +1221,7 @@ describe('Stats Video Coverage Tests', () => {
     });
   });
 
-  // ─── Author handle rendering ──────────────────────────────────────
+  // Author handle rendering
 
   describe('author rendering', () => {
     test('renders author link when handle is available', async () => {
@@ -1197,7 +1254,7 @@ describe('Stats Video Coverage Tests', () => {
     });
   });
 
-  // ─── fetchWithDeadline_ timeout ───────────────────────────────────
+  // fetchWithDeadline_ timeout
 
   describe('fetchWithDeadline_ deadline handling', () => {
     test('fetch abort on deadline', async () => {
@@ -1214,7 +1271,8 @@ describe('Stats Video Coverage Tests', () => {
       installFetchMock(mockInnerTubeResponse(), mockBrowseResponse(), mockRydResponse());
       // Override fetch with hanging mock
       globalThis.fetch = fetchMock;
-      require('../src/stats.js');
+      require('../src/stats-video.js');
+      require('../src/stats-channel.js');
 
       const pending = window.YouTubePlusStats.openStatsModal('video', 'dQw4w9WgXcQ');
       await jest.advanceTimersByTimeAsync(11000);
@@ -1224,7 +1282,7 @@ describe('Stats Video Coverage Tests', () => {
     });
   });
 
-  // ─── Channel tab analysis via checkChannelTabs ────────────────────
+  // Channel tab analysis via checkChannelTabs
 
   describe('channel tab detection via URL change', () => {
     test('navigating to channel page triggers tab analysis', async () => {
@@ -1255,7 +1313,7 @@ describe('Stats Video Coverage Tests', () => {
     });
   });
 
-  // ─── getPageVideoStats comments extraction ────────────────────────
+  // getPageVideoStats comments extraction
 
   describe('getPageVideoStats comment count extraction', () => {
     test('extracts comments from comments-count element', () => {
@@ -1273,7 +1331,7 @@ describe('Stats Video Coverage Tests', () => {
     });
   });
 
-  // ─── Exact count display ──────────────────────────────────────────
+  // Exact count display
 
   describe('exact count display in stats card', () => {
     test('stats cards include exact localized count', async () => {
@@ -1285,32 +1343,7 @@ describe('Stats Video Coverage Tests', () => {
     });
   });
 
-  // ─── displayChannelStats HTML ─────────────────────────────────────
-
-  describe('displayChannelStats rendering', () => {
-    test('channel stats show subscriber, view, and video cards', async () => {
-      fetchMock.mockImplementation(async url => {
-        const urlStr = String(url);
-        if (urlStr.includes('livecounts.io')) {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({ liveSubscriber: 50000, liveViews: 9999999, liveVideos: 200 }),
-          };
-        }
-        return { ok: false, status: 404 };
-      });
-
-      await window.YouTubePlusStats.openStatsModal('channel', 'UCtest1234567890abcdefg');
-
-      const body = document.querySelector('.stats-modal-body');
-      expect(body.innerHTML).toContain('stats-card');
-      // Check for subscriber formatting: 50000 → "50.0K"
-      expect(body.innerHTML).toContain('50.0K');
-    });
-  });
-
-  // ─── Extra function coverage ──────────────────────────────────────
+  // Extra function coverage
 
   describe('extra function coverage', () => {
     test('colon formatted duration M:SS and H:MM:SS', async () => {
@@ -1353,23 +1386,6 @@ describe('Stats Video Coverage Tests', () => {
         expect(dock.querySelector('#yp-vision-stats-btn')).toBeNull();
         if (typeof unmount === 'function') unmount();
       }
-    });
-
-    test('numbersAreValidCounts validates payloads correctly across all shapes', () => {
-      const fn = window.YouTubePlusStats.numbersAreValidCounts;
-      expect(fn(null)).toBe(false);
-      expect(fn(undefined)).toBe(false);
-      expect(fn('string')).toBe(false);
-      expect(fn(123)).toBe(false);
-      expect(fn({})).toBe(false);
-      expect(fn({ a: -1 })).toBe(false);
-      expect(fn({ a: Infinity })).toBe(false);
-      expect(fn({ a: NaN })).toBe(false);
-      expect(fn({ a: 10 })).toBe(true);
-      expect(fn({ a: [1, 2, 3] })).toBe(true);
-      expect(fn({ nested: { arr: ['string', null, { deep: 5 }] } })).toBe(true);
-      expect(fn({ a: 10, b: -1 })).toBe(false);
-      expect(fn({ a: [10, -5] })).toBe(false);
     });
 
     test('parseLocalizedCount parses comma, dot, and grouped numbers correctly', () => {
@@ -1432,45 +1448,12 @@ describe('Stats Video Coverage Tests', () => {
       delete window.yt;
     });
 
-    test('channel stats fetch handles livecounts error responses and invalid payloads', async () => {
-      // 1. Error status (500)
-      fetchMock.mockImplementation(async url => {
-        const urlStr = String(url);
-        if (urlStr.includes('/stats/')) {
-          return { ok: false, status: 500, json: async () => null };
-        }
-        return { ok: false, status: 404 };
-      });
-      await window.YouTubePlusStats.openStatsModal('channel', 'UC_error_500_channel');
-      let body = document.querySelector('.stats-modal-body');
-      expect(body.textContent).toMatch(/failedToLoadStats|Failed to load stats/i);
-
-      // 2. Invalid count payload
-      fetchMock.mockImplementation(async url => {
-        const urlStr = String(url);
-        if (urlStr.includes('/stats/')) {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({ liveSubscriber: 'bad_not_number' }),
-          };
-        }
-        return { ok: false, status: 404 };
-      });
-      await window.YouTubePlusStats.openStatsModal('channel', 'UC_invalid_payload_chan');
-      body = document.querySelector('.stats-modal-body');
-      expect(body.textContent).toMatch(/failedToLoadStats|Failed to load stats/i);
-
-      // 3. Network fetch rejection
-      fetchMock.mockImplementation(async url => {
-        const urlStr = String(url);
-        if (urlStr.includes('/stats/')) {
-          throw new Error('Network failure');
-        }
-        return { ok: false, status: 404 };
+    test('a channel request that never reaches the network ends in an error card', async () => {
+      fetchMock.mockImplementation(async () => {
+        throw new Error('Network failure');
       });
       await window.YouTubePlusStats.openStatsModal('channel', 'UC_network_error_chan');
-      body = document.querySelector('.stats-modal-body');
+      const body = document.querySelector('.stats-modal-body');
       expect(body.textContent).toMatch(/failedToLoadStats|Failed to load stats/i);
     });
 

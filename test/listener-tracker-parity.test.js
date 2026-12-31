@@ -14,6 +14,8 @@
  * interference in the audit: (a) a stale abort listener from an OLD signal
  * stripped the NEW registration after remove→re-add (0 calls instead of 1);
  * (b) restore() with live once-wrappers broke native remove/once identity.
+ *
+ * @jest-environment <rootDir>/test/jsdom-environment.js
  */
 
 // jsdom's whatwg-url requires Node's TextEncoder/TextDecoder on the global,
@@ -30,7 +32,7 @@ for (const name of ['TextEncoder', 'TextDecoder']) {
   }
 }
 
-const { JSDOM } = require('jsdom');
+const { JSDOM } = globalThis.nodeJsdom;
 const { installListenerTracker } = require('../scripts/listener-tracker');
 
 /** Run identical steps against native and tracked environments. */

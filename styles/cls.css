@@ -1,0 +1,29 @@
+/* cls $ Reserve space to prevent layout shift */
+
+/* CLS Prevention - Reserve space for dynamic elements */
+#yp-dislike-text {
+  min-width: 1.5em;
+  display: inline-block;
+}
+
+/* Contain layout only for our own panels (not YouTube layout elements) */
+.stats-modal-content,
+.thumbnail-modal-content {
+  contain: layout style;
+}
+
+/* Reduce CLS from late-loading channel avatars */
+#owner #avatar {
+  min-width: 40px;
+  min-height: 40px;
+}
+
+/* Reserve space for action buttons to prevent shift */
+ytd-menu-renderer.ytd-watch-metadata {
+  min-height: 36px;
+}
+
+/* Subscribe button stability */
+ytd-subscribe-button-renderer {
+  min-width: 90px;
+}

@@ -5,10 +5,9 @@
  *   - A cached single result is valid ONLY inside the context it was
  *     queried for: a node moved to another container is no longer
  *     returned for the old context.
- *   - The mutation-driven sweep purges entries that ceased to be the
- *     first match in their context (new earlier match inserted, replace).
- *   - List queries stay always-fresh; late coordinator subscription
- *     self-heals.
+ *   - Freshness is checked when the entry is read: a detached element or
+ *     one that no longer matches the selector is replaced by a fresh query.
+ *   - List queries stay always-fresh.
  *   - TTL policy: found entries 5s, null entries 1s.
  */
 
@@ -56,28 +55,7 @@ describe('DOMCache freshness and context identity', () => {
     expect(a.querySelector('.item')).toBe(two);
   });
 
-  test('an inserted EARLIER match shadows the cached one (documented policy)', () => {
-    const cache = window.YouTubePlusDOMCache;
-    const { a, one } = makeTree();
-
-    const cached = cache.querySelector('.item', a);
-    expect(cached).toBe(one);
-
-    // Insert a NEW first match at the top of the same context.
-    const earlier = document.createElement('span');
-    earlier.className = 'item';
-    earlier.id = 'zero';
-    a.prepend(earlier);
-
-    // The mutation sweep runs idle-coalesced; force it synchronously.
-    cache.revalidate();
-
-    const next = cache.querySelector('.item', a);
-    expect(next).toBe(earlier);
-    expect(a.querySelector('.item')).toBe(earlier);
-  });
-
-  test('replace (new node same selector) is served fresh after the sweep', () => {
+  test('replace (new node same selector) is served fresh on read', () => {
     const cache = window.YouTubePlusDOMCache;
     const { a, one } = makeTree();
 
@@ -87,7 +65,6 @@ describe('DOMCache freshness and context identity', () => {
     replacement.className = 'item';
     replacement.id = 'replacement';
     one.replaceWith(replacement);
-    cache.revalidate();
 
     expect(cache.querySelector('.item', a)).toBe(replacement);
   });

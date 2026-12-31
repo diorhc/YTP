@@ -28,10 +28,12 @@ describe('Download PoT elicitation and cache', () => {
       configurable: true,
       writable: true,
       value: {
+        exposeTestHooks: global.ytpExposeTestHooks,
         $: jest.fn(sel => document.querySelector(sel)),
         $$: jest.fn(sel => Array.from(document.querySelectorAll(sel))),
         byId: jest.fn(id => document.getElementById(id)),
         getVideoIdFromUrl: canonUtils.getVideoIdFromUrl,
+        buildInnerTubeUrl: canonUtils.buildInnerTubeUrl,
         getVideoIdFromLocation: canonUtils.getVideoIdFromLocation,
         t: jest.fn(key => key || ''),
         createVisibilityAwareInterval: jest.fn((cb, delay) => {

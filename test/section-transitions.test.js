@@ -144,6 +144,6 @@ describe('settings section transitions', () => {
     // The persistent signal handlers survived the sweep (no growth, no loss).
     expect(cm.listeners.size).toBe(withSub);
     rel.dispose();
-    expect(cm.listeners.size).toBe(withSub - 4);
+    expect(cm.listeners.size).toBe(withSub - 3);
   });
 });

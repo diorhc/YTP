@@ -1,0 +1,14 @@
+/* music-hover $ Music hover effects */
+
+.ytmusic-guide-renderer {
+  opacity: 0.01 !important;
+}
+
+.ytmusic-guide-renderer:hover {
+  opacity: 1 !important;
+}
+
+ytmusic-app[is-bauhaus-sidenav-enabled] #guide-wrapper.ytmusic-app {
+  background-color: transparent !important;
+  border: none !important;
+}

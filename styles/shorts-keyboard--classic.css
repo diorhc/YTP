@@ -1,0 +1,138 @@
+/* shorts-keyboard--classic $ Shorts keyboard help and feedback, Classic */
+/* Classic variant only. StyleManager registers this bundle together with its
+ * base bundle while Classic is active, so the rules need no variant selector
+ * of their own. */
+/* The action on the left and its key on the right, like YouTube's own list. */
+:root .shorts-help-panel{
+  width: 360px;
+  padding: var(--yp-s-2) 0 var(--yp-s-4);
+  gap: var(--yp-s-1);
+  border-radius: 12px;
+  font-family: Roboto, Arial, sans-serif;
+}
+:root .help-topbar{
+  box-sizing: border-box;
+  height: 40px;
+  padding: var(--yp-s-1) var(--yp-s-2) var(--yp-s-1) var(--yp-s-4);
+}
+:root .help-header{
+  font-weight: 500;
+  line-height: 24px;
+}
+:root .help-close{
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+:root .help-close:is(:hover,:active){
+  background: var(--yp-fill-2);
+  color: var(--yp-text-1);
+  transform: none;
+}
+:root .help-close svg{
+  width: 22px;
+  height: 22px;
+}
+:root .help-content{
+  padding: 0 var(--yp-s-4);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+:root .help-item{
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  height: 40px;
+  margin: 0;
+  border-bottom: 1px solid var(--yp-line-1);
+}
+:root .help-item:last-child{
+  border-bottom: 0;
+}
+:root .help-item span{
+  color: var(--yp-text-1);
+  font-size: var(--yp-fs-md);
+}
+:root :is(.help-item,.current-shortcut) kbd{
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 var(--yp-s-2);
+  background: var(--yp-fill-2);
+  border: 0;
+  border-radius: var(--yp-r-xs);
+  color: var(--yp-text-1);
+  font-family: inherit;
+  font-size: var(--yp-fs-sm);
+  font-weight: 500;
+  line-height: 28px;
+  text-align: center;
+}
+:root :is(.help-item,.current-shortcut) kbd svg{
+  vertical-align: -2px;
+}
+:root .help-item kbd:not(.non-editable):hover{
+  background: var(--yp-fill-3);
+  transform: none;
+}
+:root .help-item kbd.non-editable{
+  color: var(--yp-text-2);
+  opacity: 1;
+}
+:root .help-actions{
+  padding: 0 var(--yp-s-4);
+}
+:root :is(.reset-all-shortcuts,.shortcut-cancel){
+  height: 36px;
+  padding: 0 var(--yp-s-4);
+  border: 0;
+}
+:root .shortcut-edit-content{
+  box-sizing: border-box;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  padding: 20px var(--yp-s-5);
+  gap: var(--yp-s-3);
+  border-radius: 12px;
+  font-family: Roboto, Arial, sans-serif;
+  text-align: start;
+}
+:root .shortcut-edit-content :is(h4,p,.current-shortcut){
+  margin: 0;
+  font-size: var(--yp-fs-md);
+  line-height: 20px;
+}
+:root .shortcut-edit-content h4{
+  font-size: var(--yp-fs-lg);
+  font-weight: 500;
+  line-height: 24px;
+}
+:root .shortcut-cancel{
+  align-self: flex-end;
+}
+/* Hints over the video are dark in both themes. */
+:root #shorts-keyboard-feedback{
+  --yp-text-1: #fff;
+  --yp-hint-bg: rgba(28, 28, 28, 0.6);
+  --yp-hint-blur: blur(18px) saturate(180%);
+  background: var(--yp-hint-bg);
+  backdrop-filter: var(--yp-hint-blur);
+  border: 0;
+  box-shadow: none;
+  color: var(--yp-text-1);
+  font-family: Roboto, Arial, sans-serif;
+  text-shadow: none;
+  padding: 10px 20px;
+  border-radius: var(--yp-r-pill);
+  font-size: var(--yp-fs-lg);
+  font-weight: 500;
+  line-height: 24px;
+}
+:root[data-yp-style="solid"] #shorts-keyboard-feedback{
+  --yp-hint-bg: #212121;
+  --yp-hint-blur: none;
+}
+:root .yp-shorts-feedback-text{
+  color: inherit;
+}

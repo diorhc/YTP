@@ -28,6 +28,7 @@ describe('Vision dock button dispose and remount', () => {
   beforeEach(() => {
     require('../src/utils.js');
     require('../src/settings-store.js');
+    require('../src/migrations.js');
     require('../src/safe-dom.js');
     require('../src/feature-registry.js');
   });

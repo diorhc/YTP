@@ -1,0 +1,6 @@
+/* hide-ticket-shelf $ Hide ticket shelf */
+
+#ticket-shelf,
+ytd-ticket-shelf-renderer {
+  display: none !important;
+}

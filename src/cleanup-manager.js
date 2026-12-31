@@ -1,14 +1,6 @@
 /**
- * Centralized resource lifecycle manager for YouTube+.
- *
- * Tracks observers, listeners, intervals, timeouts, animation frames,
- * and custom callbacks so they can be bulk-cleaned on SPA navigation.
- *
- * Usage:
- *   const cm = window.YouTubePlusCleanupManager;
- *   cm.registerObserver(mutationObserver);
- *   cm.registerListener(el, 'click', handler);
- *   cm.cleanup(); // disconnect/dispose everything
+ * Owns observers, listeners, timers and animation frames, and releases those with
+ * page scope on every SPA navigation.
  */
 (function () {
   /**
@@ -105,16 +97,12 @@
      */
     const trackElementListener = (target, key) => {
       if (!target || typeof target !== 'object') return;
-      try {
-        let set = elementListeners.get(target);
-        if (!set) {
-          set = new Set();
-          elementListeners.set(target, set);
-        }
-        set.add(key);
-      } catch (_e) {
-        logError('cleanupManager', 'trackElementListener failed', _e);
+      let set = elementListeners.get(target);
+      if (!set) {
+        set = new Set();
+        elementListeners.set(target, set);
       }
+      set.add(key);
     };
 
     /**
@@ -124,15 +112,11 @@
      */
     const untrackElementListener = (target, key) => {
       if (!target || typeof target !== 'object') return;
-      try {
-        const set = elementListeners.get(target);
-        if (!set) return;
-        set.delete(key);
-        if (set.size === 0) {
-          elementListeners.delete(target);
-        }
-      } catch (_e) {
-        logError('cleanupManager', 'untrackElementListener failed', _e);
+      const set = elementListeners.get(target);
+      if (!set) return;
+      set.delete(key);
+      if (set.size === 0) {
+        elementListeners.delete(target);
       }
     };
 
@@ -236,9 +220,7 @@
       const abortListener = () => {
         removeListenerEntry(key, false);
       };
-      try {
-        opts.signal.addEventListener('abort', abortListener, { once: true });
-      } catch (_e) {}
+      opts.signal.addEventListener('abort', abortListener, { once: true });
       return abortListener;
     };
 
@@ -273,13 +255,9 @@
       const set = elementObservers.get(el);
       if (!set) return;
       for (const o of set) {
-        try {
-          if (o && typeof o.disconnect === 'function') o.disconnect();
-          observers.delete(o);
-          sessionObservers.delete(o);
-        } catch (_e) {
-          logError('cleanupManager', 'disconnectForElement observer failed', _e);
-        }
+        if (o && typeof o.disconnect === 'function') o.disconnect();
+        observers.delete(o);
+        sessionObservers.delete(o);
       }
       elementObservers.delete(el);
     };
@@ -309,22 +287,14 @@
        * @returns {T} The registered observer
        */
       registerObserver(o, el, opts) {
-        try {
-          if (o) (opts?.scope === 'session' ? sessionObservers : observers).add(o);
-          if (el && typeof el === 'object') {
-            try {
-              let set = elementObservers.get(el);
-              if (!set) {
-                set = new Set();
-                elementObservers.set(el, set);
-              }
-              set.add(o);
-            } catch (_e) {
-              logError('cleanupManager', 'registerObserver element tracking failed', _e);
-            }
+        if (o) (opts?.scope === 'session' ? sessionObservers : observers).add(o);
+        if (el && typeof el === 'object') {
+          let set = elementObservers.get(el);
+          if (!set) {
+            set = new Set();
+            elementObservers.set(el, set);
           }
-        } catch (_e) {
-          logError('cleanupManager', 'registerObserver failed', _e);
+          set.add(o);
         }
         return o;
       },
@@ -337,12 +307,8 @@
       unregisterObserver(
         /** @type {MutationObserver | IntersectionObserver | ResizeObserver} */ o
       ) {
-        try {
-          observers.delete(o);
-          sessionObservers.delete(o);
-        } catch (_e) {
-          logError('cleanupManager', 'unregisterObserver failed', _e);
-        }
+        observers.delete(o);
+        sessionObservers.delete(o);
         return o;
       },
       /**
@@ -350,7 +316,7 @@
        * @param {EventTarget} target - The element to listen on
        * @param {string} ev - Event name
        * @param {EventListener} fn - Event handler
-       * @param {AddEventListenerOptions} [opts] - Listener options
+       * @param {AddEventListenerOptions} [opts]
        * @param {boolean|string} [persistent=false] - Whether listener survives per-navigation cleanup
        * @returns {symbol|null} Key to unregister, or null on failure
        */
@@ -439,7 +405,6 @@
         return id;
       },
       /**
-       * Unregister a tracked interval.
        * @param {number} id - The interval ID to remove
        * @returns {number} The removed ID
        */
@@ -485,7 +450,6 @@
         return id;
       },
       /**
-       * Unregister a tracked timeout.
        * @param {number} id - The timeout ID to remove
        * @returns {number} The removed ID
        */
@@ -493,6 +457,29 @@
         timeouts.delete(id);
         sessionTimeouts.delete(id);
         return id;
+      },
+      /**
+       * Clear a timeout that was registered through this manager and drop its
+       * bookkeeping entry. The global `clearTimeout` is intentionally not
+       * monkey-patched, so a caller that owns a manager-registered timer clears
+       * it through here rather than the global function.
+       * @param {number} id
+       * @returns {void}
+       */
+      clearTimeout(/** @type {number} */ id) {
+        timeouts.delete(id);
+        sessionTimeouts.delete(id);
+        clearTimeout(id);
+      },
+      /**
+       * Clear an interval registered through this manager and drop its entry.
+       * @param {number} id
+       * @returns {void}
+       */
+      clearInterval(/** @type {number} */ id) {
+        intervals.delete(id);
+        sessionIntervals.delete(id);
+        clearInterval(id);
       },
       /**
        * Register a requestAnimationFrame ID for bulk cleanup.
@@ -506,6 +493,27 @@
         /** @type {{scope?: 'page'|'session'}} */ opts
       ) {
         (opts?.scope === 'session' ? sessionAnimationFrames : animationFrames).add(id);
+        return id;
+      },
+      /**
+       * Schedule an animation frame that stays registered only until it fires,
+       * so the manager's frame set cannot grow across a session.
+       * @param {FrameRequestCallback} fn - Callback, receives the frame timestamp
+       * @param {{scope?: 'page'|'session'}} [opts] - `scope:'session'` exempts
+       *   the frame from per-navigation cleanup
+       * @returns {number} The frame ID
+       */
+      requestFrame(
+        /** @type {FrameRequestCallback} */ fn,
+        /** @type {{scope?: 'page'|'session'}} */ opts
+      ) {
+        const set = opts?.scope === 'session' ? sessionAnimationFrames : animationFrames;
+        // lint:custom:ignore rAF id registered on the next line
+        const id = requestAnimationFrame(ts => {
+          set.delete(id);
+          fn(ts);
+        });
+        set.add(id);
         return id;
       },
       /**
@@ -539,7 +547,7 @@
         sessionCallbacks.delete(cb);
       },
       /**
-       * Register a callback to run when yt-navigate-start fires.
+       * Register a callback to run on the 'start' navigation phase.
        * @param {() => void} cb
        * @returns {() => void} Unregister function
        */
@@ -551,7 +559,7 @@
         };
       },
       /**
-       * Register a callback to run when yt-navigate-finish fires.
+       * Register a callback to run on the 'finish' navigation phase.
        * @param {() => void} cb
        * @returns {() => void} Unregister function
        */
@@ -563,26 +571,26 @@
         };
       },
       /**
-       * Notify registered start-of-navigation hooks. Called by the
-       * module-registry during SPA navigation, or by listeners on
-       * yt-navigate-start.
+       * Notify registered start-of-navigation hooks. Called by the module
+       * registry from the 'start' phase of the shared navigation event.
        */
       notifyNavigateStart() {
         runHooks(navigateStartHooks, 'navigateStart');
       },
       /**
-       * Notify registered end-of-navigation hooks. Called by the
-       * module-registry during SPA navigation, or by listeners on
-       * yt-navigate-finish.
+       * Notify registered end-of-navigation hooks. Called by the module
+       * registry from the 'finish' phase of the shared navigation event.
        */
       notifyNavigateFinish() {
         runHooks(navigateFinishHooks, 'navigateFinish');
       },
       /**
-       * Execute registered cleanup callbacks, swallowing individual errors
-       * so one bad callback cannot abort the whole cleanup.
+       * Run all registered cleanup logic: execute callbacks, disconnect
+       * observers, remove listeners, clear intervals/timeouts/frames.
+       * One failing callback must not abort the rest, so each callback keeps
+       * its own guard.
        */
-      runCallbacks() {
+      cleanup() {
         for (const cb of callbacks) {
           try {
             cb();
@@ -591,54 +599,20 @@
           }
         }
         callbacks.clear();
-      },
-      /**
-       * Disconnect all registered page-scoped MutationObservers /
-       * IntersectionObservers. Session-scoped observers are left running.
-       */
-      disconnectObservers() {
+
         for (const o of observers) {
-          try {
-            if (o && typeof o.disconnect === 'function') o.disconnect();
-          } catch (_e) {
-            logError('cleanupManager', 'disconnectObservers failed', _e);
-          }
+          if (o && typeof o.disconnect === 'function') o.disconnect();
         }
         observers.clear();
-      },
-      /**
-       * Remove non-persistent event listeners registered through this manager.
-       */
-      removeListeners() {
-        const listenerEntries = [...listeners.entries()];
-        for (const [key, keyEntry] of listenerEntries) {
+
+        for (const [key, keyEntry] of [...listeners.entries()]) {
           if (keyEntry.persistent) continue;
           removeListenerEntry(key, true);
         }
-      },
-      /**
-       * Clear all tracked intervals, timeouts and animation frames.
-       * Session-scoped timers (registered with `scope:'session'`) survive:
-       * they are boot-lifetime resources like the update checker interval.
-       */
-      clearTimers() {
+
         flushSet(intervals, clearInterval, 'interval');
         flushSet(timeouts, clearTimeout, 'timeout');
         flushSet(animationFrames, cancelAnimationFrame, 'animationFrame');
-      },
-      /**
-       * Run all registered cleanup logic: execute callbacks, disconnect
-       * observers, remove listeners, clear intervals/timeouts/frames.
-       */
-      cleanup() {
-        try {
-          this.runCallbacks();
-          this.disconnectObservers();
-          this.removeListeners();
-          this.clearTimers();
-        } catch (e) {
-          logError('cleanupManager', 'cleanup failed', e);
-        }
       },
       observers,
       elementObservers,
@@ -649,13 +623,9 @@
        * @param {Element} el - The element whose observers and listeners should be disconnected
        */
       disconnectForElement(/** @type {Element} */ el) {
-        try {
-          if (!el || typeof el !== 'object') return;
-          disconnectElementObservers(el);
-          disconnectElementListeners(el);
-        } catch (e) {
-          logError('cleanupManager', 'disconnectForElement failed', e);
-        }
+        if (!el || typeof el !== 'object') return;
+        disconnectElementObservers(el);
+        disconnectElementListeners(el);
       },
       /**
        * Remove every listener whose target or owner lies inside `root`
@@ -664,21 +634,29 @@
        * @param {Node} root
        */
       disconnectSubtree(/** @type {Node} */ root) {
-        try {
-          if (!root || typeof root.contains !== 'function') return;
-          disconnectElementObservers(root);
-          for (const [key, entry] of [...listeners.entries()]) {
-            const node = entry.owner || entry.target;
-            if (
-              node &&
-              typeof node.nodeType === 'number' &&
-              (node === root || root.contains(node))
-            ) {
-              removeListenerEntry(key, true);
-            }
+        if (!root || typeof root.contains !== 'function') return;
+        disconnectElementObservers(root);
+        for (const [key, entry] of [...listeners.entries()]) {
+          const node = entry.owner || entry.target;
+          if (node && typeof node.nodeType === 'number' && (node === root || root.contains(node))) {
+            removeListenerEntry(key, true);
           }
-        } catch (e) {
-          logError('cleanupManager', 'disconnectSubtree failed', e);
+        }
+      },
+      /**
+       * Release only the non-persistent listeners owned by a subtree. A surface
+       * that is moved out of the dialog keeps its long-lived controls while its
+       * re-rendered rows drop their per-item handlers.
+       * @param {Node} root
+       */
+      disconnectTransientSubtree(/** @type {Node} */ root) {
+        if (!root || typeof root.contains !== 'function') return;
+        for (const [key, entry] of [...listeners.entries()]) {
+          if (entry.persistent) continue;
+          const node = entry.owner || entry.target;
+          if (node && typeof node.nodeType === 'number' && (node === root || root.contains(node))) {
+            removeListenerEntry(key, true);
+          }
         }
       },
       /**
@@ -686,18 +664,10 @@
        * @param {MutationObserver} o - The observer to disconnect
        */
       disconnectObserver(/** @type {MutationObserver} */ o) {
-        try {
-          if (!o) return;
-          try {
-            if (typeof o.disconnect === 'function') o.disconnect();
-          } catch (_e) {
-            logError('cleanupManager', 'disconnectObserver disconnect failed', _e);
-          }
-          observers.delete(o);
-          sessionObservers.delete(o);
-        } catch (e) {
-          logError('cleanupManager', 'disconnectObserver failed', e);
-        }
+        if (!o) return;
+        if (typeof o.disconnect === 'function') o.disconnect();
+        observers.delete(o);
+        sessionObservers.delete(o);
       },
       listeners,
       intervals,
@@ -711,27 +681,6 @@
   })();
 
   if (typeof window !== 'undefined') {
-    const origClearTimeout = window.clearTimeout;
-    if (typeof origClearTimeout === 'function') {
-      window.clearTimeout = /** @type {typeof window.clearTimeout} */ (
-        function (/** @type {number} */ id) {
-          cleanupManager.timeouts.delete(id);
-          cleanupManager.sessionTimeouts.delete(id);
-          return origClearTimeout(id);
-        }
-      );
-    }
-    const origClearInterval = window.clearInterval;
-    if (typeof origClearInterval === 'function') {
-      window.clearInterval = /** @type {typeof window.clearInterval} */ (
-        function (/** @type {number} */ id) {
-          cleanupManager.intervals.delete(id);
-          cleanupManager.sessionIntervals.delete(id);
-          return origClearInterval(id);
-        }
-      );
-    }
-
     window.YouTubePlusCleanupManager = /** @type {CleanupManager} */ (cleanupManager);
     // Mirror onto YouTubeUtils only when the facade already exists (utils.js
     // has loaded first). utils.js owns creating YouTubeUtils, so this stays a
@@ -747,9 +696,20 @@
     const finishHandler = () => {
       cleanupManager.notifyNavigateFinish();
     };
-    window.addEventListener('yt-navigate-start', startHandler);
-    window.addEventListener('yt-navigate-finish', finishHandler);
-    cleanupManager.registerListener(window, 'yt-navigate-start', startHandler, undefined, true);
-    cleanupManager.registerListener(window, 'yt-navigate-finish', finishHandler, undefined, true);
+    // Follow the single navigation source (utils.js) rather than YouTube's raw
+    // lifecycle events, which only that module subscribes to.
+    cleanupManager.registerListener(
+      window,
+      'yp-navigate',
+      /** @type {EventListener} */ (
+        event => {
+          const phase = /** @type {CustomEvent} */ (event).detail?.phase;
+          if (phase === 'start') startHandler();
+          else if (phase === 'finish') finishHandler();
+        }
+      ),
+      { passive: true },
+      true
+    );
   }
 })();

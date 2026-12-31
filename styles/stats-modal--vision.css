@@ -1,0 +1,421 @@
+/* stats-modal--vision $ Video statistics modal, Vision */
+/* Vision variant only. StyleManager registers
+ * this bundle together with its base bundle while Vision is active, so the
+ * rules need no variant selector of their own. The glass is described in
+ * `ui--vision`. */
+:root .stats-modal-overlay::backdrop{
+  background: var(--yp-scrim-soft,transparent);
+}
+
+/* Held by its top: the bar and its close button stay put while content loads. */
+:root .stats-modal-overlay[open]{
+  align-items: flex-start;
+  padding: max(var(--yp-s-5),calc(50vh - 250px)) 0 var(--yp-s-5);
+  box-sizing: border-box;
+}
+
+:root .stats-modal-container{
+  --yp-bar: 60px;
+  --yp-bar-gap: 14px;
+  width: min(860px,calc(100vw - 32px));
+  max-width: none;
+  max-height: none;
+}
+
+/* The thumbnail window shares this wrapper and draws its own bar on it. */
+:root .stats-modal-container .thumbnail-modal-wrapper{
+  display: block;
+  width: 100%;
+}
+
+:root .stats-modal-container .thumbnail-modal-wrapper::before{
+  content: none;
+}
+
+:root .stats-modal-container .thumbnail-modal-actions{
+  display: none;
+}
+
+:root .stats-modal-content{
+  width: 100%;
+  max-height: none;
+  gap: var(--yp-bar-gap);
+  padding: 0;
+  overflow: visible;
+  border: none;
+  border-radius: var(--yp-r-window);
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+:root .stats-classic-header,
+:root .stats-modal-body{
+  border: none;
+  background: var(--yp-glass);
+  backdrop-filter: var(--yp-glass-blur);
+  box-shadow: var(--yp-rim),var(--yp-lift);
+}
+
+:root .stats-classic-header{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yp-s-4);
+  height: var(--yp-bar);
+  padding-block: 0;
+  padding-inline: 26px 10px;
+  border-radius: calc(var(--yp-bar) / 2);
+  box-sizing: border-box;
+}
+
+:root .stats-classic-icon{
+  display: none;
+}
+
+/* The channel has its own button below. */
+:root .stats-classic-channel-badge{
+  position: absolute;
+  visibility: hidden;
+}
+
+:root .stats-classic-title{
+  color: var(--yp-text-1);
+  font-size: var(--yp-fs-xl);
+  font-weight: 700;
+  letter-spacing: -.01em;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+:root .stats-classic-close-btn{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--yp-fill-2);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+  color: var(--yp-text-1);
+  cursor: pointer;
+}
+
+:root .stats-classic-close-btn svg{
+  width: 18px;
+  height: 18px;
+}
+
+:root .stats-modal-body{
+  position: relative;
+  padding: 16px;
+  border-radius: var(--yp-r-window);
+  gap: 16px;
+}
+
+/* The title of the video takes the place of the window name in the bar. */
+:root .stats-thumb-title-centered{
+  position: absolute;
+  top: calc(-1 * (var(--yp-bar) + var(--yp-bar-gap)));
+  left: 0;
+  right: 0;
+  z-index: 1;
+  transform: none;
+  width: auto;
+  max-width: none;
+  margin: 0;
+  padding-block: 0;
+  padding-inline: 26px 68px;
+  overflow: hidden;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--yp-text-1);
+  font-size: var(--yp-fs-xl);
+  font-weight: 700;
+  letter-spacing: -.01em;
+  line-height: var(--yp-bar);
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+:root .stats-modal-content:has(.stats-thumb-title-centered) .stats-classic-title{
+  visibility: hidden;
+}
+
+:root .stats-thumb-row{
+  display: grid;
+  grid-template-columns: minmax(0,1.18fr) minmax(0,1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+:root .stats-thumb-left{
+  align-items: stretch;
+  gap: 10px;
+  min-width: 0;
+}
+
+:root .stats-thumb-img{
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  aspect-ratio: 16/9;
+  border-radius: var(--yp-r-tile);
+  outline: none;
+}
+
+:root .stats-thumb-extras{
+  flex: 1;
+  align-items: stretch;
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+:root .stats-side-column{
+  gap: 10px;
+  min-width: 0;
+}
+
+:root .stats-side-column .stats-grid,
+:root .stats-thumb-row>.stats-grid{
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  grid-auto-rows: 1fr;
+  gap: 10px;
+}
+
+:root .stats-modal-body>.stats-grid{
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 10px;
+}
+
+:root .stats-card-pair{
+  gap: 10px;
+}
+
+:root .stats-card{
+  min-width: 0;
+  padding: 14px 18px;
+  gap: 14px;
+  border: none;
+  border-radius: var(--yp-r-tile);
+  background: var(--yp-fill-1);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+}
+
+:root .stats-card:hover{
+  transform: none;
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+}
+
+:root .stats-card-pair .stats-card{
+  padding: 14px 16px;
+}
+
+:root .stats-card.stats-card--compact{
+  padding: 12px 14px;
+  gap: 10px;
+}
+
+:root .stats-icon{
+  width: 24px;
+  height: 24px;
+  border-radius: 0;
+  background: none;
+  color: var(--yp-text-1);
+}
+
+:root .stats-icon svg{
+  width: 24px;
+  height: 24px;
+  stroke: currentColor;
+  stroke-width: 1.75;
+}
+
+:root .stats-card--compact .stats-icon,
+:root .stats-card--compact .stats-icon svg{
+  width: 20px;
+  height: 20px;
+}
+
+:root .stats-label{
+  margin-bottom: 1px;
+  overflow: hidden;
+  color: var(--yp-text-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root .stats-value{
+  margin-bottom: 0;
+  overflow: hidden;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  line-height: 28px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root .stats-exact{
+  font-size: 12px;
+  line-height: 16px;
+}
+
+:root .stats-card--compact .stats-value{
+  font-size: 15px;
+  line-height: 20px;
+}
+
+:root .stats-author-big{
+  margin: 0;
+  padding: 0;
+}
+
+:root .stats-author-handle-big,
+:root .stats-author-name-big,
+:root:not([dark]) .stats-author-handle-big{
+  display: block;
+  padding: 0 16px;
+  overflow: hidden;
+  border-radius: var(--yp-r-pill);
+  color: var(--yp-text-1);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 44px;
+  text-align: center;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root .stats-author-handle-big{
+  background: var(--yp-fill-2);
+}
+
+:root .stats-author-handle-big:hover,
+:root:not([dark]) .stats-author-handle-big:hover{
+  background: var(--yp-fill-3);
+  color: var(--yp-text-1);
+  text-decoration: none;
+}
+
+:root .stats-loader,
+:root .stats-error{
+  min-height: 300px;
+  padding: 0 20px;
+  box-sizing: border-box;
+  color: var(--yp-text-1);
+  font-size: 15px;
+}
+
+/* As high as the cards that replace it, so the window keeps its size. */
+:root .stats-loader--video{
+  min-height: 341px;
+}
+
+:root .stats-spinner,
+:root .stats-error-icon{
+  width: 40px;
+  height: 40px;
+  stroke: currentColor;
+  stroke-linecap: round;
+}
+
+/* One row of cards for the channel: what stands in for it lies in a line. */
+@media(min-width:769px){
+  :root .stats-modal-container--channel .stats-loader,
+  :root .stats-modal-container--channel .stats-error{
+    min-height: 89px;
+  }
+
+  :root .stats-modal-container--channel .stats-loader{
+    flex-direction: row;
+    gap: 16px;
+  }
+
+  :root .stats-modal-container--channel .stats-error{
+    display: grid;
+    grid-template-columns: auto minmax(0,max-content);
+    align-content: center;
+    column-gap: 16px;
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+
+  :root .stats-modal-container--channel .stats-spinner,
+  :root .stats-modal-container--channel .stats-error-icon{
+    margin: 0;
+  }
+
+  :root .stats-modal-container--channel .stats-error-icon{
+    grid-row: 1 / span 2;
+  }
+
+  :root .stats-modal-container--channel :is(.stats-loader,.stats-error) p{
+    margin: 0;
+  }
+
+  :root .stats-modal-container--channel .stats-error p:last-child{
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+}
+
+@media(max-width:768px){
+  :root .stats-modal-container--channel .stats-loader,
+  :root .stats-modal-container--channel .stats-error{
+    min-height: 287px;
+  }
+
+  :root .stats-card-pair .stats-value{
+    font-size: 17px;
+  }
+
+  :root .stats-card-pair .stats-card{
+    padding: 14px 12px;
+    gap: 10px;
+  }
+
+  :root .stats-modal-overlay[open]{
+    padding-top: var(--yp-s-5);
+  }
+
+  :root .stats-modal-container .stats-modal-content{
+    max-height: none;
+    overflow: visible;
+  }
+
+  :root .stats-modal-container .stats-thumb-row{
+    display: flex;
+  }
+
+  :root .stats-modal-container .stats-card-pair{
+    flex-direction: row;
+    flex-wrap: nowrap;
+  }
+
+  :root .stats-modal-body{
+    padding: 16px;
+  }
+
+  :root .stats-card.stats-card--compact .stats-icon{
+    display: none;
+  }
+
+  :root .stats-modal-body>.stats-grid{
+    grid-template-columns: minmax(0,1fr);
+  }
+}

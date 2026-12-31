@@ -1,0 +1,288 @@
+/* player--classic $ Player surface, Classic */
+/* Classic variant only. StyleManager registers
+ * this bundle together with its base bundle while Classic is active, so the
+ * rules need no variant selector of their own. */
+:root .vision-top-center-dock{
+  display: none;
+}
+
+:root :is(.yp-screenshot-button,.yp-pip-button,.yp-thumbnail-button,.yp-zoom-button,.yp-stats-button,.yp-loop-button,.videoStats.ytp-button):is(:hover,:active){
+  color: inherit;
+  transform: none;
+}
+
+/* Loop is on: a dot inside the icon, no colour. Drawn on the icon, because
+ * YouTube styles both pseudo-elements of its player buttons. */
+:root .yp-loop-button.is-looping{
+  color: inherit;
+}
+
+:root .yp-loop-button.is-looping svg{
+  background: radial-gradient(circle, currentColor 2.5px, transparent 3px);
+}
+
+/* YouTube's own buttons are 48 by 40 with a 24px icon; ours match them. */
+:root .ytp-right-controls :is(.yp-stats-button,.yp-loop-button){
+  width: 48px;
+  margin: 0;
+  padding: 0;
+}
+
+:root .ytp-right-controls :is(.yp-stats-button,.yp-loop-button) svg{
+  width: 48px;
+  height: 40px;
+  padding: 8px 12px;
+  box-sizing: border-box;
+  stroke-width: 1.8px;
+}
+
+:root .ytp-right-controls :is(.yp-download-button,.yp-screenshot-button) svg path{
+  opacity: 1;
+  stroke-width: 1.8px;
+}
+
+:root .speed-control-btn{
+  --yp-speed-btn-width: 48px;
+  font-family: inherit;
+  font-size: var(--yp-fs-md);
+}
+
+/* The label keeps its weight, so the bar does not shift under the pointer. */
+:root .speed-control-btn,
+:root .speed-control-btn:hover{
+  color: inherit;
+  font-weight: 500;
+}
+
+/* Player menus follow YouTube's settings menu. They open upwards from the bar. */
+:root :is(.speed-options,.download-options,#yp-classic-loop-dropdown){
+  --yp-r-md: 12px;
+  --yp-r-sm: 8px;
+  gap: 0;
+  padding: var(--yp-s-2);
+  border: 1px solid var(--yp-mat-line);
+  border-radius: var(--yp-r-md);
+  box-shadow: var(--yp-mat-shadow);
+  font-family: Roboto,Arial,sans-serif;
+  /* The motion engine opens and closes them; this fade is for Escape. */
+  transition: opacity var(--yp-dur-1) var(--yp-ease-out), overlay var(--yp-dur-1) allow-discrete, display var(--yp-dur-1) allow-discrete;
+}
+
+:root :is(.speed-options,.download-options,#yp-classic-loop-dropdown):popover-open{
+  transition: none;
+}
+
+:root :is(.speed-options,#yp-classic-loop-dropdown){
+  transform: translateX(-50%);
+}
+
+:root .download-options{
+  transform: none;
+}
+
+:root .speed-options{
+  width: 116px;
+}
+
+:root .download-options{
+  width: max-content;
+  min-width: 150px;
+  max-width: calc(100vw - 16px);
+}
+
+:root .download-options-list{
+  align-items: stretch;
+}
+
+:root #yp-classic-loop-dropdown{
+  min-width: 240px;
+}
+
+:root :is(.speed-option-item,.download-option-item,.yp-classic-loop-item){
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 var(--yp-s-3);
+  border-radius: var(--yp-r-sm);
+  box-sizing: border-box;
+  font-size: var(--yp-fs-md);
+  font-weight: 400;
+  line-height: 20px;
+  text-align: start;
+  white-space: nowrap;
+}
+
+:root :is(.download-option-item:hover,.yp-classic-loop-toggle-item.is-active,.yp-classic-reset-item,.yp-classic-reset-item:hover){
+  color: var(--yp-text-1);
+}
+
+:root .speed-option-item{
+  position: relative;
+  height: 32px;
+  padding-inline-start: 36px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The current speed has a check mark, like YouTube's quality list. */
+:root .speed-option-active{
+  box-shadow: none;
+  font-weight: 500;
+}
+
+:root .speed-option-active:not(:hover){
+  background: transparent;
+}
+
+:root .speed-option-active::before{
+  content: "";
+  position: absolute;
+  top: 9px;
+  inset-inline-start: 14px;
+  width: 5px;
+  height: 10px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+:root .yp-classic-loop-divider{
+  display: none;
+}
+
+:root .yp-classic-loop-item-left{
+  gap: var(--yp-s-3);
+}
+
+:root .yp-classic-loop-item-left svg{
+  width: 20px;
+  height: 20px;
+  opacity: 1;
+  stroke-width: 1.8px;
+}
+
+:root .yp-classic-loop-item .yp-classic-loop-point-badge,
+:root .yp-classic-loop-item.has-point .yp-classic-loop-point-badge{
+  width: 20px;
+  height: 20px;
+  border: none;
+  background: transparent;
+  color: var(--yp-text-1);
+  font-size: var(--yp-fs-md);
+  font-weight: 500;
+}
+
+:root .yp-classic-loop-time-badge{
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-size: var(--yp-fs-md);
+  font-weight: 400;
+}
+
+/* On and off as a switch; the word stays in the markup for screen readers. */
+:root .yp-classic-loop-toggle-item .yp-classic-loop-status-badge{
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  overflow: hidden;
+  background: var(--yp-line-2);
+  color: transparent;
+  font-size: 0;
+}
+
+:root .yp-classic-loop-status-badge::before{
+  content: "";
+  position: absolute;
+  top: 2px;
+  inset-inline-start: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-text-2);
+}
+
+:root .yp-classic-loop-toggle-item.is-active .yp-classic-loop-status-badge{
+  background: color-mix(in srgb, var(--yp-text-1) 45%, transparent);
+}
+
+:root .yp-classic-loop-toggle-item.is-active .yp-classic-loop-status-badge::before{
+  inset-inline-start: 18px;
+  background: var(--yp-text-1);
+}
+
+:root #yp-zoom-control{
+  gap: 12px;
+  font-family: Roboto,Arial,sans-serif;
+}
+
+:root #yp-zoom-control .zoom-label{
+  font-size: var(--yp-fs-md);
+  font-weight: 500;
+}
+
+:root #yp-zoom-control .zoom-reset{
+  width: 32px;
+  height: 32px;
+}
+
+:root #yp-zoom-control .zoom-reset:hover{
+  background: var(--yp-line-2);
+  transform: none;
+}
+
+:root #yp-zoom-control .zoom-reset svg{
+  width: 18px;
+  height: 18px;
+}
+
+/* Classic Loop Range: Cyan Timeline Highlight & Sharp Bracket Ticks */
+:root .yp-loop-indicator{
+  background: var(--yp-info-soft);
+  box-shadow: inset 0 1px 0 rgba(62, 166, 255, 0.35), inset 0 -1px 0 rgba(62, 166, 255, 0.25);
+}
+
+:root .yp-loop-indicator.is-active{
+  background: rgba(62, 166, 255, 0.34);
+  box-shadow: inset 0 1px 0 rgba(62, 166, 255, 0.7), inset 0 -1px 0 rgba(62, 166, 255, 0.45);
+}
+
+:root .yp-loop-indicator.is-single{
+  background: transparent;
+  box-shadow: none;
+}
+
+:root .yp-loop-indicator::before,
+:root .yp-loop-indicator::after{
+  width: 2px;
+  height: 10px;
+  border-radius: 1px;
+  background: var(--yp-info);
+  box-shadow: 0 0 4px var(--yp-info);
+}
+
+:root .yp-loop-indicator::before{
+  left: -1px;
+}
+
+:root .yp-loop-indicator::after{
+  right: -1px;
+}
+
+:root .yp-loop-indicator.is-single::before{
+  left: 50%;
+}
+
+:root .yp-loop-indicator.is-active::before,
+:root .yp-loop-indicator.is-active::after{
+  background: var(--yp-info);
+  height: 12px;
+  box-shadow: 0 0 6px var(--yp-info);
+}
+
+:root .ytp-progress-bar-container:hover .yp-loop-indicator::before,
+:root .ytp-progress-bar-container:hover .yp-loop-indicator::after{
+  height: 14px;
+}

@@ -36,10 +36,12 @@ describe('Download degraded-environment guards', () => {
       configurable: true,
       writable: true,
       value: {
+        exposeTestHooks: global.ytpExposeTestHooks,
         $: jest.fn(sel => document.querySelector(sel)),
         $$: jest.fn(sel => Array.from(document.querySelectorAll(sel))),
         byId: jest.fn(id => document.getElementById(id)),
         getVideoIdFromUrl: canonUtils.getVideoIdFromUrl,
+        buildInnerTubeUrl: canonUtils.buildInnerTubeUrl,
         getVideoIdFromLocation: jest.fn(canonUtils.getVideoIdFromLocation),
         t: jest.fn(key => key || ''),
         setSafeHTML: jest.fn((el, html) => {
@@ -266,7 +268,7 @@ describe('Download degraded-environment guards', () => {
       delete utils.setSafeHTML;
     };
 
-    test('the panel falls back to built-in English labels and plain glyphs', async () => {
+    test('the panel falls back to built-in English labels and accessible names', async () => {
       serveConversion();
       const api = installModule(stripEnvironment);
 
@@ -277,10 +279,10 @@ describe('Download degraded-environment guards', () => {
       );
       const historyBtn = document.querySelector('.yp-download-manager-history-btn');
       expect(historyBtn?.getAttribute('aria-label')).toBe('History');
-      expect(historyBtn?.textContent).toBe('🕒');
+      expect(historyBtn?.textContent).toBe('');
       const closeBtn = document.querySelector('.yp-download-manager-close');
       expect(closeBtn?.getAttribute('aria-label')).toBe('Close');
-      expect(closeBtn?.textContent).toBe('×');
+      expect(closeBtn?.textContent).toBe('');
       expect(document.querySelector('.badge-video')?.textContent).toBe('VIDEO');
       expect(document.querySelector('.yp-download-manager-item-info')?.textContent).toContain(
         'Completed'
@@ -306,7 +308,7 @@ describe('Download degraded-environment guards', () => {
       );
     });
 
-    test('the item cancel control falls back to a plain glyph while the transfer runs', async () => {
+    test('the item cancel control keeps its accessible name while the transfer runs', async () => {
       GM_xmlhttpRequest.mockImplementation(options => {
         const url = String(options.url || '');
         if (url.includes('/sanity/key')) {
@@ -331,8 +333,8 @@ describe('Download degraded-environment guards', () => {
 
       const cancelBtn = document.querySelector('.yp-download-manager-item-cancel');
       expect(cancelBtn?.getAttribute('aria-label')).toBe('Cancel');
-      expect(cancelBtn?.getAttribute('title')).toBe('Cancel');
-      expect(cancelBtn?.textContent).toBe('×');
+      expect(cancelBtn?.getAttribute('data-yp-tip')).toBe('Cancel');
+      expect(cancelBtn?.textContent).toBe('');
       expect(document.querySelector('.yp-download-manager-counter')?.textContent).toBe('1');
     });
 
@@ -340,7 +342,7 @@ describe('Download degraded-environment guards', () => {
       serveConversion();
       const api = installModule(utils => {
         stripEnvironment(utils);
-        utils.storage.setItem = jest.fn(() => {
+        window.YouTubePlusSettingsStore.writeGmValue = jest.fn(() => {
           throw new Error('quota exceeded');
         });
       });
@@ -365,8 +367,8 @@ describe('Download degraded-environment guards', () => {
 
     test('a storage failure never breaks the finished download', async () => {
       serveConversion();
-      const api = installModule(utils => {
-        utils.storage.getItem = jest.fn(() => {
+      const api = installModule(() => {
+        window.YouTubePlusSettingsStore.writeGmValue = jest.fn(() => {
           throw new Error('storage unavailable');
         });
       });

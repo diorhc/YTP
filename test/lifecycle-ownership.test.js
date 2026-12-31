@@ -39,11 +39,12 @@ function loadChain() {
   require('../src/cleanup-manager.js');
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/safe-dom.js');
   require('../src/event-delegation.js');
   require('../src/i18n.js');
   require('../src/feature-registry.js');
-  require('../src/design-system.js');
+  require('../src/styles.js');
 }
 
 function loadFeatures() {
@@ -52,7 +53,8 @@ function loadFeatures() {
   require('../src/time.js');
   require('../src/thumbnail.js');
   require('../src/download.js');
-  require('../src/stats.js');
+  require('../src/stats-video.js');
+  require('../src/stats-channel.js');
 }
 
 /** Manager entries whose target element is detached from the document. */
@@ -108,9 +110,7 @@ describe('P2D — lifecycle resource ownership (real modules)', () => {
     document.body.innerHTML = '';
   });
 
-  // -------------------------------------------------------------------
   // A — 100 init → use → cleanup cycles
-  // -------------------------------------------------------------------
   test('A: 100 mount/sweep cycles return listener counts to baseline with zero detached entries', () => {
     loadFeatures();
     const host = window.YouTubePlusVisionDockHost;
@@ -142,9 +142,7 @@ describe('P2D — lifecycle resource ownership (real modules)', () => {
     expect(window.YouTubePlusTimeLoop?.getLoopState?.().enabled).toBe(true);
   });
 
-  // -------------------------------------------------------------------
   // B — double cleanup
-  // -------------------------------------------------------------------
   test('B: double cleanup is idempotent — no throw, no negative counters, no stale entries', () => {
     loadFeatures();
     const host = window.YouTubePlusVisionDockHost;
@@ -167,9 +165,7 @@ describe('P2D — lifecycle resource ownership (real modules)', () => {
     ).toHaveLength(0);
   });
 
-  // -------------------------------------------------------------------
   // C — repeated init (idempotent mount)
-  // -------------------------------------------------------------------
   test('C: mount → mount without cleanup does not duplicate registrations', () => {
     loadFeatures();
     const host = window.YouTubePlusVisionDockHost;
@@ -190,9 +186,7 @@ describe('P2D — lifecycle resource ownership (real modules)', () => {
     );
   });
 
-  // -------------------------------------------------------------------
   // D — 20 SPA navigation cycles (real navigation events)
-  // -------------------------------------------------------------------
   test('D: 20 SPA navigation cycles (start sweep + finish remount) return counts to baseline', () => {
     loadFeatures();
     const host = window.YouTubePlusVisionDockHost;
@@ -216,9 +210,7 @@ describe('P2D — lifecycle resource ownership (real modules)', () => {
     expect(detachedManagerEntries()).toHaveLength(0);
   });
 
-  // -------------------------------------------------------------------
   // E — repeated player replacement
-  // -------------------------------------------------------------------
   test('E: 20 player replacements release the old registration set; new player owns exactly one', () => {
     loadFeatures();
     const host = window.YouTubePlusVisionDockHost;
@@ -241,9 +233,7 @@ describe('P2D — lifecycle resource ownership (real modules)', () => {
     }
   });
 
-  // -------------------------------------------------------------------
   // F — repeated theme / settings rerender
-  // -------------------------------------------------------------------
   test('F: 20 settings-driven rerenders do not accumulate listeners or controls', () => {
     loadFeatures();
     const host = window.YouTubePlusVisionDockHost;
@@ -267,9 +257,7 @@ describe('P2D — lifecycle resource ownership (real modules)', () => {
     );
   });
 
-  // -------------------------------------------------------------------
   // G — mountDock real descriptors (the known accumulation signature)
-  // -------------------------------------------------------------------
   test('G1: 20 classic loop-button mount cycles leave one persistent state listener and two hover listeners on the shared dropdown', () => {
     const tracker = installListenerTracker(window);
     try {
@@ -299,9 +287,10 @@ describe('P2D — lifecycle resource ownership (real modules)', () => {
       // 2. no manager entries pointing at detached buttons.
       expect(detachedManagerEntries()).toHaveLength(0);
       // 3. the shared dropdown keeps exactly the live wiring: hover
-      //    enter/leave (2) + the ONE delegated click root (P2D) — previously
-      //    it stacked 2 hover listeners per cycle.
-      expect(tracker.getTargetCount(document.querySelector('#yp-classic-loop-dropdown'))).toBe(3);
+      //    enter/leave (2) + the ONE delegated click root (P2D) + the toggle
+      //    listener that mirrors native popover dismissal — previously it
+      //    stacked 2 hover listeners per cycle.
+      expect(tracker.getTargetCount(document.querySelector('#yp-classic-loop-dropdown'))).toBe(4);
       // 4. native listener count returns to the cycle-0 baseline.
       cm.cleanup();
       expect(tracker.getTotalCount()).toBeLessThanOrEqual(baselineNative);
@@ -421,9 +410,7 @@ describe('P2D — lifecycle resource ownership (real modules)', () => {
     }
   });
 
-  // -------------------------------------------------------------------
   // H — feature ownership isolation
-  // -------------------------------------------------------------------
   test('H: removing one feature leaves the other features interactive', () => {
     // jsdom lacks ResizeObserver; zoom's command builds its UI on demand.
     class ROStub {
@@ -467,9 +454,7 @@ describe('P2D — lifecycle resource ownership (real modules)', () => {
     window.ResizeObserver = undefined;
   });
 
-  // -------------------------------------------------------------------
   // I — DOM detachment
-  // -------------------------------------------------------------------
   test('I: removing the loop pill leaves no registrations owned by the pill', () => {
     loadFeatures();
     const host = window.YouTubePlusVisionDockHost;

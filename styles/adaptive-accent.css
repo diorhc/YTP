@@ -1,0 +1,75 @@
+/* adaptive-accent $ Adaptive accent color from active video */
+
+/* Player progress bar, scrubber, switches, and badges */
+html[data-yp-adaptive-accent] .ytp-play-progress,
+html[data-yp-adaptive-accent] .ytp-swatch-background-color,
+html[data-yp-adaptive-accent] .ytp-scrubber-button,
+html[data-yp-adaptive-accent] .ytp-cairo-refresh-signature-moments .ytp-play-progress,
+html[data-yp-adaptive-accent] .ytp-cairo-refresh-signature-moments .ytp-scrubber-button,
+html[data-yp-adaptive-accent] .html5-video-player .ytp-play-progress {
+  background: var(--yp-accent) !important;
+  background-color: var(--yp-accent) !important;
+}
+
+html[data-yp-adaptive-accent] .ytp-menuitem[aria-checked="true"] .ytp-menuitem-toggle-checkbox,
+html[data-yp-adaptive-accent] .ytp-settings-button.ytp-hd-quality-badge::after,
+html[data-yp-adaptive-accent] .ytp-settings-button.ytp-4k-quality-badge::after,
+html[data-yp-adaptive-accent] .ytp-settings-button.ytp-5k-quality-badge::after,
+html[data-yp-adaptive-accent] .ytp-settings-button.ytp-8k-quality-badge::after,
+html[data-yp-adaptive-accent] .ytp-live-badge[disabled]::before {
+  background-color: var(--yp-accent) !important;
+}
+
+html[data-yp-adaptive-accent] .ytp-swatch-color {
+  color: var(--yp-accent) !important;
+}
+
+/* Shorts progress bar */
+html[data-yp-adaptive-accent] .ytProgressBarLineProgressBarPlayed,
+html[data-yp-adaptive-accent] .ytProgressBarLineProgressBarPlayedRefresh,
+html[data-yp-adaptive-accent] .ytProgressBarPlayheadProgressBarPlayheadDot,
+html[data-yp-adaptive-accent] ytd-shorts #progress-bar #progress-bar-played {
+  background: var(--yp-accent) !important;
+  background-color: var(--yp-accent) !important;
+}
+
+/* YouTube masthead logo red Play badge (preserves white triangle and wordmark) */
+html[data-yp-adaptive-accent] ytd-topbar-logo-renderer svg path:is([fill="#FF0000" i],[fill="#FF0033" i],[fill="#F03" i],[fill="#F00" i],[fill="red" i]),
+html[data-yp-adaptive-accent] yt-icon#logo-icon svg path:is([fill="#FF0000" i],[fill="#FF0033" i],[fill="#F03" i],[fill="#F00" i],[fill="red" i]) {
+  fill: var(--yp-accent) !important;
+}
+
+/* YouTube page red accents: watched progress, notifications, live badges, active queue row */
+html[data-yp-adaptive-accent] ytd-thumbnail-overlay-resume-playback-renderer #progress,
+html[data-yp-adaptive-accent] .ytThumbnailOverlayProgressBarHostWatchedProgressBarSegment,
+html[data-yp-adaptive-accent] .ytThumbnailOverlayProgressBarHostWatchedProgressBarSegmentModern {
+  background: var(--yp-accent) !important;
+  background-color: var(--yp-accent) !important;
+}
+
+html[data-yp-adaptive-accent] ytd-notification-topbar-button-renderer .ytSpecIconBadgeShapeBadge,
+html[data-yp-adaptive-accent] #notification-count.ytd-notification-topbar-button-renderer {
+  background-color: var(--yp-accent) !important;
+  color: var(--yp-text-on-accent) !important;
+}
+
+html[data-yp-adaptive-accent] .badge-style-type-live-now-alternate.ytd-badge-supported-renderer,
+html[data-yp-adaptive-accent] .yt-badge-shape--thumbnail-live,
+html[data-yp-adaptive-accent] .yt-badge-shape--live {
+  background-color: var(--yp-accent) !important;
+  color: var(--yp-text-on-accent) !important;
+}
+
+html[data-yp-adaptive-accent] ytd-playlist-panel-video-renderer[selected] #index.ytd-playlist-panel-video-renderer {
+  color: var(--yp-accent) !important;
+}
+
+/* YouTube+ active sidebar pill glow & icon contrast */
+html[data-yp-adaptive-accent]:not([data-yp-variant="classic"]) .yp-settings-nav-item.active {
+  color: var(--yp-text-on-accent);
+  box-shadow: 0 4px 14px var(--yp-accent-soft), 0 2px 8px var(--yp-accent-soft);
+}
+
+html[data-yp-adaptive-accent]:not([data-yp-variant="classic"]) .yp-settings-nav-item.active > .yp-tab-pill {
+  background: var(--yp-accent);
+}

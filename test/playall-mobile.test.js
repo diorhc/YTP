@@ -9,11 +9,12 @@ function loadChain() {
   require('../src/cleanup-manager.js');
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/safe-dom.js');
   require('../src/event-delegation.js');
   require('../src/i18n.js');
   require('../src/feature-registry.js');
-  require('../src/design-system.js');
+  require('../src/styles.js');
   require('../src/mutation-coordinator.js');
   require('../src/playall.js');
 }

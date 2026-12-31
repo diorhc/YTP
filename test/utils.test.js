@@ -308,6 +308,114 @@ describe('YouTubeUtils', () => {
     });
   });
 
+  describe('a live stream under an address of its channel', () => {
+    const id = '4t4AQ15yj1M';
+    const go = path => window.history.replaceState({}, '', path);
+    const addWatch = () => {
+      const flexy = document.createElement('ytd-watch-flexy');
+      flexy.setAttribute('video-id', id);
+      document.documentElement.append(flexy);
+      return flexy;
+    };
+    afterEach(() => {
+      for (const el of document.querySelectorAll('ytd-watch-flexy')) el.remove();
+      go('/');
+    });
+
+    test.each(['/@lofi/live', '/channel/UC123/live', '/c/lofi/live/', '/user/lofi/live'])(
+      '%s is a watch page while the stream plays',
+      path => {
+        const U = window.YouTubeUtils;
+        go(path);
+        addWatch();
+        expect(U.isWatchRoute()).toBe(true);
+        expect(U.isWatchPage()).toBe(true);
+        expect(U.isWatchPage(window.location.href)).toBe(true);
+        expect(U.isChannelPage(window.location.href)).toBe(false);
+        expect(U.isChannelRoute()).toBe(false);
+        expect(U.getVideoIdFromLocation()).toBe(id);
+        expect(U.getVideoIdFromUrl(window.location.href)).toBe(id);
+      }
+    );
+
+    test('it stays a channel page with nothing on air or with the player hidden', () => {
+      const U = window.YouTubeUtils;
+      go('/@lofi/live');
+      expect(U.isWatchPage()).toBe(false);
+      expect(U.isChannelPage()).toBe(true);
+      expect(U.getVideoIdFromLocation()).toBeNull();
+      addWatch().hidden = true;
+      expect(U.isWatchPage()).toBe(false);
+      expect(U.isChannelRoute()).toBe(true);
+    });
+
+    test('other channel pages ignore a watch page left in the document', () => {
+      const U = window.YouTubeUtils;
+      addWatch();
+      for (const path of ['/@lofi', '/@lofi/videos', '/@live']) {
+        go(path);
+        expect(U.isWatchPage()).toBe(false);
+        expect(U.isChannelPage()).toBe(true);
+        expect(U.getVideoIdFromLocation()).toBeNull();
+      }
+    });
+
+    test('a video address under /live/ is a watch page by itself', () => {
+      const U = window.YouTubeUtils;
+      go(`/live/${id}`);
+      expect(U.isWatchRoute()).toBe(true);
+      expect(U.isWatchPage()).toBe(true);
+      expect(U.getVideoIdFromLocation()).toBe(id);
+    });
+
+    test('a finish is announced again once the player has its video', () => {
+      const seen = [];
+      const listen = e => {
+        if (e.detail.phase === 'finish') seen.push([e.detail.route, e.detail.videoId]);
+      };
+      window.addEventListener('yp-navigate', listen);
+      go('/@lofi/live');
+      document.dispatchEvent(new Event('yt-navigate-start'));
+      document.dispatchEvent(new Event('yt-navigate-finish'));
+      addWatch();
+      document.dispatchEvent(new Event('yt-page-data-updated'));
+      document.dispatchEvent(new Event('yt-page-data-updated'));
+      window.removeEventListener('yp-navigate', listen);
+      const [first, second, ...rest] = seen;
+      expect(first[1]).toBeNull();
+      expect(second[1]).toBe(id);
+      expect(rest).toEqual([]);
+    });
+
+    test('a video that arrives after the last page event is still announced, once', async () => {
+      const seen = [];
+      const listen = e => {
+        if (e.detail.phase === 'finish') seen.push([e.detail.route, e.detail.videoId]);
+      };
+      const flexy = addWatch();
+      flexy.removeAttribute('video-id');
+      window.addEventListener('yp-navigate', listen);
+      go('/@lofi/live');
+      document.dispatchEvent(new Event('yt-navigate-start'));
+      document.dispatchEvent(new Event('yt-navigate-finish'));
+      flexy.setAttribute('video-id', id);
+      await Promise.resolve();
+      expect(seen).toHaveLength(2);
+      expect(seen[1][1]).toBe(id);
+
+      // Leaving the page ends the wait.
+      flexy.removeAttribute('video-id');
+      document.dispatchEvent(new Event('yt-navigate-start'));
+      document.dispatchEvent(new Event('yt-navigate-finish'));
+      document.dispatchEvent(new Event('yt-navigate-start'));
+      seen.length = 0;
+      flexy.setAttribute('video-id', id);
+      await Promise.resolve();
+      window.removeEventListener('yp-navigate', listen);
+      expect(seen).toEqual([]);
+    });
+  });
+
   describe('real safeMerge', () => {
     test('merges objects shallowly', () => {
       const target = { a: 1, b: 2 };
@@ -609,13 +717,23 @@ describe('YouTubeUtils', () => {
     });
 
     test('createHTML, sanitizeHTML and getLanguage behave predictably', () => {
-      expect(window.YouTubeUtils.createHTML('<div>test</div>')).toBe('<div>test</div>');
+      expect(window.YouTubeUtils.createHTML('<div>test</div>')).toBe('&lt;div&gt;test&lt;/div&gt;');
       expect(window.YouTubeUtils.sanitizeHTML(null)).toBe('');
       expect(window.YouTubeUtils.sanitizeHTML('<b>text</b>')).toBeDefined();
 
       const lang = window.YouTubeUtils.getLanguage();
       expect(typeof lang).toBe('string');
       expect(lang.length).toBeGreaterThan(0);
+    });
+
+    test('createHTML escapes markup instead of returning it raw without safe-dom', () => {
+      // No YouTubeSafeDOM in this realm: an unescaped passthrough would let a
+      // hostile payload reach an insertion sink as live markup.
+      expect(window.YouTubeUtils.createHTML('<img src=x onerror=alert(1)>')).toBe(
+        '&lt;img src=x onerror=alert(1)&gt;'
+      );
+      expect(window.YouTubeUtils.createHTML(null)).toBe('');
+      expect(window.YouTubeUtils.createHTML(42)).toBe('');
     });
 
     test('isEditableTarget identifies editable elements correctly', () => {
@@ -634,24 +752,6 @@ describe('YouTubeUtils', () => {
       const editableDiv = document.createElement('div');
       editableDiv.isContentEditable = true;
       expect(window.YouTubeUtils.isEditableTarget(editableDiv)).toBe(true);
-    });
-
-    test('createExperimentalNavClickHandler responds to nav and language events', () => {
-      const handlerFn = jest.fn();
-      const clickHandler = window.YouTubeUtils.createExperimentalNavClickHandler(handlerFn);
-
-      const container = document.createElement('div');
-      const item = document.createElement('div');
-      item.className = 'yp-settings-nav-item';
-      item.dataset.section = 'experimental';
-      container.appendChild(item);
-      document.body.appendChild(container);
-
-      clickHandler({ target: item });
-      expect(handlerFn).toHaveBeenCalledTimes(1);
-
-      document.dispatchEvent(new Event('youtube-plus-language-changed'));
-      expect(handlerFn).toHaveBeenCalledTimes(2);
     });
 
     test('createVisibilityAwareInterval lifecycle controls', () => {
@@ -784,7 +884,7 @@ describe('YouTubeUtils', () => {
   });
 
   describe('confirmDialog', () => {
-    test('shows a focus-trapped dialog; Escape resolves false and restores focus', async () => {
+    test('opens a modal dialog; closing it resolves false and restores focus', async () => {
       require('../src/utils.js');
       const U = window.YouTubeUtils;
       expect(typeof U.confirmDialog).toBe('function');
@@ -797,31 +897,20 @@ describe('YouTubeUtils', () => {
 
       const promise = U.confirmDialog({ message: 'Delete intro?' });
       expect(promise).toBeInstanceOf(Promise);
-      const backdrop = document.body.querySelector('.yp-confirm-backdrop');
-      expect(backdrop).toBeTruthy();
-      const dialog = document.body.querySelector('.yp-confirm-dialog');
-      expect(dialog?.getAttribute('role')).toBe('dialog');
-      expect(dialog?.getAttribute('aria-modal')).toBe('true');
-      expect(dialog?.textContent).toContain('Delete intro?');
+      const dialog = document.querySelector('dialog.yp-confirm-dialog');
+      expect(dialog).toBeTruthy();
+      // A modal <dialog>: the browser owns role, modality, Esc and Tab.
+      expect(dialog.hasAttribute('open')).toBe(true);
+      expect(dialog.textContent).toContain('Delete intro?');
 
       const cancel = dialog.querySelector('.yp-confirm-cancel');
-      const ok = dialog.querySelector('.yp-confirm-confirm');
+      expect(cancel).toBeTruthy();
       expect(document.activeElement).toBe(cancel);
 
-      // Focus trap: Tab cycles between the two buttons and never leaves.
-      cancel.dispatchEvent(
-        new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
-      );
-      expect(document.activeElement).toBe(ok);
-      ok.dispatchEvent(
-        new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
-      );
-      expect(document.activeElement).toBe(cancel);
-
-      // Escape cancels, the dialog is removed and focus is restored.
-      document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      // Closing without confirming (Esc in a browser) cancels.
+      dialog.close();
       await expect(promise).resolves.toBe(false);
-      expect(document.body.querySelector('.yp-confirm-backdrop')).toBeNull();
+      expect(document.querySelector('dialog.yp-confirm-dialog')).toBeNull();
       expect(document.activeElement).toBe(anchor);
     });
 
@@ -835,24 +924,56 @@ describe('YouTubeUtils', () => {
         confirmLabel: 'Yes',
         cancelLabel: 'No',
       });
-      const dialog = document.body.querySelector('.yp-confirm-dialog');
+      const dialog = document.querySelector('dialog.yp-confirm-dialog');
       expect(dialog.querySelector('.yp-confirm-confirm').textContent).toBe('Yes');
       expect(dialog.querySelector('.yp-confirm-cancel').textContent).toBe('No');
 
       dialog.querySelector('.yp-confirm-confirm').click();
       await expect(promise).resolves.toBe(true);
-      expect(document.body.querySelector('.yp-confirm-backdrop')).toBeNull();
+      expect(document.querySelector('dialog.yp-confirm-dialog')).toBeNull();
     });
 
-    test('clicking the backdrop cancels like Escape', async () => {
+    test('the dialog enters and exits with the modal primitive', async () => {
+      require('../src/utils.js');
+      if (!document.body.isConnected) document.documentElement.appendChild(document.body);
+      const enter = jest.fn();
+      // The exit plays while the dialog is still open, then closes it.
+      const dismiss = jest.fn(el => {
+        expect(el.open).toBe(true);
+        el.close();
+      });
+      Object.defineProperty(window, 'YouTubePlusMotion', {
+        configurable: true,
+        writable: true,
+        value: { live: () => true, enter, dismiss },
+      });
+      try {
+        const promise = window.YouTubeUtils.confirmDialog({ message: 'Go?' });
+        const dialog = document.querySelector('dialog.yp-confirm-dialog');
+        expect(enter).toHaveBeenCalledWith(dialog, 'modal');
+
+        dialog.querySelector('.yp-confirm-confirm').click();
+        await expect(promise).resolves.toBe(true);
+        expect(dismiss).toHaveBeenCalledWith(dialog);
+        expect(document.querySelector('dialog.yp-confirm-dialog')).toBeNull();
+      } finally {
+        delete window.YouTubePlusMotion;
+      }
+    });
+
+    test('the cancel button and a backdrop click both resolve false', async () => {
       require('../src/utils.js');
       const U = window.YouTubeUtils;
       if (!document.body.isConnected) document.documentElement.appendChild(document.body);
 
-      const promise = U.confirmDialog({ message: 'Proceed?' });
-      document.body.querySelector('.yp-confirm-backdrop').click();
-      await expect(promise).resolves.toBe(false);
-      expect(document.body.querySelector('.yp-confirm-backdrop')).toBeNull();
+      const first = U.confirmDialog({ message: 'One?' });
+      document.querySelector('dialog.yp-confirm-dialog .yp-confirm-cancel').click();
+      await expect(first).resolves.toBe(false);
+
+      const second = U.confirmDialog({ message: 'Two?' });
+      // A click on ::backdrop targets the dialog element itself.
+      document.querySelector('dialog.yp-confirm-dialog').click();
+      await expect(second).resolves.toBe(false);
     });
   });
 
@@ -862,68 +983,93 @@ describe('YouTubeUtils', () => {
       expect(window.history.replaceState).toBe(window.History.prototype.replaceState);
     });
 
-    test('each source emits exactly one event per URL change with expected detail.type', () => {
-      const events = [];
-      const onNavigate = e => events.push(e.detail);
-      window.addEventListener('yp-history-navigate', onNavigate);
+    test('each source emits exactly one finish per URL change with expected detail.type', () => {
+      jest.useFakeTimers();
+      try {
+        const events = [];
+        const onNavigate = e => events.push(e.detail);
+        window.addEventListener('yp-history-navigate', onNavigate);
 
-      // 1. Navigation API navigatesuccess
-      global.mockLocation({ href: 'https://www.youtube.com/watch?v=source1' });
-      window.navigation.dispatchEvent(new Event('navigatesuccess'));
-      expect(events).toEqual([{ type: 'navigate' }]);
+        // 1. Navigation API navigatesuccess: a fallback, deferred until the
+        // window for a real lifecycle event elapses.
+        global.mockLocation({ href: 'https://www.youtube.com/watch?v=source1' });
+        window.navigation.dispatchEvent(new Event('navigatesuccess'));
+        expect(events).toEqual([]);
+        jest.advanceTimersByTime(1500);
+        expect(events).toEqual([{ type: 'navigate', phase: 'finish' }]);
 
-      // 2. Document yt-navigate-finish
-      global.mockLocation({ href: 'https://www.youtube.com/watch?v=source2' });
-      document.dispatchEvent(new CustomEvent('yt-navigate-finish'));
-      expect(events).toEqual([{ type: 'navigate' }, { type: 'navigate' }]);
+        // 2. Document yt-navigate-finish
+        global.mockLocation({ href: 'https://www.youtube.com/watch?v=source2' });
+        document.dispatchEvent(new CustomEvent('yt-navigate-finish'));
+        expect(events).toEqual([
+          { type: 'navigate', phase: 'finish' },
+          { type: 'navigate', phase: 'finish' },
+        ]);
 
-      // 3. Window yt-navigate-finish
-      global.mockLocation({ href: 'https://www.youtube.com/watch?v=source3' });
-      window.dispatchEvent(new CustomEvent('yt-navigate-finish'));
-      expect(events).toEqual([{ type: 'navigate' }, { type: 'navigate' }, { type: 'navigate' }]);
+        // 3. Window yt-navigate-finish
+        global.mockLocation({ href: 'https://www.youtube.com/watch?v=source3' });
+        window.dispatchEvent(new CustomEvent('yt-navigate-finish'));
+        expect(events).toEqual([
+          { type: 'navigate', phase: 'finish' },
+          { type: 'navigate', phase: 'finish' },
+          { type: 'navigate', phase: 'finish' },
+        ]);
 
-      // 4. Window popstate
-      global.mockLocation({ href: 'https://www.youtube.com/watch?v=source4' });
-      window.dispatchEvent(new Event('popstate'));
-      expect(events).toEqual([
-        { type: 'navigate' },
-        { type: 'navigate' },
-        { type: 'navigate' },
-        { type: 'popstate' },
-      ]);
+        // 4. Window popstate: a fallback, deferred like navigatesuccess.
+        global.mockLocation({ href: 'https://www.youtube.com/watch?v=source4' });
+        window.dispatchEvent(new Event('popstate'));
+        expect(events).toHaveLength(3);
+        jest.advanceTimersByTime(1500);
+        expect(events).toEqual([
+          { type: 'navigate', phase: 'finish' },
+          { type: 'navigate', phase: 'finish' },
+          { type: 'navigate', phase: 'finish' },
+          { type: 'popstate', phase: 'finish' },
+        ]);
 
-      window.removeEventListener('yp-history-navigate', onNavigate);
+        window.removeEventListener('yp-history-navigate', onNavigate);
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     test('the same URL twice gives one event', () => {
-      const events = [];
-      const onNavigate = e => events.push(e.detail);
-      window.addEventListener('yp-history-navigate', onNavigate);
+      jest.useFakeTimers();
+      try {
+        const events = [];
+        const onNavigate = e => events.push(e.detail);
+        window.addEventListener('yp-history-navigate', onNavigate);
 
-      global.mockLocation({ href: 'https://www.youtube.com/watch?v=dedup1' });
+        global.mockLocation({ href: 'https://www.youtube.com/watch?v=dedup1' });
 
-      // First trigger on new URL emits one event
-      window.navigation.dispatchEvent(new Event('navigatesuccess'));
-      expect(events).toHaveLength(1);
-      expect(events[0]).toEqual({ type: 'navigate' });
+        // A fallback source emits one event once its window elapses.
+        window.navigation.dispatchEvent(new Event('navigatesuccess'));
+        expect(events).toHaveLength(0);
+        jest.advanceTimersByTime(1500);
+        expect(events).toHaveLength(1);
+        expect(events[0]).toEqual({ type: 'navigate', phase: 'finish' });
 
-      // Multiple subsequent triggers from same or other sources on unchanged URL are ignored
-      window.navigation.dispatchEvent(new Event('navigatesuccess'));
-      document.dispatchEvent(new CustomEvent('yt-navigate-finish'));
-      window.dispatchEvent(new CustomEvent('yt-navigate-finish'));
-      window.dispatchEvent(new Event('popstate'));
-      expect(events).toHaveLength(1);
+        // Multiple subsequent triggers from same or other sources on unchanged URL are ignored
+        window.navigation.dispatchEvent(new Event('navigatesuccess'));
+        document.dispatchEvent(new CustomEvent('yt-navigate-finish'));
+        window.dispatchEvent(new CustomEvent('yt-navigate-finish'));
+        window.dispatchEvent(new Event('popstate'));
+        jest.advanceTimersByTime(1500);
+        expect(events).toHaveLength(1);
 
-      // Transition to a different URL emits again
-      global.mockLocation({ href: 'https://www.youtube.com/watch?v=dedup2' });
-      document.dispatchEvent(new CustomEvent('yt-navigate-finish'));
-      expect(events).toHaveLength(2);
+        // Transition to a different URL emits again
+        global.mockLocation({ href: 'https://www.youtube.com/watch?v=dedup2' });
+        document.dispatchEvent(new CustomEvent('yt-navigate-finish'));
+        expect(events).toHaveLength(2);
 
-      // Second trigger on dedup2 is ignored
-      document.dispatchEvent(new CustomEvent('yt-navigate-finish'));
-      expect(events).toHaveLength(2);
+        // Second trigger on dedup2 is ignored
+        document.dispatchEvent(new CustomEvent('yt-navigate-finish'));
+        expect(events).toHaveLength(2);
 
-      window.removeEventListener('yp-history-navigate', onNavigate);
+        window.removeEventListener('yp-history-navigate', onNavigate);
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     test('session listeners survive per-navigation cleanup sweeps', () => {
@@ -944,6 +1090,45 @@ describe('YouTubeUtils', () => {
       expect(events).toHaveLength(2);
 
       window.removeEventListener('yp-history-navigate', onNavigate);
+    });
+  });
+
+  describe('getShortsReel', () => {
+    // This file's `document.body` is not part of the document.
+    const host = document.createElement('div');
+    afterEach(() => host.remove());
+    const reel = () => window.YouTubeUtils.getShortsReel();
+    const page = content => {
+      document.documentElement.append(host);
+      host.innerHTML = `<ytd-watch-flexy hidden></ytd-watch-flexy><ytd-shorts>${content}</ytd-shorts>`;
+    };
+    beforeEach(() => {
+      global.mockLocation({
+        href: 'https://www.youtube.com/shorts/dQw4w9WgXcQ',
+        pathname: '/shorts/dQw4w9WgXcQ',
+      });
+    });
+
+    test('is the short the player sits in, without any mark on it', () => {
+      page(`<ytd-reel-video-renderer id="other"></ytd-reel-video-renderer>
+        <ytd-reel-video-renderer id="shown"><div id="shorts-player"></div></ytd-reel-video-renderer>`);
+      expect(reel().id).toBe('shown');
+    });
+
+    test('is the marked short until the player is there', () => {
+      page('<ytd-reel-video-renderer is-active id="marked"></ytd-reel-video-renderer>');
+      expect(reel().id).toBe('marked');
+    });
+
+    test('is the Shorts page where shorts have no element of their own', () => {
+      page('<div id="shorts-player"></div>');
+      expect(reel().localName).toBe('ytd-shorts');
+    });
+
+    test('is nothing on other pages', () => {
+      page('<ytd-reel-video-renderer is-active></ytd-reel-video-renderer>');
+      global.mockLocation({ href: 'https://www.youtube.com/watch?v=a', pathname: '/watch' });
+      expect(reel()).toBeNull();
     });
   });
 

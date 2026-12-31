@@ -1,0 +1,83 @@
+/* dislike $ Dislike button shadow */
+
+#yp-dislike-text.yp-dislike-text--regular {
+  margin-left: var(--yp-dislike-text-margin, 6px);
+  font-size: var(--yp-dislike-text-size, 1.4rem);
+  line-height: var(--yp-dislike-text-line, 2rem);
+  font-weight: 500;
+  display: inline-block;
+  visibility: visible;
+  opacity: 1;
+  width: var(--yp-dislike-text-width, auto);
+  min-width: var(--yp-dislike-text-min-width, 2em);
+  white-space: var(--yp-dislike-text-white-space, normal);
+  overflow-wrap: var(--yp-dislike-text-overflow-wrap, normal);
+  word-break: normal;
+  text-align: center;
+}
+
+:host {
+  min-width: fit-content;
+  width: auto;
+}
+
+yt-button-shape {
+  min-width: fit-content;
+  width: auto;
+}
+
+button.yt-spec-button-shape-next--icon-only-default,
+button.yt-spec-button-shape-next--segmented-end,
+button.yt-spec-button-shape-next,
+button {
+  min-width: var(--yp-dislike-button-min-width, fit-content) !important;
+  width: var(--yp-dislike-button-width, auto) !important;
+  height: var(--yp-dislike-button-height, auto);
+  padding: var(--yp-dislike-button-padding, 1px 6px);
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  flex-direction: var(--yp-dislike-button-direction, row);
+  gap: var(--yp-dislike-button-gap, 0);
+}
+
+button.yt-spec-button-shape-next--segmented-end {
+  padding-left: var(--yp-dislike-button-padding-left, 8px);
+  padding-right: var(--yp-dislike-button-padding-right, 12px);
+}
+
+button.yt-spec-button-shape-next--icon-only-default {
+  padding-left: var(--yp-dislike-button-padding-left, 8px);
+  padding-right: var(--yp-dislike-button-padding-right, 8px);
+}
+
+.yt-spec-button-shape-next__button-text-content {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  min-width: fit-content;
+}
+
+/* One character of the count; the outgoing one is drawn next to it and clipped. */
+#yp-dislike-text:has(> .yp-roll) {
+  overflow: hidden;
+  vertical-align: bottom;
+}
+
+#yp-dislike-text > .yp-roll {
+  position: relative;
+  display: inline-block;
+}
+
+#yp-dislike-text > .yp-roll[data-prev]::before {
+  content: attr(data-prev);
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  text-align: center;
+}
+
+#yp-dislike-text > .yp-roll[data-roll="down"]::before {
+  bottom: auto;
+  top: 100%;
+}

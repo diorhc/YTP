@@ -1,0 +1,33 @@
+/* download--vision $ Download menu, Vision */
+/* Vision variant only. StyleManager registers this bundle together with its
+ * base bundle while Vision is active, so the rules need no variant selector
+ * of their own. */
+:root .download-options{
+  /* A neighbour's menu closes this one natively: stay rendered for the fade. */
+  transition: opacity var(--yp-dur-3) var(--yp-ease-out), transform var(--yp-dur-3) var(--yp-ease-out), overlay var(--yp-dur-3) allow-discrete, display var(--yp-dur-3) allow-discrete;
+  width: max-content;
+  min-width: 184px;
+  padding: 8px;
+  border-radius: 22px;
+}
+
+:root .download-options-list{
+  align-items: stretch;
+  gap: 2px;
+}
+
+:root .download-option-item{
+  padding: 10px 16px;
+  border-radius: 14px;
+  box-sizing: border-box;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-align: start;
+  white-space: nowrap;
+}
+
+:root .download-option-item:hover{
+  background: var(--yp-tile-hover);
+  color: var(--yp-text-1);
+}

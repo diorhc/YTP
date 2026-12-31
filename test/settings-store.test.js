@@ -6,6 +6,8 @@
  * don't re-parse localStorage JSON on every invocation. It is
  * invalidated by `save()`, by cross-tab `storage` events, and by the
  * `youtube-plus-settings-updated` custom event.
+ *
+ * @jest-environment <rootDir>/test/jsdom-environment.js
  */
 
 describe('YouTubePlusSettingsStore cache', () => {
@@ -440,7 +442,7 @@ describe('YouTubePlusSettingsStore key validation & defaults (hasKey, DEFAULTS)'
   });
 });
 
-describe('YouTubePlusSettingsStore defensive typing and legacy migrations', () => {
+describe('YouTubePlusSettingsStore typing and legacy migrations', () => {
   let S;
 
   beforeEach(() => {
@@ -504,7 +506,7 @@ describe('YouTubePlusSettingsStore defensive typing and legacy migrations', () =
     expect(JSON.parse(localStorage.getItem(legacyKey))).toEqual({ other: 1 });
   });
 
-  test('settings stored under the 2.x names move to the renamed keys at boot', () => {
+  test('settings stored under the 2.x names move to the renamed keys at boot', async () => {
     localStorage.setItem(
       'youtube_plus_settings',
       JSON.stringify({
@@ -518,7 +520,9 @@ describe('YouTubePlusSettingsStore defensive typing and legacy migrations', () =
     expect(S.get('enableStyles')).toBe(false);
     expect(S.get('styles.themeVariant')).toBe('classic');
     expect(S.get('styles.cleanSideGuide')).toBe(true);
-    // Written back at boot, so raw readers (theme bootstrap) see the new shape.
+    // Boot writes are coalesced into one microtask, after which raw readers
+    // (theme bootstrap) see the new shape.
+    await Promise.resolve();
     const stored = JSON.parse(localStorage.getItem('youtube_plus_settings'));
     expect(stored.styles.themeStyle).toBe('solid');
     expect('zenStyles' in stored).toBe(false);
@@ -652,5 +656,64 @@ describe('FeatureRegistry and SettingsHost settingsKey validation', () => {
 
     S.set('enableDownload', false);
     expect(SettingsHost.isEnabled('enableDownload')).toBe(false);
+  });
+
+  test('clean storage with GM available does not mirror settings into localStorage unless key already existed', () => {
+    localStorage.clear();
+    const gmStore = new Map();
+    globalThis.GM_getValue = jest.fn((k, def) => (gmStore.has(k) ? gmStore.get(k) : def));
+    globalThis.GM_setValue = jest.fn((k, v) => gmStore.set(k, v));
+
+    jest.resetModules();
+    delete window.YouTubePlusSettingsStore;
+    require('../src/settings-store.js');
+
+    const store = window.YouTubePlusSettingsStore;
+    store.set('enableDownload', false);
+
+    expect(localStorage.getItem('youtube_plus_settings')).toBeNull();
+
+    localStorage.setItem('youtube_plus_settings', JSON.stringify({ enableDownload: true }));
+    store.set('enableDownload', false);
+    const updated = JSON.parse(localStorage.getItem('youtube_plus_settings') || '{}');
+    expect(updated.enableDownload).toBe(false);
+  });
+
+  test('on clean profile during startup the GM settings blob is written at most once', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const jsdom = globalThis.nodeJsdom;
+    const ROOT = path.resolve(__dirname, '..');
+    const BUNDLE_PATH = path.join(ROOT, 'youtube.user.js');
+
+    if (!fs.existsSync(BUNDLE_PATH)) {
+      const { execFileSync } = require('node:child_process');
+      execFileSync(process.execPath, ['build.js', '--readable-release'], {
+        cwd: ROOT,
+        stdio: 'inherit',
+      });
+    }
+
+    const dom = new jsdom.JSDOM('<!DOCTYPE html><html><body></body></html>', {
+      url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      runScripts: 'dangerously',
+    });
+    const win = dom.window;
+
+    let gmBlobWrites = 0;
+    const gmStore = new Map();
+    win.GM_getValue = (k, def) => (gmStore.has(k) ? gmStore.get(k) : def);
+    win.GM_setValue = (k, v) => {
+      gmStore.set(k, v);
+      if (k === 'ytp_settings_v3') gmBlobWrites++;
+    };
+
+    const bundleCode = fs.readFileSync(BUNDLE_PATH, 'utf8');
+    win.eval(bundleCode);
+
+    expect(gmBlobWrites).toBeLessThanOrEqual(1);
+    // The injected Tabview core schedules config work on a microtask; closing
+    // the window before it drains makes the core read `document` off a torn-down
+    // realm. Leaving the jsdom window open is harmless here.
   });
 });

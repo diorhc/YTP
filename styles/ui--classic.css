@@ -1,0 +1,358 @@
+/* ui--classic $ Shared UI surfaces, Classic */
+/* Classic variant only. StyleManager registers
+ * this bundle together with its base bundle while Classic is active, so the
+ * rules need no variant selector of their own. */
+:root .yp-download-modal-shell{
+  gap: 0;
+}
+
+:root .yp-download-modal-box{
+  width: 480px;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  background: var(--yp-mat-thick-bg);
+  border: 1px solid var(--yp-mat-thick-line);
+  border-radius: var(--yp-r-lg);
+  box-shadow: var(--yp-mat-thick-shadow);
+  backdrop-filter: var(--yp-mat-thick-blur);
+}
+
+/* Segmented control: one surface that slides between the formats. */
+:root .yp-download-modal-tabs{
+  gap: 2px;
+  margin: var(--yp-s-4) var(--yp-s-4) 0;
+  padding: var(--yp-s-1);
+  border: none;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-fill-1);
+}
+
+:root .yp-download-modal-tab{
+  min-height: 44px;
+  padding: 0 var(--yp-s-2);
+  border-radius: var(--yp-r-pill);
+  color: var(--yp-text-2);
+}
+
+:root .yp-download-modal-tab:hover{
+  background: transparent;
+  color: var(--yp-text-1);
+}
+
+:root .yp-download-modal-tab.active{
+  background: transparent;
+  color: var(--yp-text-1);
+  box-shadow: none;
+}
+
+:root .yp-download-modal-tab.active>.yp-tab-pill{
+  background: var(--yp-fill-3);
+  border-radius: var(--yp-r-pill);
+}
+
+:root .yp-download-modal-tab:active{
+  transform: scale(.98);
+}
+
+:root .yp-download-tab-title{
+  font-size: var(--yp-fs-md);
+  font-weight: 500;
+}
+
+:root .yp-download-modal-tab .yp-download-tab-sub{
+  font-size: var(--yp-fs-xs);
+  opacity: 1;
+  color: inherit;
+  font-weight: 400;
+}
+
+:root .yp-download-modal-content{
+  padding: var(--yp-s-4);
+}
+
+:root .yp-download-quality{
+  gap: var(--yp-s-2);
+}
+
+/* As high as the usual list, which replaces it. */
+:root .yp-download-quality .dl-quality-loading{
+  display: flex;
+  align-items: center;
+  min-height: 94px;
+}
+
+:root .yp-download-quality-label{
+  justify-content: center;
+  margin: var(--yp-s-3) 0 var(--yp-s-1);
+}
+
+:root .yp-download-quality-label-line{
+  display: none;
+}
+
+:root .yp-download-quality-label-text{
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: var(--yp-fs-xs);
+  font-weight: 500;
+}
+
+:root .yp-download-pill{
+  min-width: 56px;
+  height: 32px;
+  padding: 0 var(--yp-s-3);
+  border-radius: var(--yp-r-sm);
+  color: var(--yp-text-1);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  border: none;
+  background: var(--yp-fill-1);
+  font-size: var(--yp-fs-md);
+}
+
+:root .yp-download-pill:hover{
+  background: var(--yp-fill-3);
+  transform: none;
+}
+
+/* The chosen chip is inverted, like a filter chip on the YouTube home page. */
+:root .yp-download-pill.active,
+:root .yp-download-pill.active:hover{
+  background: var(--yp-text-1);
+  color: var(--yp-text-on-ink);
+  box-shadow: none;
+  font-weight: 500;
+}
+
+:root :is(.yp-download-pill,.yp-download-btn):active{
+  transform: scale(.97);
+}
+
+:root .yp-download-source-wrap{
+  display: none;
+}
+
+:root .yp-download-form-row{
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--yp-s-4) var(--yp-s-4);
+}
+
+:root .glass-dropdown.yp-download-source-dropdown{
+  display: block;
+  min-width: 120px;
+}
+
+:root .yp-download-source-dropdown .glass-dropdown__toggle{
+  padding: 0 var(--yp-s-3) 0 var(--yp-s-4);
+  border: none;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-fill-2);
+}
+
+:root .yp-download-source-dropdown .glass-dropdown__toggle:hover{
+  background: var(--yp-fill-3);
+}
+
+:root .yp-download-source-dropdown .glass-dropdown__label{
+  font-size: var(--yp-fs-md);
+  font-weight: 500;
+}
+
+:root .yp-download-modal-box .glass-dropdown__toggle:focus-visible{
+  outline: var(--yp-focus-ring);
+}
+
+/* The lists look like a YouTube menu. */
+:root .yp-download-modal-box .glass-dropdown__list{
+  padding: var(--yp-s-2) 0;
+  border-radius: var(--yp-r-md);
+}
+
+:root .yp-download-modal-box .glass-dropdown__item{
+  margin: 0;
+  padding: 10px var(--yp-s-4);
+  border-radius: 0;
+  font-size: var(--yp-fs-md);
+}
+
+:root .yp-download-modal-box .glass-dropdown__item[aria-selected="true"]{
+  background: var(--yp-fill-2);
+}
+
+/* Escape and a click outside close the window; the panel cancels a download. */
+:root .yp-download-btn:not(.primary){
+  display: none;
+}
+
+:root .yp-download-actions-wrap{
+  flex: initial;
+  gap: var(--yp-s-2);
+  align-items: center;
+}
+
+:root .yp-download-btn{
+  flex: none;
+  height: 36px;
+  padding: 0 var(--yp-s-4);
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-fill-2);
+  font-size: var(--yp-fs-md);
+  font-weight: 500;
+  border: none;
+}
+
+:root .yp-download-btn:hover{
+  transform: none;
+  background: var(--yp-fill-3);
+}
+
+:root .yp-download-btn.primary{
+  background: var(--yp-text-1);
+  font-weight: 500;
+  box-shadow: none;
+  border: none;
+  color: var(--yp-text-on-ink);
+}
+
+:root .yp-download-btn.primary:hover{
+  background: color-mix(in srgb, var(--yp-text-1) 85%, transparent);
+  box-shadow: none;
+}
+
+:root .yp-download-progress-fill{
+  background: var(--yp-text-1);
+}
+
+/* Downloads panel: one flat surface, ink instead of red. */
+:root .yp-download-manager{
+  background: var(--yp-mat-thick-bg);
+  border-color: var(--yp-mat-thick-line);
+  box-shadow: var(--yp-mat-thick-shadow);
+  backdrop-filter: var(--yp-mat-thick-blur);
+}
+
+:root .yp-download-manager-header{
+  gap: var(--yp-s-1);
+  padding: var(--yp-s-2) var(--yp-s-2) 0 var(--yp-s-4);
+  border-bottom: none;
+}
+
+/* Keeps both buttons together at the end of the row. */
+:root .yp-download-manager-title-wrap{
+  margin-inline-end: auto;
+  gap: var(--yp-s-2);
+}
+
+:root .yp-download-manager-title{
+  font-size: var(--yp-fs-lg);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+:root .yp-download-manager-counter{
+  background: var(--yp-fill-2);
+  color: var(--yp-text-1);
+  font-size: var(--yp-fs-xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+:root :is(.yp-download-manager-history-btn,.yp-download-manager-close){
+  width: 40px;
+  height: 40px;
+  color: var(--yp-text-1);
+}
+
+:root :is(.yp-download-manager-history-btn,.yp-download-manager-close):hover{
+  background: var(--yp-fill-2);
+  transform: none;
+}
+
+:root .yp-download-manager-list{
+  gap: var(--yp-s-4);
+  padding: var(--yp-s-2) var(--yp-s-4) var(--yp-s-4);
+}
+
+:root .yp-download-manager-item{
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+}
+
+:root .yp-download-manager-item-filename{
+  font-size: var(--yp-fs-md);
+  font-weight: 500;
+}
+
+/* The glyph lines up with the close button above it. */
+:root .yp-download-manager-item-cancel{
+  width: 32px;
+  height: 32px;
+  margin-inline-end: calc(-1 * var(--yp-s-1));
+  background: transparent;
+  color: var(--yp-text-1);
+}
+
+:root .yp-download-manager-item-cancel:hover{
+  background: var(--yp-fill-2);
+  color: var(--yp-text-1);
+  transform: none;
+}
+
+:root .yp-download-manager-item-badge,
+:root .yp-download-manager-item-badge:is(.badge-video,.badge-audio,.badge-source){
+  background: var(--yp-fill-1);
+  color: var(--yp-text-2);
+  font-size: var(--yp-fs-xs);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+:root .yp-download-manager-item-progress-bar{
+  height: 4px;
+  background: var(--yp-fill-2);
+}
+
+:root .yp-download-manager-item-progress-fill{
+  background: var(--yp-text-1);
+}
+
+:root .yp-download-manager-item-info{
+  font-size: var(--yp-fs-xs);
+}
+
+:root :is(.yp-download-manager-item.completed .yp-download-manager-item-info,.yp-download-status-icon.success){
+  color: var(--yp-success);
+}
+
+:root .yp-download-manager-history{
+  padding: var(--yp-s-3) var(--yp-s-4) var(--yp-s-4);
+  border-top-color: var(--yp-line-1);
+  background: none;
+}
+
+:root .yp-download-manager-history-title{
+  color: var(--yp-text-1);
+  font-size: var(--yp-fs-md);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+:root .yp-download-manager-history-list{
+  gap: var(--yp-s-2);
+}
+
+:root :is(.yp-download-manager-history-name,.yp-download-manager-history-meta,.yp-download-manager-history-status){
+  font-size: var(--yp-fs-xs);
+}
+
+:root .yp-download-manager-history-status{
+  padding: 0;
+  border: none;
+  text-transform: capitalize;
+}

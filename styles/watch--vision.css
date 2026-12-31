@@ -1,0 +1,39 @@
+/* watch--vision $ Watch page controls, Vision */
+/* Vision variant only. StyleManager registers this bundle together with its
+ * base bundle while Vision is active, so the rules need no variant selector
+ * of their own. */
+/* One of YouTube's round action buttons: the same quiet fill, no glass. */
+:root .yp-shorts-dislike-btn{
+  background: var(--yp-fill-2);
+  backdrop-filter: none;
+  border: 0;
+  box-shadow: none;
+}
+
+:root .yp-shorts-dislike-btn:hover{
+  background: var(--yp-fill-3);
+}
+
+:root .yp-shorts-dislike-btn svg{
+  width: 24px;
+  height: 24px;
+}
+
+:root .yp-shorts-dislike-btn svg path{
+  opacity: 1;
+}
+
+/* A given dislike is ink. */
+:root .yp-shorts-dislike-btn{
+  --yp-text-on-ink: #fff;
+}
+
+:root[dark] .yp-shorts-dislike-btn{
+  --yp-text-on-ink: #1c1c1e;
+}
+
+:root .yp-shorts-dislike-btn.is-active,
+:root .yp-shorts-dislike-btn.is-active:hover{
+  background: var(--yp-text-1);
+  color: var(--yp-text-on-ink);
+}

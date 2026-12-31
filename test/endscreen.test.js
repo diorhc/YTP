@@ -10,12 +10,13 @@ function loadChain() {
   require('../src/cleanup-manager.js');
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/safe-dom.js');
   require('../src/mutation-coordinator.js');
   require('../src/event-delegation.js');
   require('../src/i18n.js');
   require('../src/feature-registry.js');
-  require('../src/design-system.js');
+  require('../src/styles.js');
 }
 
 const store = () => window.YouTubePlusSettingsStore;
@@ -187,28 +188,13 @@ describe('Endscreen remover', () => {
     expect(unrelated.isConnected).toBe(true);
   });
 
-  test('opening the Advanced section mounts the settings row', () => {
+  test('opening the settings window fills the Hide slot with the switch and its parts', () => {
     load();
     document.body.insertAdjacentHTML(
       'beforeend',
-      '<div class="enhanced-submenu"><div class="glass-card"></div></div><button data-section="advanced"></button>'
+      '<div class="hide-submenu"><div class="glass-card"><div class="endscreen-settings-slot"></div></div></div>'
     );
-    jest.useFakeTimers();
-    try {
-      document.querySelector('[data-section="advanced"]').click();
-      jest.advanceTimersByTime(10);
-    } finally {
-      jest.useRealTimers();
-    }
-    expect(document.querySelector('.endscreen-settings')).not.toBeNull();
-  });
-
-  test('the settings checkbox writes the store key', () => {
-    load();
-    document.body.insertAdjacentHTML(
-      'beforeend',
-      '<div class="enhanced-submenu"><div class="glass-card"></div></div>'
-    );
+    store().set('endscreenParts.cards', false);
     jest.useFakeTimers();
     try {
       document.dispatchEvent(new Event('youtube-plus-settings-modal-opened'));
@@ -216,13 +202,60 @@ describe('Endscreen remover', () => {
     } finally {
       jest.useRealTimers();
     }
-    const checkbox = document.querySelector('.endscreen-settings .yp-settings-checkbox');
-    expect(checkbox.checked).toBe(true);
+    expect(document.querySelector('.endscreen-settings-slot')).toBeNull();
+    const row = document.querySelector('.hide-submenu .endscreen-settings');
+    const master = row.querySelector(
+      '.yp-settings-item--with-submenu input[data-setting="endscreen"]'
+    );
+    expect(master.checked).toBe(true);
+    expect(row.querySelector('.yp-submenu-toggle[data-submenu="endscreen"]')).not.toBeNull();
+    const parts = [...row.querySelectorAll('.endscreen-submenu input[data-setting]')];
+    expect(parts.map(i => [i.dataset.setting, i.checked])).toEqual([
+      ['endscreenParts.videos', true],
+      ['endscreenParts.channel', true],
+      ['endscreenParts.links', true],
+      ['endscreenParts.cards', false],
+      ['endscreenParts.watermark', true],
+    ]);
+  });
 
-    checkbox.checked = false;
-    checkbox.dispatchEvent(new Event('change', { bubbles: true }));
-    expect(store().get('endscreen')).toBe(false);
+  test('an unticked part keeps its elements; the rest still go', async () => {
+    load();
+    store().set('endscreenParts.channel', false);
+    store().set('endscreenParts.cards', false);
+    await nextFrame();
+    const channel = addCard('ytp-ce-element ytp-ce-channel');
+    const video = addCard('ytp-ce-element ytp-ce-video');
+    const teaser = addCard('ytp-cards-teaser');
+    hooks().removeEndScreens({ force: true });
+    expect(channel.isConnected).toBe(true);
+    expect(teaser.isConnected).toBe(true);
+    expect(video.isConnected).toBe(false);
+    expect(css()).toContain('.ytp-ce-element.ytp-ce-video');
+    expect(css()).not.toContain('.ytp-cards-teaser');
+    expect(css()).not.toContain('.ytp-ce-channel');
+  });
+
+  test('with every part unticked nothing is hidden', async () => {
+    load();
+    for (const k of Object.keys(hooks().PARTS)) store().set(`endscreenParts.${k}`, false);
+    await nextFrame();
+    const card = addCard('ytp-ce-element ytp-ce-video');
+    hooks().removeEndScreens({ force: true });
+    expect(card.isConnected).toBe(true);
     expect(css()).not.toContain('.ytp-ce-element');
+  });
+
+  test('the Hide group switch turns the remover off and back on', async () => {
+    load();
+    await nextFrame();
+    expect(css()).toContain('.ytp-ce-element');
+    store().set('enableHide', false);
+    await nextFrame();
+    expect(css()).not.toContain('.ytp-ce-element');
+    store().set('enableHide', true);
+    await nextFrame();
+    expect(css()).toContain('.ytp-ce-element');
   });
 
   test('the legacy flag moves into the store once and the legacy key is dropped', () => {

@@ -1,0 +1,24 @@
+/* mouse-scroll--vision $ Mouse wheel hint, Vision */
+/* Vision variant only. StyleManager registers this bundle together with its
+ * base bundle while Vision is active, so the rules need no variant selector
+ * of their own. */
+:root #yp-scroll-hud{
+  gap: 10px;
+  min-width: 160px;
+  padding: 14px 18px 16px;
+  border-radius: 24px;
+}
+
+:root .yp-scroll-hud-row{
+  font-size: 16px;
+}
+
+:root .yp-scroll-hud-bar{
+  height: 6px;
+  background: var(--yp-well);
+  box-shadow: var(--yp-well-edge);
+}
+
+:root .yp-scroll-hud-fill{
+  background: var(--yp-ink);
+}

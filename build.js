@@ -1,15 +1,6 @@
 // @ts-nocheck
 /**
- * YouTube Plus Modular Build System
- *
- * This build script concatenates multiple JavaScript modules from the src/ directory
- * into a single userscript file (youtube.user.js) with the following features:
- * - Module ordering via build.order.json
- * - Userscript metadata preservation
- * - Optional minification with Terser
- * - Watch mode for development
- * - Biome validation
- * - Syntax checking
+ * Concatenates src/ in the order of build.order.json into youtube.user.js.
  *
  * Usage:
  *   node build.js              - Standard build
@@ -24,7 +15,7 @@ const { execSync } = require('child_process');
 const vm = require('vm');
 const crypto = require('crypto');
 const { performance } = require('perf_hooks');
-const { minifyCssTemplates } = require('./scripts/minify-css-templates');
+const { minifyCssTemplates, minifyCssText } = require('./scripts/minify-css-templates');
 
 // Determine project root: if this script sits in a `src` folder, use parent,
 // otherwise use its directory. This prevents scanning the wrong directory
@@ -32,12 +23,28 @@ const { minifyCssTemplates } = require('./scripts/minify-css-templates');
 const ROOT =
   path.basename(__dirname) === 'src' ? path.resolve(__dirname, '..') : path.resolve(__dirname);
 const OUT = path.join(ROOT, 'youtube.user.js');
+// Single source for the inlined page-realm core text (also used by tests).
+const tabviewCoreSource = require(path.join(ROOT, 'scripts', 'tabview-source.js'));
 // exclude basenames only (we'll search in either ROOT or ROOT/src)
-const EXCLUDE = new Set(['youtube.user.js', 'userscript.js', 'build.js', 'host-policy.js']);
+const EXCLUDE = new Set([
+  'youtube.user.js',
+  'userscript.js',
+  'build.js',
+  'host-policy.js',
+  'tabview.js',
+]);
 
 // Module that reads the embedded offline dictionary; the part carrying the
 // dictionary is inserted right after it in the merged bundle.
 const I18N_MODULE_NAME = 'i18n.js';
+// The sandbox boot that injects the page-realm core; the core itself is inlined
+// as a string right before this module.
+const TABVIEW_BOOT_MODULE_NAME = 'basic.js';
+const TABVIEW_CORE_GLOBAL = '__YTP_TABVIEW_CORE_SOURCE__';
+// The merged bundle carries this call as the core's value; the post-Terser step
+// replaces it with the inlined core text. A free identifier survives both Terser
+// pipelines verbatim, so the swap is an exact text replacement.
+const TABVIEW_CORE_PLACEHOLDER = '__YTP_TABVIEW_CORE_TEXT__()';
 const EMBEDDED_DICTIONARY_GLOBAL = '__YouTubePlusEmbeddedDictionaries__';
 
 // Watch debounce ms
@@ -82,9 +89,6 @@ const BUILD_CACHE_FILE = path.join(ROOT, '.build-cache.json');
 let buildCache = { files: {}, lastBuild: 0 };
 let pendingBuildCache = {};
 
-/**
- * Load build cache from disk
- */
 function loadBuildCache() {
   try {
     if (fs.existsSync(BUILD_CACHE_FILE)) {
@@ -104,9 +108,6 @@ function loadBuildCache() {
   }
 }
 
-/**
- * Save build cache to disk
- */
 function saveBuildCache() {
   try {
     Object.assign(buildCache.files, pendingBuildCache);
@@ -119,7 +120,7 @@ function saveBuildCache() {
 
 /**
  * Check if file has changed since last build
- * @param {string} filePath - Path to file
+ * @param {string} filePath
  * @returns {boolean} True if file changed or is new
  */
 function hasFileChanged(filePath) {
@@ -403,10 +404,7 @@ function parseOrderManifest(raw, isJson) {
   });
 }
 
-/**
- * Reads and validates the order manifest.
- * @returns {Array<{name: string, hosts: string[]}>|null} Entries or null when no manifest exists
- */
+/** @returns {Array<{name: string, hosts: string[]}>|null} Entries or null when no manifest exists */
 function readOrderManifest() {
   const candidates = ORDER_PATH
     ? [path.isAbsolute(ORDER_PATH) ? ORDER_PATH : path.resolve(process.cwd(), ORDER_PATH)]
@@ -452,6 +450,160 @@ function buildHostPolicyPrelude(files) {
     '})();',
     '',
   ].join('\n');
+}
+
+/**
+ * The page-realm Tabview core, inlined as a string. It is never compiled into
+ * the sandbox bundle: basic.js injects it into the page from this global only.
+ * @returns {string}
+ */
+function buildTabviewCorePart() {
+  return [
+    '// --- TABVIEW CORE (src/tabview.js, inlined as text) ---',
+    `window.${TABVIEW_CORE_GLOBAL} = ${TABVIEW_CORE_PLACEHOLDER};`,
+    '',
+  ].join('\n');
+}
+
+/**
+ * Processes src/tabview.js according to release target mode.
+ * - 'readable': no comments, readable formatting, no minification/mangling.
+ * - 'min': minified with Terser like the rest of the min-bundle.
+ * - 'raw': raw source text (used for unminified dev bundle / coverage).
+ * @param {'raw' | 'readable' | 'min'} mode
+ * @returns {Promise<string>}
+ */
+async function processTabviewCoreSource(mode) {
+  const source = tabviewCoreSource.readTabviewCoreSource();
+  if (mode === 'raw') return source;
+  const terser = require('terser');
+  if (mode === 'readable') {
+    const compress = {
+      ...getTerserCompressOptions(),
+      drop_console: false,
+      pure_funcs: [],
+      keep_classnames: true,
+      keep_fnames: true,
+      keep_infinity: true,
+      toplevel: false,
+    };
+    const result = await terser.minify(source, {
+      compress,
+      mangle: false,
+      format: {
+        comments: false,
+        beautify: true,
+        braces: true,
+        semicolons: true,
+        indent_level: 0,
+        ecma: 2020,
+      },
+      parse: { ecma: 2020 },
+      ecma: 2020,
+      module: false,
+      toplevel: false,
+      keep_classnames: true,
+      keep_fnames: true,
+    });
+    if (!result.code) {
+      throw new Error('[Build Error] Failed to process tabview-core for readable release');
+    }
+    return result.code;
+  }
+  if (mode === 'min') {
+    const terserOpts = {
+      compress: {
+        ...getTerserCompressOptions(),
+        toplevel: false,
+      },
+      mangle: !minifyPretty && {
+        properties: false,
+        toplevel: false,
+        keep_classnames: !minify,
+        keep_fnames: !minify,
+      },
+      format: {
+        comments: false,
+        ecma: 2020,
+      },
+      parse: { ecma: 2020 },
+      ecma: 2020,
+    };
+    const minified = await terser.minify(source, terserOpts);
+    if (!minified.code) {
+      throw new Error('[Build Error] Failed to process tabview-core for min release');
+    }
+    return minified.code;
+  }
+  return source;
+}
+
+/**
+ * The core text as a JavaScript expression. The chunked form keeps every
+ * physical line short, because GreasyFork flags a long line containing
+ * "function" as minified, and Terser folds a concatenation back into one line.
+ * @param {string} source
+ * @param {boolean} chunked
+ * @returns {string}
+ */
+function tabviewCoreExpression(source, chunked) {
+  if (!chunked) return JSON.stringify(source);
+  const CHUNK = 2000;
+  // Cut after a newline only, so no word of the core is split in the bundle.
+  const chunks = [''];
+  for (const line of source.split(/(?<=\n)/)) {
+    const last = chunks.length - 1;
+    if (chunks[last] && chunks[last].length + line.length > CHUNK) chunks.push(line);
+    else chunks[last] += line;
+  }
+  return `\n${chunks.map(chunk => `  ${JSON.stringify(chunk)}`).join(' +\n')}`;
+}
+
+/**
+ * Replace the placeholder with the core text. Runs after Terser, so the text is
+ * never compiled or rewritten by the sandbox pipeline, and the result is
+ * re-validated because Terser never saw it.
+ * @param {string} code
+ * @param {string | { chunked?: boolean }} [coreSource]
+ * @param {{ chunked?: boolean }} [options]
+ * @returns {string}
+ */
+function injectTabviewCoreText(code, coreSource, options = {}) {
+  const source =
+    typeof coreSource === 'string' ? coreSource : tabviewCoreSource.readTabviewCoreSource();
+  const opts = typeof coreSource === 'object' && coreSource !== null ? coreSource : options;
+  if (!code.includes(TABVIEW_CORE_PLACEHOLDER)) {
+    throw new Error(
+      '[Build Error] the tabview core placeholder is missing from the bundle; the core would ship as a dangling call.'
+    );
+  }
+  const injected = code
+    .split(TABVIEW_CORE_PLACEHOLDER)
+    .join(tabviewCoreExpression(source, opts.chunked !== false));
+  assertTabviewCoreInjectedOnce(injected);
+  try {
+    new vm.Script(injected, { filename: 'tabview-core-injection' });
+  } catch (e) {
+    throw new Error(`[Build Error] the inlined tabview core is not valid JavaScript: ${e.message}`);
+  }
+  return injected;
+}
+
+/**
+ * The core must reach the page as the inlined text and nothing else. A copied
+ * or re-compiled core would double the sentinel; a dropped one would lose it.
+ * @param {string} code - Merged bundle
+ */
+function assertTabviewCoreInjectedOnce(code) {
+  const sentinel = tabviewCoreSource.coreSentinel();
+  const occurrences = code.split(sentinel).length - 1;
+  if (occurrences !== 1) {
+    throw new Error(
+      `[Build Error] the tabview core sentinel appears ${occurrences} time(s) in the bundle; ` +
+        'src/tabview.js must be inlined exactly once, as text (window.' +
+        `${TABVIEW_CORE_GLOBAL}).`
+    );
+  }
 }
 
 /**
@@ -531,12 +683,8 @@ function collectModuleFiles() {
     return ordered;
   }
 
-  // Default: put main.js first, then alphabetically by basename, preserving dirs
-  files.sort((a, b) => {
-    if (a.name === 'main.js') return -1;
-    if (b.name === 'main.js') return 1;
-    return a.name.localeCompare(b.name);
-  });
+  // Default: alphabetically by basename, preserving dirs
+  files.sort((a, b) => a.name.localeCompare(b.name));
   return files.map(f => ({ ...f, hosts: ['youtube'] }));
 }
 
@@ -693,6 +841,232 @@ function buildEmbeddedDictionaryPart() {
 }
 
 /**
+ * Reject CSS that could fetch another origin, and reject selectors that read the
+ * `class` attribute (`[class]`, `[class^=…]`, `[class*=…]`, `[class$=…]`,
+ * `[class~=…]`, `[class|=…]`) unless they are scoped by an ancestor. Any such
+ * check makes the browser re-evaluate styles on every class change anywhere on
+ * the page.
+ * @param {string} id
+ * @param {string} css
+ */
+/**
+ * Reject motion that the Animations switch cannot turn off. The design system
+ * defines every duration as 0s, so a bundle may declare transitions only
+ * through the duration and easing tokens; raw times, raw curves and decorative
+ * keyframes belong to `styles/motion.css`. State motion stays: loading
+ * spinners and the tabview signal.
+ * @param {string} id
+ * @param {string} css
+ */
+const STATE_KEYFRAMES = /^(spin|dash|relatedElementProvided)$/;
+const TOKEN_DURATION =
+  /^(?:var\(--yp-dur-[1-4]\)|var\(--yp-spring-[a-z]+-dur(?:,\s*var\(--yp-dur-[1-4]\))?\))$/;
+const TOKEN_EASING =
+  /^(?:var\(--yp-ease(?:-out|-in|-spring)?\)|var\(--yp-spring-[a-z]+(?:,\s*var\(--yp-ease(?:-out|-in|-spring)?\))?\))$/;
+
+/** @param {string} item @returns {boolean} */
+function isTokenTransitionItem(item) {
+  const parts = item.trim().split(/\s+/);
+  if (parts.length < 3) return false;
+  const [property, duration] = parts;
+  if (!/^[a-z-]+$/.test(property)) return false;
+  if (!TOKEN_DURATION.test(duration)) return false;
+  const rest = parts.slice(2);
+  const discrete = rest.at(-1) === 'allow-discrete';
+  if (discrete) rest.pop();
+  if (rest.length === 0) return discrete;
+  return rest.length === 1 && TOKEN_EASING.test(rest[0]);
+}
+
+/** Split a comma-separated list, ignoring commas inside functions. */
+function splitTopLevel(/** @type {string} */ value) {
+  /** @type {string[]} */
+  const items = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    else if (ch === ',' && depth === 0) {
+      items.push(value.slice(start, i));
+      start = i + 1;
+    }
+  }
+  items.push(value.slice(start));
+  return items;
+}
+
+function assertNoDecorativeMotion(id, css) {
+  for (const match of css.matchAll(/@keyframes\s+([-\w]+)/g)) {
+    if (!STATE_KEYFRAMES.test(match[1])) {
+      throw new Error(
+        `[Build Error] styles/${id}.css defines @keyframes ${match[1]}; motion belongs in styles/motion.css`
+      );
+    }
+  }
+  const declaration = /(?:^|[;}])\s*(transition|animation)(-[a-z-]+)?\s*:\s*([^;}]+)/g;
+  for (const match of css.matchAll(declaration)) {
+    const property = `${match[1]}${match[2] || ''}`;
+    const value = match[3].trim();
+    if (/^(none|initial|unset|revert)$/.test(value)) continue;
+    if (property === 'transition') {
+      const items = splitTopLevel(value)
+        .map(item => item.trim())
+        .filter(Boolean);
+      if (items.every(isTokenTransitionItem)) continue;
+    }
+    if (property === 'transition-duration' && TOKEN_DURATION.test(value)) continue;
+    if (property === 'transition-timing-function' && TOKEN_EASING.test(value)) continue;
+    if (property.startsWith('animation') && /\b(spin|dash|relatedElementProvided)\b/.test(value)) {
+      continue;
+    }
+    throw new Error(
+      `[Build Error] styles/${id}.css declares ${property}: ${value}; only the --yp-dur-*, --yp-ease* and --yp-spring-* tokens may be used outside styles/motion.css`
+    );
+  }
+}
+
+function assertSelfContainedCss(id, css) {
+  if (/@import\b/i.test(css)) {
+    throw new Error(`[Build Error] styles/${id}.css uses @import; external CSS is not allowed`);
+  }
+  for (const match of css.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi)) {
+    const target = match[2].trim();
+    if (target.startsWith('data:') || target.startsWith('#')) continue;
+    throw new Error(
+      `[Build Error] styles/${id}.css references external url(${target}); keep CSS self-contained`
+    );
+  }
+  const substring = /\[class(?:[\^$*~|]=|\])/g;
+  let found;
+  while ((found = substring.exec(css))) {
+    const selectorStart = Math.max(
+      css.lastIndexOf('{', found.index),
+      css.lastIndexOf('}', found.index),
+      css.lastIndexOf(';', found.index)
+    );
+    const before = css.slice(selectorStart + 1, found.index).trimEnd();
+    if (!/[\w\-)\]]\s+$/.test(before)) {
+      throw new Error(
+        `[Build Error] styles/${id}.css uses an unscoped class-attribute selector near "${before.split(/\s+/).pop() || ''}"; prefix it with an ancestor element`
+      );
+    }
+  }
+}
+
+/**
+ * Minify and validate every stylesheet. The result is what `styles/bundles.json`
+ * must contain, both in the working tree and on `main`.
+ * @returns {Record<string, string>}
+ */
+function collectStyleBundles() {
+  const dir = path.join(ROOT, 'styles');
+  if (!fs.existsSync(dir)) {
+    throw new Error('[Build Error] styles/ directory is missing; static CSS must live there');
+  }
+  /** @type {Record<string, string>} */
+  const bundles = {};
+  for (const file of fs.readdirSync(dir).sort()) {
+    if (!file.endsWith('.css')) continue;
+    const id = file.slice(0, -4);
+    const css = minifyCssText(fs.readFileSync(path.join(dir, file), 'utf8')).trim();
+    if (!css) throw new Error(`[Build Error] styles/${file} is empty`);
+    assertSelfContainedCss(id, css);
+    if (id !== 'motion') assertNoDecorativeMotion(id, css);
+    bundles[id] = css;
+  }
+  if (Object.keys(bundles).length === 0) {
+    throw new Error('[Build Error] styles/ contains no CSS bundles');
+  }
+  const inlineDesignSystem = fs
+    .readFileSync(path.join(ROOT, 'src', 'styles.js'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+  assertNoDecorativeMotion('src/styles.js (inline design system)', inlineDesignSystem);
+  return bundles;
+}
+
+/** @param {Record<string, string>} bundles @returns {string} */
+function serializeStyleBundles(bundles) {
+  return `${JSON.stringify(bundles, null, 2)}\n`;
+}
+
+/**
+ * Write styles/bundles.json from the current stylesheets.
+ * @returns {string[]} Style bundle ids, sorted.
+ */
+function buildStyleBundles() {
+  const bundles = collectStyleBundles();
+  fs.writeFileSync(
+    path.join(ROOT, 'styles', 'bundles.json'),
+    serializeStyleBundles(bundles),
+    'utf8'
+  );
+  return Object.keys(bundles);
+}
+
+/**
+ * Fail when styles/bundles.json does not match styles/*.css. The file is served
+ * from `main`; a stale copy silently ships old CSS to every user.
+ * @returns {boolean}
+ */
+function checkStyleBundles() {
+  const target = path.join(ROOT, 'styles', 'bundles.json');
+  const expected = serializeStyleBundles(collectStyleBundles());
+  if (!fs.existsSync(target)) {
+    globalThis.console.error('[Styles Error] styles/bundles.json is missing');
+    return false;
+  }
+  const actual = fs.readFileSync(target, 'utf8').replace(/\r\n?/g, '\n');
+  if (actual !== expected) {
+    globalThis.console.error(
+      '[Styles Error] styles/bundles.json does not match styles/*.css\n' +
+        '  Run `npm run build` and commit the regenerated styles/bundles.json.'
+    );
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Markers around hook-exposure code that belongs to unit tests only. build.js
+ * removes every region between them, so neither the marker nor the exposed
+ * names reach the readable or the minified release bundle.
+ */
+const TEST_ONLY_START = '// @test-only:start';
+const TEST_ONLY_END = '// @test-only:end';
+
+/**
+ * Drop every `TEST_ONLY_START`..`TEST_ONLY_END` region from a module's source.
+ * An unbalanced marker is a build error: a half-open region would silently
+ * strip the rest of the module.
+ * @param {string} source
+ * @param {string} name - Module name for the error message
+ * @returns {string}
+ */
+function stripTestOnlyBlocks(source, name) {
+  if (!source.includes(TEST_ONLY_START) && !source.includes(TEST_ONLY_END)) return source;
+  const out = [];
+  let skipping = false;
+  for (const line of source.split('\n')) {
+    if (!skipping) {
+      if (line.includes(TEST_ONLY_START)) {
+        skipping = true;
+        continue;
+      }
+      if (line.includes(TEST_ONLY_END)) {
+        throw new Error(`${name}: ${TEST_ONLY_END} without ${TEST_ONLY_START}`);
+      }
+      out.push(line);
+      continue;
+    }
+    if (line.includes(TEST_ONLY_END)) skipping = false;
+  }
+  if (skipping) throw new Error(`${name}: ${TEST_ONLY_START} without ${TEST_ONLY_END}`);
+  return out.join('\n');
+}
+
+/**
  * Runs a module in its own block. A synchronous throw while the module
  * initializes is reported once, and the modules after it still load.
  * @param {string} name - Module file name
@@ -702,9 +1076,15 @@ function buildEmbeddedDictionaryPart() {
 function wrapModule(name, code) {
   const message = JSON.stringify(`[YouTube+] ${name} failed to initialize`);
   // Gate first: the module body only runs on a host its manifest entry allows.
-  // With no policy loaded, only youtube runs (fail-closed).
-  const gate = `if (window.YouTubePlusHostPolicy ? window.YouTubePlusHostPolicy.runs(${JSON.stringify(name)}) : (window.location && /(^|\\.)youtube\\.com$/i.test(String(window.location.hostname || "")))) {`;
-  return `${gate}\n  try {\n${code}\n  } catch (error) {\n    console.error(${message}, error);\n  }\n}`;
+  // With no policy loaded, only youtube runs (fail-closed). Returning instead of
+  // wrapping the body in an `if` block keeps the formatted bundle one indentation
+  // level shallower.
+  const gate = `(window.YouTubePlusHostPolicy ? window.YouTubePlusHostPolicy.runs(${JSON.stringify(name)}) : (window.location && /(^|\\.)youtube\\.com$/i.test(String(window.location.hostname || ""))))`;
+  // The body runs in its own strict-mode IIFE: sloppy mode would hoist a
+  // top-level `function` declaration onto window (Annex B) and leak it to every
+  // other script on the page. The guard is an `&&` instead of an `if` block so
+  // Terser's beautified output adds one nesting level fewer per module line.
+  return `${gate} &&\n  (function () {\n    'use strict';\n    try {\n${code}\n    } catch (error) {\n      console.error(${message}, error);\n    }\n  })();`;
 }
 
 /**
@@ -714,6 +1094,13 @@ function wrapModule(name, code) {
  */
 async function mergeModuleFiles(files) {
   startPerfTimer('mergeModuleFiles');
+
+  // The static stylesheet dictionary is generated with the bundle, but the
+  // runtime reads it from `main`; only the allowed ids are compiled in.
+  const styleIds = buildStyleBundles();
+  const knownStyleIdsPart = `globalThis.__YouTubePlusKnownStyleIds__ = ${JSON.stringify(
+    `|${styleIds.join('|')}|`
+  )};`;
 
   const parts = [header.trim(), '\n'];
   parts.push(
@@ -738,20 +1125,25 @@ async function mergeModuleFiles(files) {
     const { path: p, displayName } = filePaths[i];
     const content = contents[i];
     if (content === null) {
-      globalThis.console.warn(`⚠️  Could not read: ${path.relative(ROOT, p)}`);
+      globalThis.console.warn(`Could not read: ${path.relative(ROOT, p)}`);
       skippedCount++;
       continue;
     }
 
-    const clean = inlineCssResources(stripMeta(content), p).trim();
+    const clean = stripTestOnlyBlocks(
+      inlineCssResources(stripMeta(content), p).trim(),
+      displayName
+    ).trim();
     if (!clean) {
-      globalThis.console.warn(`⚠️  Empty module: ${path.relative(ROOT, p)}`);
+      globalThis.console.warn(`Empty module: ${path.relative(ROOT, p)}`);
       skippedCount++;
       continue;
     }
+
+    const moduleCode = displayName === 'styles.js' ? `${knownStyleIdsPart}\n${clean}` : clean;
 
     parts.push(`// --- MODULE: ${displayName} ---`);
-    parts.push(wrapModule(displayName, clean));
+    parts.push(wrapModule(displayName, moduleCode));
     if (verbose) globalThis.console.log(`  ✓ Merged: ${displayName}`);
     mergedCount++;
   }
@@ -769,6 +1161,22 @@ async function mergeModuleFiles(files) {
   // initialization, so the payload must already be assigned by then.
   parts.splice(i18nPartIndex, 0, buildEmbeddedDictionaryPart());
 
+  if (!parts.includes('// --- MODULE: styles.js ---')) {
+    throw new Error(
+      'Module styles.js was not merged; the build cannot attach the static CSS manifest'
+    );
+  }
+
+  // The page-realm core travels as text with its only consumer: basic.js reads
+  // the global when it injects the page-context script.
+  const tabviewBootPartIndex = parts.indexOf(`// --- MODULE: ${TABVIEW_BOOT_MODULE_NAME} ---`);
+  if (tabviewBootPartIndex === -1) {
+    throw new Error(
+      `Module ${TABVIEW_BOOT_MODULE_NAME} was not merged; the build cannot inline the tabview core`
+    );
+  }
+  parts.splice(tabviewBootPartIndex, 0, buildTabviewCorePart());
+
   const mergedCode = `${parts.join('\n\n')}\n`;
 
   const duration = endPerfTimer('mergeModuleFiles');
@@ -776,7 +1184,7 @@ async function mergeModuleFiles(files) {
     globalThis.console.log(`  ⏱️  Merge time: ${duration.toFixed(2)}ms`);
     if (changedCount < mergedCount) {
       globalThis.console.log(
-        `  📦 Changed files: ${changedCount}/${mergedCount} (${((changedCount / mergedCount) * 100).toFixed(1)}%)`
+        `  Changed files: ${changedCount}/${mergedCount} (${((changedCount / mergedCount) * 100).toFixed(1)}%)`
       );
     }
   }
@@ -800,7 +1208,7 @@ function validateSyntax(code, outPath) {
     globalThis.console.log('✓ Basic syntax check passed (vm.Script)');
     return true;
   } catch (e) {
-    globalThis.console.error('❌ Syntax check failed:', e?.message);
+    globalThis.console.error('✗ Syntax check failed:', e?.message);
     if (verbose && e.stack) {
       globalThis.console.error('Stack trace:', e.stack);
     }
@@ -831,7 +1239,7 @@ function runBiomeValidation(_outPath) {
     globalThis.console.log('✓ Biome passed');
     return true;
   } catch (err) {
-    globalThis.console.error('❌ Biome reported problems');
+    globalThis.console.error('✗ Biome reported problems');
     if (verbose) {
       globalThis.console.error('Biome exit code:', err.status || 'unknown');
     }
@@ -952,7 +1360,7 @@ async function performReadableRelease(code, outPath) {
   if (verbose) globalThis.console.log('Running readable release build (compress, no mangle)');
 
   const debugPath = outPath.replace(/\.js$/, '.unoptimized.js');
-  fs.writeFileSync(debugPath, code, 'utf8');
+  fs.writeFileSync(debugPath, injectTabviewCoreText(code, { chunked: false }), 'utf8');
   globalThis.console.log(`✓ Wrote unoptimized code to ${path.basename(debugPath)} for debugging`);
 
   try {
@@ -1011,8 +1419,13 @@ async function performReadableRelease(code, outPath) {
     }
 
     // Tabs instead of Terser's 2-space indent shrink the published readable
-    // bundle without touching template-literal content.
-    const output = reindentWithTabs(result.code);
+    // bundle without touching template-literal content. The page-realm core is
+    // injected afterwards, as short concatenated literals, because Terser would
+    // fold it back into a single line GreasyFork flags as minified.
+    const readableCore = await processTabviewCoreSource('readable');
+    const output = injectTabviewCoreText(reindentWithTabs(result.code), readableCore, {
+      chunked: true,
+    });
     fs.writeFileSync(outPath, output, 'utf8');
 
     const originalSize = Buffer.byteLength(code, 'utf8');
@@ -1215,12 +1628,21 @@ async function performTerserMinification(code, outPath) {
   }
 
   let finalCode = minified.code;
+  const minCore = await processTabviewCoreSource('min');
+
+  if (minifySourceMap) {
+    // A source-mapped dev build keeps the core inside Terser's input so the map
+    // stays consistent; the release builds inject it afterwards instead.
+    finalCode = injectTabviewCoreText(finalCode, minCore, { chunked: false });
+  }
 
   if (minifySourceMap && minified.map) {
     const mapPath = `${outPath}.map`;
     fs.writeFileSync(mapPath, minified.map, 'utf8');
     finalCode = `${finalCode}\n//# sourceMappingURL=${path.basename(mapPath)}\n`;
     if (verbose) globalThis.console.log(`✓ Source map written: ${mapPath}`);
+  } else {
+    finalCode = injectTabviewCoreText(finalCode, minCore, { chunked: false });
   }
 
   fs.writeFileSync(outPath, finalCode, 'utf8');
@@ -1292,25 +1714,27 @@ async function buildOnceCustom(outPath) {
   const { code, mergedCount, skippedCount } = await mergeModuleFiles(files);
 
   if (skippedCount > 0) {
-    globalThis.console.warn(`⚠️  Skipped ${skippedCount} module(s) due to errors or empty content`);
+    globalThis.console.warn(`Skipped ${skippedCount} module(s) due to errors or empty content`);
   }
 
   startPerfTimer('writeFile');
+  const codeToWrite =
+    !minify && !readableRelease ? injectTabviewCoreText(code, { chunked: false }) : code;
   if (dryRun) {
     globalThis.console.log(
-      `  ✓ Dry-run: would write ${outPath} (${(Buffer.byteLength(code, 'utf8') / 1024).toFixed(2)}KB)`
+      `  ✓ Dry-run: would write ${outPath} (${(Buffer.byteLength(codeToWrite, 'utf8') / 1024).toFixed(2)}KB)`
     );
   } else {
-    fs.writeFileSync(outPath, code, 'utf8');
+    fs.writeFileSync(outPath, codeToWrite, 'utf8');
   }
   const writeDuration = endPerfTimer('writeFile');
 
-  const fileSize = (Buffer.byteLength(code, 'utf8') / 1024).toFixed(2);
+  const fileSize = (Buffer.byteLength(codeToWrite, 'utf8') / 1024).toFixed(2);
   logBuiltFilesSummary(files, mergedCount, fileSize, writeDuration, outPath);
 
   // Validate syntax
   startPerfTimer('validateSyntax');
-  if (!validateSyntax(code, outPath)) {
+  if (!validateSyntax(codeToWrite, outPath)) {
     return false;
   }
   const validateDuration = endPerfTimer('validateSyntax');
@@ -1352,7 +1776,7 @@ async function buildOnceCustom(outPath) {
 
   // Log performance summary if verbose
   if (verbose) {
-    globalThis.console.log('\n📊 Performance Summary:');
+    globalThis.console.log('\nPerformance Summary:');
     globalThis.console.log(`  Total: ${(totalDuration / 1000).toFixed(2)}s`);
     globalThis.console.log(
       `  Throughput: ${Math.round((code.split('\n').length / totalDuration) * 1000)} lines/sec`
@@ -1373,7 +1797,9 @@ async function buildOnceCli() {
   }
 }
 
-if (require.main === module) {
+if (args.includes('--check-styles')) {
+  if (!checkStyleBundles()) process.exitCode = 1;
+} else if (require.main === module) {
   if (watch) {
     buildOnceCli().then(ok => {
       if (!ok) globalThis.console.warn('Initial build failed. Still watching for fixes...');

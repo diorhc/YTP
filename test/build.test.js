@@ -36,9 +36,12 @@ describe('Build System', () => {
     );
   });
 
-  test('all source files are in build.order.json (except the inlined host policy)', () => {
+  test('all source files are in build.order.json (except the inlined assets)', () => {
     const names = orderNames(orderEntries());
-    const files = fs.readdirSync(SRC_DIR).filter(f => f.endsWith('.js') && f !== 'host-policy.js');
+    // host-policy.js and tabview.js are inlined by build.js instead of
+    // loaded as modules; both are gated out of the manifest on purpose.
+    const inlined = new Set(['host-policy.js', 'tabview.js']);
+    const files = fs.readdirSync(SRC_DIR).filter(f => f.endsWith('.js') && !inlined.has(f));
 
     files.forEach(
       /** @param {string} file */ file => {
@@ -188,17 +191,24 @@ describe('Build System', () => {
       expect(start).toBeGreaterThan(-1);
       const next = bundle.indexOf('// --- MODULE: ', start + 1);
       const end = bundle.indexOf('// --- EMBEDDED LOCALE', start + 1);
-      const stops = [next, end].filter(n => n > start);
+      // The inlined tabview core sits between two modules; it is not part of
+      // either one's segment.
+      const core = bundle.indexOf('// --- TABVIEW CORE', start + 1);
+      const stops = [next, end, core].filter(n => n > start);
       return bundle.slice(start, stops.length ? Math.min(...stops) : bundle.length).trim();
     };
 
     for (const name of names) {
       const body = segment(name).replace(/^\/\/ --- MODULE: .*\n+/, '');
-      // The host gate wraps the module's own try/catch error boundary.
-      expect(body.startsWith('if (window.YouTubePlusHostPolicy')).toBe(true);
+      // The strict-mode IIFE holds the host gate and the module's own
+      // try/catch error boundary.
+      expect(body.startsWith('(window.YouTubePlusHostPolicy')).toBe(true);
       expect(body).toContain(`window.YouTubePlusHostPolicy.runs("${name}")`);
+      expect(body).toContain('&&\n  (function () {');
       expect(
-        body.endsWith(`console.error("[YouTube+] ${name} failed to initialize", error);\n  }\n}`)
+        body.endsWith(
+          `console.error("[YouTube+] ${name} failed to initialize", error);\n    }\n  })();`
+        )
       ).toBe(true);
     }
 
@@ -206,12 +216,12 @@ describe('Build System', () => {
     // still runs. The sandbox policy satisfies the gate.
     const [first, second] = names;
     const failing = segment(first).replace(
-      /try \{\n[\s\S]*?\n {2}\} catch \(error\)/,
-      'try {\nthrow new Error("boom");\n  } catch (error)'
+      /try \{\n[\s\S]*?\n {4}\} catch \(error\)/,
+      'try {\nthrow new Error("boom");\n    } catch (error)'
     );
     const marker = segment(second).replace(
-      /try \{\n[\s\S]*?\n {2}\} catch \(error\)/,
-      'try {\nglobalThis.reached = true;\n  } catch (error)'
+      /try \{\n[\s\S]*?\n {4}\} catch \(error\)/,
+      'try {\nglobalThis.reached = true;\n    } catch (error)'
     );
     const errors = [];
     const sandbox = vm.createContext({

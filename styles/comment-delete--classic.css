@@ -1,0 +1,60 @@
+/* comment-delete--classic $ Comment manager panel, Classic */
+/* Classic variant only. StyleManager registers this bundle together with its
+ * base bundle while Classic is active, so the rules need no variant selector
+ * of their own. */
+:root .comment-controls-panel{
+  --yp-text-on-ink: #fff;
+  --yp-r-md: 12px;
+  gap: var(--yp-s-3);
+  min-width: 240px;
+  padding: var(--yp-s-4);
+  border-width: 1px;
+  border-radius: var(--yp-r-md);
+}
+:root[dark] .comment-controls-panel{
+  --yp-text-on-ink: #0f0f0f;
+}
+:root .comment-controls-title{
+  font-size: var(--yp-fs-lg);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+:root .comment-controls-close{
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+}
+:root .comment-controls-close:is(:hover,:active){
+  background: var(--yp-fill-2);
+  color: var(--yp-text-1);
+  transform: none;
+}
+:root .comment-controls-panel.is-collapsed .comment-controls-close{
+  transform: rotate(45deg);
+}
+:root .comment-controls-actions{
+  gap: var(--yp-s-2);
+}
+:root .comment-controls-button{
+  height: 36px;
+  padding: 0 var(--yp-s-4);
+  background: var(--yp-fill-2);
+  border: 0;
+  border-radius: var(--yp-r-pill);
+  color: var(--yp-text-1);
+  font-family: inherit;
+  font-size: var(--yp-fs-md);
+}
+:root .comment-controls-button:not(:disabled):hover{
+  background: var(--yp-fill-3);
+  box-shadow: none;
+  transform: none;
+}
+:root .comment-controls-button--danger:not(:disabled){
+  background: var(--yp-text-1);
+  color: var(--yp-text-on-ink);
+}
+:root .comment-controls-button--danger:not(:disabled):hover{
+  background: color-mix(in srgb, var(--yp-text-1) 86%, var(--yp-text-on-ink));
+}

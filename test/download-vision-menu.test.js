@@ -91,3 +91,24 @@ test('Enter on the Vision dock button opens the menu', () => {
   const dropdown = document.querySelector('.download-options');
   expect(dropdown?.classList.contains('visible')).toBe(true);
 });
+
+test('on Vision a YTDL version change rebuilds the shared menu from the store', () => {
+  loadVision();
+  /** @type {Record<string, unknown>} */
+  const stored = {
+    downloadSites: { externalDownloader: true, ytdl: true, direct: true },
+    downloadSiteCustomization: { ytdl: { version: 'v3' } },
+  };
+  window.YouTubePlusSettingsStore.load = () => stored;
+  window.YouTubePlusDownloadButton.rebuildDownloadDropdown?.();
+  const ytdlUrl = () =>
+    /** @type {HTMLElement | null} */ (
+      document.querySelector('.download-option-item[data-key="ytdl"]')
+    )?.dataset.url;
+  expect(ytdlUrl()).toBe('ytdl://download?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Dabc');
+
+  stored.downloadSiteCustomization = { ytdl: { version: 'v2' } };
+  window.YouTubePlusDownloadButton.rebuildDownloadDropdown?.();
+  expect(document.querySelectorAll('.download-options')).toHaveLength(1);
+  expect(ytdlUrl()).toBe('http://localhost:5005/');
+});

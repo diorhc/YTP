@@ -1,0 +1,22 @@
+/* captions $ Caption background blur */
+
+/* The surface of the player menus: the glass of Vision, or the dark hint of
+   Classic where its tokens are not set. The player writes the width of the
+   window and the background of the text inline, so both need !important. */
+.caption-window {
+  padding: 10px 14px;
+  border-radius: 22px;
+  background: var(--yp-glass, rgba(28,28,28,.6));
+  backdrop-filter: var(--yp-glass-blur, blur(18px) saturate(180%));
+  box-shadow: var(--yp-rim, 0 0 0 0 transparent), var(--yp-lift-near, 0 0 0 0 transparent);
+  width: fit-content !important;
+}
+
+:root[data-yp-style="solid"] .caption-window {
+  background: var(--yp-glass, #212121);
+  backdrop-filter: none;
+}
+
+.ytp-caption-segment {
+  background: none !important;
+}

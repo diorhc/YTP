@@ -19,8 +19,25 @@ const nodeCrypto = require('crypto');
 
 const ROOT = path.join(__dirname, '..');
 const LOCALES_DIR = path.join(ROOT, 'locales');
-const CACHE_KEY = `ytp_locale_cache_v${PKG_VERSION}_ru`;
+const CACHE_STORE_KEY = 'ytp_locale_cache_v1';
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** In-memory GM store backing the manager's readGmValue/writeGmValue. */
+const gmCache = new Map();
+const installLocaleCacheStore = () => {
+  globalThis.GM_getValue = key => gmCache.get(key);
+  globalThis.GM_setValue = (key, value) => {
+    gmCache.set(key, value);
+  };
+  window.YouTubePlusSettingsStore = {
+    readGmValue: key => (gmCache.has(key) ? JSON.parse(JSON.stringify(gmCache.get(key))) : null),
+    writeGmValue: (key, value) => {
+      gmCache.set(key, JSON.parse(JSON.stringify(value)));
+      return true;
+    },
+  };
+};
+const readRuCache = () => (gmCache.get(CACHE_STORE_KEY) || {}).ru || null;
 
 function readLocaleJson(lang) {
   return JSON.parse(fs.readFileSync(path.join(LOCALES_DIR, `${lang}.json`), 'utf8'));
@@ -63,10 +80,9 @@ function installEmbeddedEn() {
 
 /** @param {number} [ageMs] */
 function seedCache(data, ageMs = 0) {
-  localStorage.setItem(
-    CACHE_KEY,
-    JSON.stringify({ version: `${PKG_VERSION}`, timestamp: Date.now() - ageMs, data })
-  );
+  const map = gmCache.get(CACHE_STORE_KEY) || {};
+  map.ru = { version: `${PKG_VERSION}`, timestamp: Date.now() - ageMs, data };
+  gmCache.set(CACHE_STORE_KEY, map);
 }
 
 describe('locale delivery contract (main branch)', () => {
@@ -85,12 +101,18 @@ describe('locale delivery contract (main branch)', () => {
     });
     global.fetch = jest.fn();
     localStorage.clear();
+    gmCache.clear();
+    installLocaleCacheStore();
     delete globalThis.GM_xmlhttpRequest;
     delete globalThis.__YouTubePlusEmbeddedDictionaries__;
   });
 
   afterEach(() => {
     localStorage.clear();
+    gmCache.clear();
+    delete globalThis.GM_getValue;
+    delete globalThis.GM_setValue;
+    delete window.YouTubePlusSettingsStore;
     delete globalThis.__YouTubePlusEmbeddedDictionaries__;
     jest.clearAllMocks();
   });
@@ -153,7 +175,7 @@ describe('locale delivery contract (main branch)', () => {
       expect(i18n.t('settingsTitle')).toBe(ru.settingsTitle);
 
       // The cache entry holds no digest, only the accepted data and version.
-      const stored = JSON.parse(localStorage.getItem(CACHE_KEY));
+      const stored = readRuCache();
       expect(stored).not.toBeNull();
       expect(stored.digest).toBeUndefined();
       expect(typeof stored.timestamp).toBe('number');
@@ -186,7 +208,7 @@ describe('locale delivery contract (main branch)', () => {
       expect(i18n.t('hugeValue')).toBe('hugeValue');
       expect(i18n.t('controlValue')).toBe('controlValue');
 
-      const stored = JSON.parse(localStorage.getItem(CACHE_KEY));
+      const stored = readRuCache();
       expect(Object.keys(stored.data)).toEqual(['settingsTitle']);
     });
 
@@ -205,7 +227,7 @@ describe('locale delivery contract (main branch)', () => {
       await expect(i18n.setLanguage('ru')).resolves.toBe(false);
       expect(i18n.getLanguage()).toBe('en');
       expect(i18n.t('settingsTitle')).toBe(en.settingsTitle);
-      expect(localStorage.getItem(CACHE_KEY)).toBeNull();
+      expect(readRuCache()).toBeNull();
     });
 
     test('offline with a fresh cache serves the cache without a rejected fallback', async () => {
@@ -224,7 +246,7 @@ describe('locale delivery contract (main branch)', () => {
       // The background refresh failed offline; the cache entry is untouched.
       await new Promise(resolve => setTimeout(resolve, 10));
       expect(i18n.t('settingsTitle')).toBe('Кэшированное');
-      expect(JSON.parse(localStorage.getItem(CACHE_KEY)).data.settingsTitle).toBe('Кэшированное');
+      expect(readRuCache().data.settingsTitle).toBe('Кэшированное');
     });
 
     test('a cache older than 24 h is served then refreshed in the background with a change event', async () => {
@@ -259,7 +281,7 @@ describe('locale delivery contract (main branch)', () => {
       expect(i18n.t('settingsTitle')).toBe('Новое');
       expect(i18n.getLocaleStatus('ru').isStale).toBe(false);
       expect(changes.some(detail => detail && detail.language === 'ru')).toBe(true);
-      expect(JSON.parse(localStorage.getItem(CACHE_KEY)).data.settingsTitle).toBe('Новое');
+      expect(readRuCache().data.settingsTitle).toBe('Новое');
     });
 
     test('concurrent loads share one network fetch', async () => {

@@ -1,0 +1,72 @@
+/* mouse-scroll $ On-player HUD for mouse wheel controls */
+#yp-scroll-hud {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(0.96);
+  z-index: 99999;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 112px;
+  max-width: 240px;
+  padding: 10px 16px;
+  border-radius: var(--yp-r-md);
+  background: var(--yp-mat-bg);
+  color: var(--yp-text-1);
+  border: 1px solid var(--yp-mat-line);
+  box-shadow: var(--yp-mat-shadow);
+  backdrop-filter: var(--yp-mat-blur);
+  pointer-events: none;
+  user-select: none;
+  opacity: 0;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  transition: opacity var(--yp-dur-2) var(--yp-ease), transform var(--yp-dur-2) var(--yp-ease);
+}
+
+#yp-scroll-hud.is-visible {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.yp-scroll-hud-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.yp-scroll-hud-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--yp-text-1);
+  flex-shrink: 0;
+}
+
+.yp-scroll-hud-bar {
+  width: 100%;
+  height: 3px;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-fill-2);
+  overflow: hidden;
+}
+
+.yp-scroll-hud-bar.is-hidden {
+  display: none;
+}
+
+.yp-scroll-hud-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-accent);
+  transition: width var(--yp-dur-1) var(--yp-ease);
+}

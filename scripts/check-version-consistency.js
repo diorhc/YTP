@@ -25,7 +25,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 const canonicalVersion = pkg.version;
 
 if (!/^\d+\.\d+\.\d+/.test(canonicalVersion)) {
-  console.error(`❌ Invalid version in package.json: "${canonicalVersion}"`);
+  console.error(`✗ Invalid version in package.json: "${canonicalVersion}"`);
   process.exit(1);
 }
 
@@ -69,11 +69,11 @@ if (manifestVersion !== canonicalVersion) {
 }
 
 if (problems.length > 0) {
-  console.error(`\n❌ Version drift (package.json is "${canonicalVersion}"):\n`);
+  console.error(`\n✗ Version drift (package.json is "${canonicalVersion}"):\n`);
   for (const p of problems) console.error(p);
   process.exit(1);
 }
 
 console.log(
-  `✅ Version consistency check passed: no hardcoded versions in src; manifest = "${canonicalVersion}"`
+  `✓ Version consistency check passed: no hardcoded versions in src; manifest = "${canonicalVersion}"`
 );

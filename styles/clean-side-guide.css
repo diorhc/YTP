@@ -1,0 +1,12 @@
+/* clean-side-guide $ Clean side guide */
+
+/* Clean side guide */
+ytd-guide-section-renderer:has([title="YouTube Premium"]),
+ytd-guide-renderer #footer {
+  display: none !important;
+}
+
+ytd-guide-section-renderer,
+ytd-guide-collapsible-section-entry-renderer {
+  border: none !important;
+}

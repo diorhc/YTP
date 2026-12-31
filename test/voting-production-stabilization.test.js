@@ -17,6 +17,7 @@ describe('V4 production stabilization', () => {
 
   const createOkResponse = data => ({
     ok: true,
+    headers: new Map(),
     status: 200,
     json: async () => data,
     text: async () => JSON.stringify(data),
@@ -143,7 +144,7 @@ describe('V4 production stabilization', () => {
     global.cancelAnimationFrame = originalCaf;
   });
 
-  // ---- Duplicate feature submission ---------------------------------
+  // Duplicate feature submission
 
   test('ONE submit click issues EXACTLY ONE submit_feature RPC (dual-path regression)', async () => {
     let submitFeatureCalls = 0;
@@ -286,7 +287,7 @@ describe('V4 production stabilization', () => {
     expect(submitFeatureCalls).toBe(1);
   });
 
-  // ---- Voting --------------------------------------------------------
+  // Voting
 
   const setupVoteScenario = async ({ myVotes = [] } = {}) => {
     const castVoteCalls = [];

@@ -1,27 +1,9 @@
 /**
- * Error Boundary: owner of error severity, recovery, and global
- * error/unhandledrejection listeners.
+ * Error severity, rate limiting and user-visible alerts for errors reported
+ * through `withErrorBoundary` / `withAsyncErrorBoundary`.
  *
- * Responsibilities:
- *   - Categorize errors by severity from message heuristics.
- *   - Persist recent errors in memory and localStorage.
- *   - Provide `withErrorBoundary` / `withAsyncErrorBoundary` function wrappers.
- *   - Bridge to YouTubeUtils.NotificationManager for user-visible alerts.
- *   - Install global `error` and `unhandledrejection` listeners.
- *
- * Public surface:
- *   window.YouTubePlusErrorBoundary
- *     - withErrorBoundary(fn, context?)
- *     - withAsyncErrorBoundary(fn, context?)
- *     - getErrorStats()
- *     - clearErrors()
- *     - logError(error, context?)
- *     - getErrorRate()
- *     - config
- *
- * Note: this module is intentionally logger-agnostic. It calls
- * `window.YouTubePlusLogger?.error?.(...)` for visible log output when
- * available, but never depends on it for control flow.
+ * No global `error` / `unhandledrejection` listeners: they would capture
+ * YouTube's own errors and show them to the user.
  */
 (function () {
   const setTimeout_ = setTimeout;
@@ -96,15 +78,6 @@
     const now = Date.now();
     const oneMinuteAgo = now - 60000;
     return errorState.errors.filter(e => new Date(e.timestamp).getTime() > oneMinuteAgo).length;
-  };
-
-  const isErrorRateExceeded = () => {
-    const now = Date.now();
-    const windowStart = now - errorBoundaryConfig.errorWindow;
-    const recentErrors = errorState.errors.filter(
-      e => new Date(e.timestamp).getTime() > windowStart
-    );
-    return recentErrors.length >= errorBoundaryConfig.maxErrors;
   };
 
   /** @param {Error} error */
@@ -351,109 +324,6 @@
     }
   };
 
-  /**
-   * Extract the failing resource URL from a capture-phase load error
-   * (failed <script>/<link>/<img> fire a plain Event that reaches window
-   * listeners in the capture phase). Returns null when the event carries a
-   * real error payload (script execution error), not a load failure.
-   * @param {Event} event
-   * @returns {string | null}
-   */
-  const getResourceLoadErrorUrl = event => {
-    // cross-realm: the failing <script>/<link>/<img> target is read structurally
-    const target = /** @type {{ tagName?: string; src?: string; href?: string } | null} */ (
-      /** @type {unknown} */ (event?.target)
-    );
-    const tag = target?.tagName;
-    if (typeof tag !== 'string') return null;
-    if (tag !== 'SCRIPT' && tag !== 'LINK' && tag !== 'IMG') return null;
-    return target?.src || target?.href || 'unknown resource';
-  };
-
-  /** @param {ErrorEvent} event */
-  const handleError = event => {
-    if (getResourceLoadErrorUrl(event) !== null) {
-      // Load failure of a page resource (YouTube's own scripts, assets, etc.).
-      // Never our runtime error (our own script load fails before we run), so
-      // reporting these produced "[object Event]" console spam.
-      return false;
-    }
-
-    const error = event.error || new Error(event.message);
-    const message = (error.message || event.message || '').trim();
-
-    if (message.includes('ResizeObserver loop')) return false;
-
-    const source = event.filename || '';
-    const isCrossOriginSource =
-      source && !source.startsWith(window.location.origin) && !/YouTube\+/.test(source);
-    if (!message && isCrossOriginSource) return false;
-    if (!message || (message === '(no message)' && isCrossOriginSource)) return false;
-
-    errorState.errorCount++;
-    errorState.lastErrorTime = Date.now();
-
-    logBoundaryError(error, {
-      type: 'uncaught',
-      filename: event.filename,
-      lineno: event.lineno,
-      colno: event.colno,
-    });
-
-    if (isErrorRateExceeded()) {
-      const sink = window.YouTubePlusLogger;
-      if (sink && typeof sink.error === 'function') {
-        sink.error('ErrorBoundary', 'Error rate exceeded');
-      }
-      return false;
-    }
-
-    attemptRecovery(error, { type: 'uncaught' });
-    return false;
-  };
-
-  /** @param {PromiseRejectionEvent} event */
-  const handleUnhandledRejection = event => {
-    let reason = event.reason;
-
-    // Some failures surface as a rejection whose reason is a raw Event
-    // (e.g. a failed <script> load re-dispatched as a rejection on Firefox,
-    // or GM/fetch onerror handlers rejecting with the response event).
-    // String() of those is "[object Event]"; classify instead of logging junk.
-    if (reason && typeof reason === 'object' && !(reason instanceof Error)) {
-      const resourceUrl = getResourceLoadErrorUrl(reason);
-      if (resourceUrl !== null) {
-        // Resource load failure re-dispatched as a rejection: not our runtime
-        // error; suppress instead of logging "[object Event]" spam.
-        event.preventDefault?.();
-        return;
-      }
-      if (typeof reason.type === 'string' && reason.target != null) {
-        // Event-shaped reason without a resource target; don't stringify.
-        reason = new Error(`Unhandled rejection with ${reason.type || 'unknown'} event`);
-      }
-    }
-
-    const error = reason instanceof Error ? reason : new Error(String(reason));
-    errorState.errorCount++;
-    errorState.lastErrorTime = Date.now();
-
-    logBoundaryError(error, {
-      type: 'unhandledRejection',
-      promise: event.promise,
-    });
-
-    if (isErrorRateExceeded()) {
-      const sink = window.YouTubePlusLogger;
-      if (sink && typeof sink.error === 'function') {
-        sink.error('ErrorBoundary', 'Promise rejection rate exceeded');
-      }
-      return;
-    }
-
-    attemptRecovery(error, { type: 'unhandledRejection' });
-  };
-
   const errorBoundary = {
     withErrorBoundary,
     withAsyncErrorBoundary,
@@ -465,15 +335,6 @@
   };
 
   if (typeof window !== 'undefined') {
-    window.YouTubePlusCleanupManager?.registerListener?.(window, 'error', handleError, true, true);
-    window.YouTubePlusCleanupManager?.registerListener?.(
-      window,
-      'unhandledrejection',
-      handleUnhandledRejection,
-      true,
-      true
-    );
-
     window.YouTubePlusErrorBoundary = /** @type {YouTubeErrorBoundary} */ (errorBoundary);
   }
 })();

@@ -1,20 +1,12 @@
 /**
- * YouTube+ Feature Registry
- *
- * Single source of truth for feature descriptors shared by all UI
- * surfaces (Classic player controls, Vision dock). Each descriptor
- * defines one feature's icon, label, command, settings key, and
- * hotkey ONCE; hosts render it per-surface so wrappers stay thin.
- * @version 2.5.3
+ * Feature descriptors shared by the Classic player controls and the Vision dock:
+ * icon, label, command, settings key and hotkey of each feature.
  */
 
 (function () {
   const U = window.YouTubeUtils;
   // Single (error, label) signature; see download.js for rationale.
-  const logS = /** @type {(err: unknown, label?: string) => void} */ (
-    (/** @type {unknown} */ err, /** @type {string|undefined} */ label = undefined) =>
-      U?.logSuppressed?.(err, label || 'FeatureRegistry')
-  );
+  const logS = window.YouTubePlusMakeLogS('FeatureRegistry');
 
   if (window.YouTubePlusFeatureRegistry) return;
 
@@ -36,13 +28,9 @@
   function warnUnknownKey(/** @type {string} */ settingsKey, /** @type {string} */ descriptorId) {
     if (!settingsKey || warnedUnknownKeys.has(settingsKey)) return;
     warnedUnknownKeys.add(settingsKey);
-    try {
-      console.warn(
-        `[YouTubePlusFeatureRegistry] unknown settings key "${settingsKey}" (descriptor: ${descriptorId}) — feature evaluates as disabled`
-      );
-    } catch (_e) {
-      logS(_e);
-    }
+    console.warn(
+      `[YouTubePlusFeatureRegistry] unknown settings key "${settingsKey}" (descriptor: ${descriptorId}) — feature evaluates as disabled`
+    );
   }
 
   function isClassicTheme() {
@@ -144,7 +132,7 @@
           ? rawTitle
           : desc?.fallbackTitle || desc?.titleKey || '';
       if (title) {
-        btn.setAttribute('title', title);
+        btn.setAttribute('data-yp-tip', title);
         btn.setAttribute('aria-label', title);
       }
       if (desc?.iconSVG) {
@@ -205,15 +193,11 @@
       } catch (_e) {
         logS(_e);
       }
-      try {
-        window.YouTubePlusLogger?.warn?.(
-          'FeatureRegistry',
-          'NotificationManager unavailable',
-          message
-        );
-      } catch (_e) {
-        logS(_e);
-      }
+      window.YouTubePlusLogger?.warn?.(
+        'FeatureRegistry',
+        'NotificationManager unavailable',
+        message
+      );
     },
 
     /**
@@ -272,6 +256,31 @@
   // removeFeatureButton/unmount release exactly what the host created.
   /** @type {Map<string, { btn: HTMLElement, clickFn: (e: Event) => void, cmKey: symbol | null }>} */
   const dockButtonResources = new Map();
+
+  /** One hover highlight for the dock, owned by the dock lifetime. */
+  /** @type {{ destroy: () => void } | null} */
+  let dockHighlight = null;
+  /** @type {HTMLElement | null} */
+  let dockHighlightHost = null;
+
+  const releaseDockHighlight_ = () => {
+    dockHighlight?.destroy();
+    dockHighlight = null;
+    dockHighlightHost = null;
+  };
+
+  /** @param {HTMLElement | null} dock */
+  const syncDockHighlight_ = dock => {
+    const motion = window.YouTubePlusMotion;
+    if (!(dock && motion?.live?.())) {
+      releaseDockHighlight_();
+      return;
+    }
+    if (dockHighlight && dockHighlightHost === dock) return;
+    releaseDockHighlight_();
+    dockHighlight = motion.highlight(dock, { item: '.vision-dock-btn', hover: true });
+    dockHighlightHost = dock;
+  };
 
   /**
    * Build the stable per-feature click handler. It resolves the CURRENT
@@ -352,22 +361,21 @@
     const res = dockButtonResources.get(id);
     if (!res) return;
     if (res.cmKey) {
-      try {
-        window.YouTubePlusCleanupManager?.unregisterListener?.(res.cmKey);
-      } catch (_e) {
-        logS(_e);
-      }
+      window.YouTubePlusCleanupManager?.unregisterListener?.(res.cmKey);
     }
     dockButtonResources.delete(id);
   }
 
   const VisionDockHost = {
     /**
-     * Get or resolve the player element.
+     * Get or resolve the player element. On the Shorts page it is always the
+     * Shorts player, also when a caller passes the hidden watch player.
      * @param {HTMLElement} [playerEl]
      * @returns {HTMLElement|null}
      */
     getPlayer(playerEl) {
+      const shortsPlayer = window.YouTubeUtils?.getShortsPlayer?.();
+      if (shortsPlayer) return shortsPlayer;
       if (playerEl && playerEl instanceof HTMLElement) return playerEl;
       if (typeof document === 'undefined') return null;
       return /** @type {HTMLElement|null} */ (
@@ -405,8 +413,10 @@
 
       let dock = /** @type {HTMLElement|null} */ (player.querySelector('.vision-top-center-dock'));
       if (!dock) {
+        // One dock at a time: the one of the player just left goes first.
+        if (this.getDock()) this.unmount();
         dock = document.createElement('div');
-        dock.className = 'vision-top-center-dock';
+        dock.className = 'vision-top-center-dock yp-mat';
         player.appendChild(dock);
       }
 
@@ -423,29 +433,8 @@
         }
       }
 
+      syncDockHighlight_(dock);
       return dock;
-    },
-
-    /**
-     * Re-render every registered feature into the current dock. On the real
-     * page mount() runs before a feature's FeatureLifecycle start, so its
-     * buttons are missing until this re-render; it also drops a stopped
-     * feature's button.
-     */
-    renderAll() {
-      const dock = this.getDock();
-      const player = dock?.parentElement;
-      if (!(dock && player instanceof HTMLElement)) return;
-      const rendered = new Set();
-      for (const id of DOCK_ORDER) {
-        if (descriptors.has(id)) {
-          this.renderFeature(id, player, dock);
-          rendered.add(id);
-        }
-      }
-      for (const id of descriptors.keys()) {
-        if (!rendered.has(id)) this.renderFeature(id, player, dock);
-      }
     },
 
     /**
@@ -574,6 +563,7 @@
       for (const id of [...customMountResources.keys()]) {
         disposeCustomMount(id);
       }
+      releaseDockHighlight_();
       const dock = this.getDock();
       if (dock) dock.remove();
     },
@@ -581,6 +571,29 @@
 
   /** True while a coalesced dock re-render is queued for the next frame. */
   let dockRenderPending = false;
+
+  /**
+   * Re-render every registered feature into the current dock. On the real
+   * page mount() runs before a feature's FeatureLifecycle start, so its
+   * buttons are missing until this re-render; it also drops a stopped
+   * feature's button.
+   */
+  const renderAllDockButtons = () => {
+    const dock = VisionDockHost.getDock();
+    const player = dock?.parentElement;
+    if (!(dock && player instanceof HTMLElement)) return;
+    const rendered = new Set();
+    for (const id of DOCK_ORDER) {
+      if (descriptors.has(id)) {
+        VisionDockHost.renderFeature(id, player, dock);
+        rendered.add(id);
+      }
+    }
+    for (const id of descriptors.keys()) {
+      if (!rendered.has(id)) VisionDockHost.renderFeature(id, player, dock);
+    }
+    syncDockHighlight_(dock);
+  };
 
   /**
    * Coalesce dock re-renders to one per animation frame: a feature start/stop,
@@ -599,7 +612,7 @@
       dockRenderPending = false;
       if (frameId !== null) cm?.unregisterAnimationFrame?.(frameId);
       frameId = null;
-      VisionDockHost.renderAll();
+      renderAllDockButtons();
     };
     if (typeof window.requestAnimationFrame === 'function') {
       frameId = window.requestAnimationFrame(run); // lint:custom:ignore registered on the next line
@@ -622,6 +635,419 @@
    * @param {string} featureId
    * @returns {YouTubePlusFeatureContext}
    */
+  // Global hotkeys: one keydown listener for the whole page
+  // Every shortcut in the userscript is matched here, so the page carries
+  // exactly one capture-phase listener on `document` however many features are
+  // on. A feature registers through `ctx.hotkey` (released with the feature),
+  // non-feature code through `U.hotkey` (session lifetime). Registration order
+  // decides which handler wins a shared combination; the shadowed one is
+  // reported once through logS and listed by `getHotkeyConflicts()`.
+
+  /**
+   * Character → KeyboardEvent.code for the printable keys, so a combination
+   * still fires on a layout that produces another character.
+   */
+  const HOTKEY_SYMBOL_CODES = Object.freeze({
+    '`': 'Backquote',
+    '~': 'Backquote',
+    '-': 'Minus',
+    _: 'Minus',
+    '=': 'Equal',
+    '+': 'Equal',
+    '[': 'BracketLeft',
+    '{': 'BracketLeft',
+    ']': 'BracketRight',
+    '}': 'BracketRight',
+    '\\': 'Backslash',
+    '|': 'Backslash',
+    ';': 'Semicolon',
+    ':': 'Semicolon',
+    "'": 'Quote',
+    '"': 'Quote',
+    ',': 'Comma',
+    '<': 'Comma',
+    '.': 'Period',
+    '>': 'Period',
+    '/': 'Slash',
+    '?': 'Slash',
+  });
+
+  /**
+   * The same map, uppercased and extended with letters, digits and the space
+   * bar; exposed for the Firefox page-realm bridge, which receives it as data.
+   */
+  const HOTKEY_KEY_CODES = (() => {
+    /** @type {Record<string, string>} */
+    const map = {};
+    for (const [char, code] of Object.entries(HOTKEY_SYMBOL_CODES)) map[char.toUpperCase()] = code;
+    map[' '] = 'Space';
+    map.SPACEBAR = 'Space';
+    for (let c = 65; c <= 90; c++) {
+      const letter = String.fromCharCode(c);
+      map[letter] = `Key${letter}`;
+    }
+    for (let digit = 0; digit <= 9; digit++) map[String(digit)] = `Digit${digit}`;
+    return Object.freeze(map);
+  })();
+
+  /**
+   * The single editable-target check: a shortcut typed into a field must never
+   * fire, including YouTube's own search box and comment composer.
+   * @param {EventTarget | null | undefined} target
+   * @returns {boolean}
+   */
+  function isEditableTarget(target) {
+    const el = target instanceof Element ? target : null;
+    if (!el) return false;
+    const tag = el.tagName.toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
+    if (/** @type {HTMLElement} */ (el).isContentEditable) return true;
+    return Boolean(
+      el.closest(
+        'input, textarea, select, [contenteditable]:not([contenteditable="false"]), ytd-searchbox, #search-form, yt-searchbox, ytd-commentbox'
+      )
+    );
+  }
+
+  /** @param {string} key */
+  function hotkeyKeyToCode(key) {
+    const raw = String(key || '');
+    if (raw === ' ' || raw.toLowerCase() === 'spacebar') return 'Space';
+    const normalized = raw.trim().toUpperCase();
+    if (!normalized) return '';
+    return HOTKEY_KEY_CODES[normalized] || normalized;
+  }
+
+  /**
+   * @typedef {object} HotkeyCombo
+   * @property {string | string[]} [key] `KeyboardEvent.key`, case-insensitive
+   * @property {string | string[]} [code] `KeyboardEvent.code` alternative(s)
+   * @property {boolean} [ctrlKey]
+   * @property {boolean} [altKey]
+   * @property {boolean} [shiftKey]
+   * @property {boolean} [metaKey]
+   * @property {'key' | 'code' | 'key-or-code'} [match] how `code` participates;
+   *   'key-or-code' also satisfies the combo from the physical key that
+   *   produces the character, so a non-Latin layout still triggers it.
+   * @property {'exact' | 'at-least'} [modifiers] 'exact' (default) requires the
+   *   unset modifiers to be up; 'at-least' only requires the ones set to true.
+   */
+
+  /**
+   * @typedef {object} HotkeyEntry
+   * @property {string} id
+   * @property {string} label
+   * @property {() => HotkeyCombo | HotkeyCombo[] | null | undefined} resolve
+   * @property {(event: KeyboardEvent) => void} fn
+   * @property {{ allowInInputs?: boolean, ignoreRepeat?: boolean, preventDefault?: boolean, stopPropagation?: boolean }} opts
+   */
+
+  /** @type {Map<string, HotkeyEntry>} */
+  const hotkeys = new Map();
+  let hotkeySeq = 0;
+  /** @type {symbol | null} */
+  let hotkeyListenerKey = null;
+  /** Pairs already reported, so a shared combination warns once. */
+  const warnedHotkeyPairs = new Set();
+
+  /**
+   * Route a subscriber's throw through the shared error boundary, so one bad
+   * feature cannot break the dispatcher for the shortcuts after it.
+   * @template {(...args: never[]) => unknown} T
+   * @param {T} fn
+   * @returns {T}
+   */
+  const withHotkeyBoundary = fn => {
+    const create = U?.createWithErrorBoundary;
+    return typeof create === 'function' ? create('Hotkeys')(fn) : fn;
+  };
+
+  /** @param {HotkeyEntry} entry @returns {HotkeyCombo[]} */
+  function resolveHotkeyCombos(entry) {
+    const resolved = entry.resolve();
+    if (!resolved) return [];
+    return (Array.isArray(resolved) ? resolved : [resolved]).filter(
+      combo => combo && (combo.key || combo.code)
+    );
+  }
+
+  /** @param {HotkeyCombo} combo @returns {string[]} */
+  function hotkeyKeyList(combo) {
+    const raw = Array.isArray(combo.key) ? combo.key : combo.key ? [combo.key] : [];
+    return raw.map(String);
+  }
+
+  /** @param {HotkeyCombo} combo @returns {string[]} */
+  function hotkeyCodeList(combo) {
+    const raw = Array.isArray(combo.code) ? combo.code : combo.code ? [combo.code] : [];
+    return raw.map(String);
+  }
+
+  /** @param {HotkeyCombo} combo */
+  function hotkeySignature(combo) {
+    const keys = hotkeyKeyList(combo)
+      .map(k => k.toUpperCase())
+      .sort()
+      .join('|');
+    const codes = hotkeyCodeList(combo).sort().join('|');
+    const mods = [
+      combo.ctrlKey && 'C',
+      combo.altKey && 'A',
+      combo.shiftKey && 'S',
+      combo.metaKey && 'M',
+    ]
+      .filter(Boolean)
+      .join('');
+    return [keys, codes, mods, combo.match || 'key', combo.modifiers || 'exact'].join('#');
+  }
+
+  /**
+   * @param {HotkeyCombo} combo
+   * @param {KeyboardEvent} event
+   * @param {string} keyUpper
+   * @returns {boolean}
+   */
+  function hotkeyKeySatisfied(combo, event, keyUpper) {
+    const keys = hotkeyKeyList(combo);
+    const keyMatches = keys.some(key => key.toUpperCase() === keyUpper);
+    const mode = combo.match || 'key';
+    if (mode === 'key') return keyMatches;
+    const eventCode = String(event.code || '');
+    const codeMatches = hotkeyCodeList(combo).includes(eventCode);
+    if (mode === 'code') return codeMatches;
+    if (keyMatches || codeMatches) return true;
+    // 'key-or-code': the derived code must be real, so an unknown key cannot
+    // answer an event that carries no code at all (synthetic events, IME).
+    return keys.some(key => {
+      const derived = hotkeyKeyToCode(key);
+      return Boolean(derived && derived === eventCode);
+    });
+  }
+
+  /**
+   * @param {HotkeyCombo} combo
+   * @param {KeyboardEvent} event
+   * @returns {boolean}
+   */
+  function hotkeyModifiersMatch(combo, event) {
+    if (combo.modifiers === 'at-least') {
+      return (
+        (!combo.ctrlKey || event.ctrlKey) &&
+        (!combo.altKey || event.altKey) &&
+        (!combo.shiftKey || event.shiftKey) &&
+        (!combo.metaKey || event.metaKey)
+      );
+    }
+    return (
+      Boolean(event.ctrlKey) === Boolean(combo.ctrlKey) &&
+      Boolean(event.altKey) === Boolean(combo.altKey) &&
+      Boolean(event.shiftKey) === Boolean(combo.shiftKey) &&
+      Boolean(event.metaKey) === Boolean(combo.metaKey)
+    );
+  }
+
+  /**
+   * @param {HotkeyCombo} combo
+   * @param {KeyboardEvent} event
+   * @param {string} keyUpper
+   * @returns {boolean}
+   */
+  const matchesHotkeyCombo = (combo, event, keyUpper) =>
+    hotkeyKeySatisfied(combo, event, keyUpper) && hotkeyModifiersMatch(combo, event);
+
+  /**
+   * Public combination check sharing the dispatcher's matcher, so a page-realm
+   * mirror listener can re-check a combination it does not get from
+   * registration (the dispatcher already matched before invoking its handler).
+   * @param {HotkeyCombo | null | undefined} combo
+   * @param {KeyboardEvent | null | undefined} event
+   * @returns {boolean}
+   */
+  function matchesHotkey(combo, event) {
+    if (!(combo && event)) return false;
+    return (
+      typeof event.key === 'string' && matchesHotkeyCombo(combo, event, event.key.toUpperCase())
+    );
+  }
+
+  /**
+   * @param {string} owner earlier registration (it handles the key)
+   * @param {string} shadowed later registration
+   * @param {string} signature
+   */
+  function reportHotkeyConflict(owner, shadowed, signature) {
+    const [a, b] = [owner, shadowed].sort();
+    const pair = `${a}\u0000${b}\u0000${signature}`;
+    if (warnedHotkeyPairs.has(pair)) return;
+    warnedHotkeyPairs.add(pair);
+    logS(
+      new Error(
+        `Hotkey conflict: "${shadowed}" is registered for the combination already handled by "${owner}" (${signature})`
+      )
+    );
+  }
+
+  /**
+   * Claim the combinations the entry matched: the first registration that claims
+   * one keeps handling it, a later one is reported as shadowed.
+   * @param {string[]} signatures
+   * @param {HotkeyEntry} entry
+   * @param {Map<string, string>} owners
+   * @returns {boolean} true when the entry claimed a combination nothing had yet
+   */
+  function claimHotkeySignatures(signatures, entry, owners) {
+    let fresh = false;
+    for (const signature of signatures) {
+      const owner = owners.get(signature);
+      if (owner) {
+        reportHotkeyConflict(owner, entry.label, signature);
+        continue;
+      }
+      owners.set(signature, entry.label);
+      fresh = true;
+    }
+    return fresh;
+  }
+
+  function ensureHotkeyListener() {
+    if (hotkeyListenerKey) return;
+    hotkeyListenerKey =
+      window.YouTubePlusCleanupManager?.registerListener?.(
+        document,
+        'keydown',
+        /** @type {EventListener} */ (
+          event => handleHotkeyKeydown(/** @type {KeyboardEvent} */ (event))
+        ),
+        { capture: true },
+        true
+      ) || null;
+  }
+
+  /**
+   * @param {HotkeyEntry} entry
+   * @param {{ event: KeyboardEvent, keyUpper: string, editable: boolean, owners: Map<string, string> }} ctx
+   */
+  function dispatchHotkeyEntry(entry, ctx) {
+    const { event, keyUpper, editable, owners } = ctx;
+    const matched = resolveHotkeyCombos(entry).filter(combo =>
+      matchesHotkeyCombo(combo, event, keyUpper)
+    );
+    if (!matched.length) return;
+    if (editable && !entry.opts.allowInInputs) return;
+    // Opt-in: skipped on auto-repeat and IME composition. Modules that never
+    // checked those keep firing exactly as before.
+    if (entry.opts.ignoreRepeat && (event.repeat || event.isComposing)) return;
+    if (!claimHotkeySignatures(matched.map(hotkeySignature), entry, owners)) return;
+    if (entry.opts.preventDefault !== false) event.preventDefault();
+    if (entry.opts.stopPropagation) {
+      event.stopPropagation();
+      event.stopImmediatePropagation?.();
+    }
+    entry.fn(event);
+  }
+
+  /** @param {KeyboardEvent} event */
+  function handleHotkeyKeydown(event) {
+    if (typeof event.key !== 'string') return;
+    const ctx = {
+      event,
+      keyUpper: event.key.toUpperCase(),
+      // A real keydown targets the focused element; a synthesised one may target
+      // the document, so the active element is consulted as well.
+      editable: isEditableTarget(event.target) || isEditableTarget(document.activeElement),
+      owners: new Map(),
+    };
+    for (const entry of hotkeys.values()) dispatchHotkeyEntry(entry, ctx);
+  }
+
+  /** @param {HotkeyEntry} entry */
+  function registerHotkey(entry) {
+    hotkeys.set(entry.id, entry);
+    ensureHotkeyListener();
+    // Report a combination that is already taken by a live registration; the
+    // first registration keeps handling it, the newcomer is the shadowed one.
+    const signatures = new Set(resolveHotkeyCombos(entry).map(hotkeySignature));
+    if (signatures.size) {
+      for (const other of hotkeys.values()) {
+        if (other.id === entry.id) continue;
+        for (const signature of resolveHotkeyCombos(other).map(hotkeySignature)) {
+          if (signatures.has(signature)) reportHotkeyConflict(other.label, entry.label, signature);
+        }
+      }
+    }
+    return () => {
+      hotkeys.delete(entry.id);
+    };
+  }
+
+  /**
+   * Live owner labels for a combination, so the settings window can warn before
+   * a shortcut is saved over another function's.
+   * @param {HotkeyCombo | null | undefined} combo
+   * @param {string} [excludeLabel]
+   * @returns {string[]}
+   */
+  function hotkeyOwners(combo, excludeLabel) {
+    if (!combo) return [];
+    const signature = hotkeySignature(combo);
+    const labels = new Set();
+    for (const entry of hotkeys.values()) {
+      if (excludeLabel && entry.label === excludeLabel) continue;
+      if (resolveHotkeyCombos(entry).some(other => hotkeySignature(other) === signature)) {
+        labels.add(entry.label);
+      }
+    }
+    return [...labels];
+  }
+
+  /** @returns {Array<{ combo: string, labels: string[] }>} */
+  function getHotkeyConflicts() {
+    /** @type {Map<string, Set<string>>} */
+    const groups = new Map();
+    for (const entry of hotkeys.values()) {
+      for (const combo of resolveHotkeyCombos(entry)) {
+        const signature = hotkeySignature(combo);
+        const labels = groups.get(signature) || new Set();
+        labels.add(entry.label);
+        groups.set(signature, labels);
+      }
+    }
+    const conflicts = [];
+    for (const [combo, labels] of groups) {
+      if (labels.size > 1) conflicts.push({ combo, labels: [...labels] });
+    }
+    return conflicts;
+  }
+
+  /**
+   * Session-lifetime shortcut for code that is not a lifecycle feature.
+   * @param {HotkeyCombo | HotkeyCombo[] | (() => HotkeyCombo | HotkeyCombo[] | null | undefined)} combo
+   * @param {(event: KeyboardEvent) => void} fn
+   * @param {{ allowInInputs?: boolean, ignoreRepeat?: boolean, preventDefault?: boolean, stopPropagation?: boolean, label?: string }} [opts]
+   * @returns {() => void}
+   */
+  function registerSessionHotkey(combo, fn, opts) {
+    if (typeof fn !== 'function') return () => {};
+    return registerHotkey({
+      id: `hotkey:session:${++hotkeySeq}`,
+      label: opts?.label || 'session',
+      resolve: withHotkeyBoundary(typeof combo === 'function' ? combo : () => combo),
+      fn: withHotkeyBoundary(fn),
+      opts: opts || {},
+    });
+  }
+
+  /** Drop every registration and the shared listener (teardown / test reset). */
+  function clearHotkeys() {
+    hotkeys.clear();
+    warnedHotkeyPairs.clear();
+    if (hotkeyListenerKey) {
+      window.YouTubePlusCleanupManager?.unregisterListener?.(hotkeyListenerKey);
+      hotkeyListenerKey = null;
+    }
+  }
+
+  /** @param {string} featureId */
   function createFeatureContext(featureId) {
     /** @type {Set<() => void>} */
     const disposers = new Set();
@@ -668,6 +1094,54 @@
         const key = cm()?.registerListener?.(target, type, fn, opts, true);
         if (!key) return () => {};
         return track(() => cm()?.unregisterListener?.(key));
+      },
+      /**
+       * SPA navigation hook owned by the feature: `phase` is 'start' (leaving
+       * the page) or 'finish' (URL changed, page data ready) and defaults to
+       * 'finish'. Released when the feature stops.
+       * @param {(detail: YouTubePlusNavigateDetail) => void} fn
+       * @param {{ phase?: 'start' | 'finish' | 'all' }} [opts]
+       */
+      onNavigate(fn, opts) {
+        if (typeof fn !== 'function' || !active) return () => {};
+        const phase = opts?.phase || 'finish';
+        const U = window.YouTubeUtils;
+        const handler =
+          typeof U?.navListener === 'function'
+            ? U.navListener(fn, phase)
+            : /** @type {EventListener} */ (
+                event => {
+                  const detail = /** @type {{ phase?: string } | undefined} */ (
+                    /** @type {CustomEvent} */ (event).detail
+                  );
+                  if (phase !== 'all' && detail?.phase !== phase) return;
+                  fn(/** @type {YouTubePlusNavigateDetail} */ (/** @type {unknown} */ (detail)));
+                }
+              );
+        return ctx.listen(window, 'yp-navigate', handler, { passive: true });
+      },
+      /**
+       * Global keyboard shortcut owned by the feature. One keydown listener
+       * serves every feature; the combination may be given directly or as a
+       * function, so a changed setting is picked up without re-registering.
+       * `opts.preventDefault` defaults to true; inputs are skipped unless
+       * `opts.allowInInputs` is set.
+       * @param {HotkeyCombo | HotkeyCombo[] | (() => HotkeyCombo | HotkeyCombo[] | null | undefined)} combo
+       * @param {(event: KeyboardEvent) => void} fn
+       * @param {{ allowInInputs?: boolean, ignoreRepeat?: boolean, preventDefault?: boolean, stopPropagation?: boolean, label?: string }} [opts]
+       * @returns {() => void}
+       */
+      hotkey(combo, fn, opts) {
+        if (typeof fn !== 'function' || !active) return () => {};
+        return track(
+          registerHotkey({
+            id: `hotkey:${featureId}:${++hotkeySeq}`,
+            label: opts?.label || featureId,
+            resolve: withHotkeyBoundary(typeof combo === 'function' ? combo : () => combo),
+            fn: withHotkeyBoundary(fn),
+            opts: opts || {},
+          })
+        );
       },
       /**
        * Delegated handler through YouTubePlusEventDelegation.
@@ -759,13 +1233,17 @@
       },
       /**
        * CSS owned by the feature: added now, removed when the feature stops.
+       * An omitted/empty `css` is resolved synchronously through the design
+       * system, which reads the installed stylesheet resource.
        * @param {string} styleId
-       * @param {string} css
+       * @param {string} [css]
        */
       style(styleId, css) {
-        const SM = window.YouTubePlusDesignSystem?.StyleManager || U?.StyleManager;
-        if (!(active && css && typeof SM?.add === 'function')) return () => {};
-        SM.add(styleId, css);
+        const ds = window.YouTubePlusDesignSystem;
+        const SM = ds?.StyleManager || U?.StyleManager;
+        if (!(active && typeof SM?.add === 'function')) return () => {};
+        const resolved = typeof css === 'string' && css ? css : ds?.getStyle?.(styleId) || '';
+        SM.add(styleId, resolved);
         return track(() => SM.remove?.(styleId));
       },
       /**
@@ -852,8 +1330,8 @@
     return !def.when || Boolean(def.when());
   }
 
-  /** @type {symbol | null} */
-  let navigationListenerKey = null;
+  /** @type {(() => void) | null} */
+  let navigationRelease = null;
 
   /** Re-check every armed, page-scoped feature after a URL change. */
   function syncPageScopedFeatures() {
@@ -863,15 +1341,20 @@
   }
 
   function ensureNavigationListener() {
-    if (navigationListenerKey) return;
-    navigationListenerKey =
-      window.YouTubePlusCleanupManager?.registerListener?.(
-        window,
-        'yp-history-navigate',
-        syncPageScopedFeatures,
-        undefined,
-        true
-      ) || null;
+    if (navigationRelease) return;
+    // Registered on the CleanupManager directly: this is the registry's own
+    // page-scope sync, not a feature hook, so it must not be released by a
+    // feature context's teardown.
+    const key = window.YouTubePlusCleanupManager?.registerListener?.(
+      window,
+      'yp-navigate',
+      syncPageScopedFeatures,
+      undefined,
+      true
+    );
+    navigationRelease = key
+      ? () => window.YouTubePlusCleanupManager?.unregisterListener?.(key)
+      : () => {};
   }
 
   /**
@@ -947,10 +1430,11 @@
         lifecycleFeatures.get(id)?.unsubscribe?.();
       }
       lifecycleFeatures.clear();
-      if (navigationListenerKey) {
-        window.YouTubePlusCleanupManager?.unregisterListener?.(navigationListenerKey);
-        navigationListenerKey = null;
+      if (navigationRelease) {
+        navigationRelease();
+        navigationRelease = null;
       }
+      clearHotkeys();
     },
     createContext: createFeatureContext,
   };
@@ -988,6 +1472,21 @@
     has(/** @type {string} */ id) {
       return descriptors.has(id);
     },
+    /** Session-lifetime shortcut; see `registerSessionHotkey`. */
+    hotkey: registerSessionHotkey,
+    /** Live owner labels of a combination (settings-window warning). */
+    hotkeyOwners,
+    /** Combinations claimed by more than one live registration. */
+    getHotkeyConflicts,
+    /** The single editable-target check used by the hotkey dispatcher. */
+    isEditableTarget,
+    /** Uppercased `KeyboardEvent.key` → `KeyboardEvent.code`; the page-realm
+     *  Firefox bridge receives this as data. */
+    hotkeyKeyCodes: HOTKEY_KEY_CODES,
+    /** Shared key→code derivation (pip keeps a thin delegation). */
+    hotkeyKeyToCode,
+    /** Shared combination matcher; a page-realm mirror re-checks its combo. */
+    matchesHotkey,
     /** @returns {YouTubePlusScreenshotFeatureDescriptor[]} */
     list() {
       return [...descriptors.values()];
@@ -1000,6 +1499,7 @@
     _reset() {
       descriptors.clear();
       warnedUnknownKeys.clear();
+      clearHotkeys();
       // also release any dock button registrations this module owns.
       for (const id of [...dockButtonResources.keys()]) {
         releaseButtonResource(id);
@@ -1015,49 +1515,38 @@
 
   if (typeof window !== 'undefined') {
     if (window._ytpVisionDockHostSettingsKey) {
-      try {
-        window.YouTubePlusCleanupManager?.unregisterListener?.(
-          window._ytpVisionDockHostSettingsKey
-        );
-      } catch (_e) {
-        logS(_e);
-      }
+      window.YouTubePlusCleanupManager?.unregisterListener?.(window._ytpVisionDockHostSettingsKey);
     }
-    try {
-      window._ytpVisionDockHostSettingsKey = window.YouTubePlusCleanupManager?.registerListener?.(
-        window,
-        'youtube-plus-settings-updated',
-        () => {
-          if (isClassicTheme()) {
-            VisionDockHost.unmount();
-            return;
-          }
-          const player = VisionDockHost.getPlayer();
-          const dock = VisionDockHost.getDock();
-          if (!(player && dock)) return;
-          for (const id of descriptors.keys()) {
-            VisionDockHost.renderFeature(id, player, dock);
-          }
-        },
-        undefined,
-        true
-      );
-    } catch (_e) {
-      logS(_e);
-    }
+    window._ytpVisionDockHostSettingsKey = window.YouTubePlusCleanupManager?.registerListener?.(
+      window,
+      'youtube-plus-settings-updated',
+      () => {
+        if (isClassicTheme()) {
+          VisionDockHost.unmount();
+          return;
+        }
+        const player = VisionDockHost.getPlayer();
+        const dock = VisionDockHost.getDock();
+        if (!(player && dock)) return;
+        for (const id of descriptors.keys()) {
+          VisionDockHost.renderFeature(id, player, dock);
+        }
+      },
+      undefined,
+      true
+    );
 
     // The player is rebuilt on load and SPA transitions, dropping the dock.
     // Re-insert it on the player lifecycle events instead of polling a timer.
     const onPlayerLifecycle = () => VisionDockHost.ensureVisible();
-    for (const eventName of ['yt-player-updated', 'yt-navigate-finish']) {
-      window.YouTubePlusCleanupManager?.registerListener?.(
-        document,
-        eventName,
-        onPlayerLifecycle,
-        undefined,
-        'session'
-      );
-    }
+    window.YouTubePlusCleanupManager?.registerListener?.(
+      document,
+      'yt-player-updated',
+      onPlayerLifecycle,
+      undefined,
+      'session'
+    );
+    U?.onNavigate?.(onPlayerLifecycle, { phase: 'finish', scope: 'session' });
     window.YouTubePlusCleanupManager?.registerListener?.(
       document,
       'loadedmetadata',

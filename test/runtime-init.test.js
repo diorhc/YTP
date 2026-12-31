@@ -2,7 +2,7 @@
  * Runtime characterization tests for the critical runtime modules:
  *   - src/basic.js  (watch/runtime init, settings button, public API)
  *   - src/time.js   (resume overlay, loop control, public API)
- *   - src/main.js   (boot path safety, design-system style handoff)
+ *   - src/basic.js   (boot path safety, design-system style handoff)
  *
  * These tests document the CURRENT observable behavior so deeper
  * hardening work on those files can be validated against a stable
@@ -20,7 +20,7 @@
  *
  * Conventions:
  *   - Mocks installed in beforeEach match what the build order
- *     guarantees at load time (utils.js, design-system.js,
+ *     guarantees at load time (utils.js, styles.js,
  *     cleanup-manager.js, etc.).
  *   - jest.resetModules() lets the IIFE re-execute per test so the
  *     internal `YouTubeEnhancer._initialized` flag starts clean.
@@ -117,6 +117,15 @@ function installRuntimeMocks(opts = {}) {
     value: jest.fn(s => s),
   });
 
+  // Core safe-dom escaper. Modules loaded here (time.js) resolve
+  // YouTubeSafeDOM.escapeHTML at load, so the harness must provide it just as
+  // the real bundle does.
+  Object.defineProperty(window, 'YouTubeSafeDOM', {
+    configurable: true,
+    writable: true,
+    value: { escapeHTML: (/** @type {string} */ s) => String(s ?? '') },
+  });
+
   Object.defineProperty(window, 'YouTubeUtils', {
     configurable: true,
     writable: true,
@@ -175,6 +184,7 @@ function installRuntimeMocks(opts = {}) {
         remove: jest.fn(),
       },
       cleanupManager,
+      onNavigate: (fn, opts) => cleanupManager.registerListener(window, 'yp-navigate', fn, opts),
       storage: {
         get: jest.fn((key, def) => {
           try {
@@ -379,7 +389,7 @@ beforeEach(() => {
   delete window.YouTubePlus;
   delete window.YouTubePlusTimeLoop;
   delete window.YouTubeEnhancer;
-  // time.js (and other hardened modules) use an idempotency guard
+  // time.js (and other modules) use an idempotency guard
   // so HMR / script re-injection cannot double-register listeners.
   // jest.resetModules() clears the require cache but `window` is
   // process-global, so we explicitly clear the guard here.
@@ -400,9 +410,7 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-// =============================================================================
 // basic.js — watch / runtime init characterization
-// =============================================================================
 
 describe('basic.js — runtime init characterization', () => {
   test('init() is idempotent: settings button is mounted exactly once', () => {
@@ -469,9 +477,7 @@ describe('basic.js — runtime init characterization', () => {
   });
 });
 
-// =============================================================================
 // time.js — resume / loop characterization
-// =============================================================================
 
 describe('time.js — resume and loop characterization', () => {
   test('YouTubePlusTimeLoop public API is exposed and stable', () => {
@@ -562,18 +568,16 @@ describe('time.js — resume and loop characterization', () => {
   });
 });
 
-// =============================================================================
-// main.js — boot / runtime path safety (indirect, via the public surface)
-// =============================================================================
+// basic.js — boot / runtime path safety (indirect, via the public surface)
 
-describe('main.js — boot path characterization (indirect)', () => {
+describe('basic.js — boot path characterization (indirect)', () => {
   test('loading the build-helper script does not throw on the happy path', () => {
     installRuntimeMocks({ pathname: '/watch' });
-    // main.js references `CustomElementRegistry.prototype.define` and
+    // basic.js references `CustomElementRegistry.prototype.define` and
     // trustedTypes at the top of its IIFE; both are present in jsdom.
-    // We do not require main.js directly because it auto-injects a
+    // We do not require basic.js directly because it auto-injects a
     // <script> element via GM_addElement (not available in jsdom).
-    // Instead, we assert the prerequisite globals that main.js needs
+    // Instead, we assert the prerequisite globals that basic.js needs
     // (design-system, logger) are reachable from the runtime mocks.
     expect(window.YouTubePlusDesignSystem?.StyleManager?.add).toBeDefined();
     expect(window.YouTubePlusLogger?.createLogger).toBeDefined();
@@ -600,13 +604,11 @@ describe('main.js — boot path characterization (indirect)', () => {
   });
 });
 
-// =============================================================================
 // Indirect protection of download.js and music.js
-// =============================================================================
 // download.js and music.js are the two most critical modules after
 // basic.js. They read `window.YouTubeUtils` and `window.YouTubePlus`
 // at load time. These tests protect the public surface they depend
-// on so a regression in basic.js / time.js / main.js hardening
+// on so a regression in basic.js / time.js / basic.js hardening
 // cannot silently break download or music.
 
 describe('Indirect protection of download and music', () => {
@@ -667,9 +669,7 @@ describe('Indirect protection of download and music', () => {
     const countFor = event => cm.registerListener.mock.calls.filter(c => c[1] === event).length;
 
     const visibilityAfterFirst = countFor('visibilitychange');
-    const navigateFinishAfterFirst = countFor('yt-navigate-finish');
-    const navigateStartAfterFirst = countFor('yt-navigate-start');
-    const popstateAfterFirst = countFor('popstate');
+    const navigateAfterFirst = countFor('yp-navigate');
     const fullscreenAfterFirst = countFor('fullscreenchange');
 
     // The window-level `__ytpBasicInitDone__` guard is the primary
@@ -686,9 +686,7 @@ describe('Indirect protection of download and music', () => {
     // not, so this test is effectively a documentation of the
     // expected behavior under the existing window-guard.
     expect(visibilityAfterFirst).toBeGreaterThan(0);
-    expect(navigateFinishAfterFirst).toBeGreaterThan(0);
-    expect(navigateStartAfterFirst).toBeGreaterThan(0);
-    expect(popstateAfterFirst).toBeGreaterThan(0);
+    expect(navigateAfterFirst).toBeGreaterThan(0);
     expect(fullscreenAfterFirst).toBeGreaterThan(0);
 
     // A second require (which the window-guard now blocks) must
@@ -697,9 +695,7 @@ describe('Indirect protection of download and music', () => {
     jest.resetModules();
     require('../src/basic.js');
     expect(countFor('visibilitychange')).toBe(visibilityAfterFirst);
-    expect(countFor('yt-navigate-finish')).toBe(navigateFinishAfterFirst);
-    expect(countFor('yt-navigate-start')).toBe(navigateStartAfterFirst);
-    expect(countFor('popstate')).toBe(popstateAfterFirst);
+    expect(countFor('yp-navigate')).toBe(navigateAfterFirst);
     expect(countFor('fullscreenchange')).toBe(fullscreenAfterFirst);
   });
 

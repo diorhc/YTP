@@ -1,0 +1,9 @@
+/* hide-thanks-button $ Hide the Thanks button */
+
+/* Marked by its icon, a heart with a dollar sign: the second part of each
+   selector is the sign, so a plain heart is left alone. See hide-shop-button
+   for the menu copy and the :not(). */
+#flexible-item-buttons > yt-button-view-model:not(#yp#yp#yp#yp#yp):has(path[d^="M16.25 2A6.7 6.7 0 0012 3.509"][d*="a1 1 0 002 0v"]),
+ytd-menu-popup-renderer ytd-menu-service-item-renderer:has(path[d^="M16.25 2A6.7 6.7 0 0012 3.509"][d*="a1 1 0 002 0v"]) {
+  display: none !important;
+}

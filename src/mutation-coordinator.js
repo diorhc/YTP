@@ -1,43 +1,14 @@
-// Mutation Lifecycle Coordinator: mutation lifecycle service.
-//
-// Responsibility: own the single shared `MutationObserver`
-// for the document, route mutation batches to subscribers, and
-// manage the watch/unwatch lifecycle for both root-level and
-// target-scoped subscriptions.
-//
-// This module is *not* a generic timer / scheduler / visibility
-// utility. The retry scheduler (`createRetryScheduler`) is kept
-// here only because it is the natural complement to the
-// mutation API, since both APIs are about "react to a DOM condition"
-// and it has no better home. Visibility-aware
-// intervals and managed timers are not mutation lifecycle and
-// are intentionally not part of this surface.
-//
-// Public API on `window.YouTubePlusMutationCoordinator`:
-//   - subscribeRoot(id, callback, options?)  // also exposed as subscribe()
-//   - unsubscribe(id)
-//   - watchTarget(id, target, callback, options?)  // also exposed as watch()
-//   - unwatch(id)
-//   - createRetryScheduler(opts)  // uses private managed timers
-//   - whenRelevant(config)        // signal-driven predicate activation
-//   - onSectionActive(sectionId, onEnter, onLeave?)  // settings-modal section lifecycle
-//   - getStats()
-//   - dispose()                   // explicit teardown
-//
-// `createRetryScheduler` is the only remaining generic helper
-// and is kept on the public surface because it backs
-// `dom-cache.waitForElement`'s scoped-context waiting strategy
-// and is consumed directly by 8+ feature modules.
+// One shared root MutationObserver for subscriptions that need the whole
+// document, and one observer per watched target, so attribute changes elsewhere
+// on the page never reach it. Also `whenRelevant` and `createRetryScheduler`,
+// which react to DOM conditions as well.
 
 (function () {
-  const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _label = undefined) =>
-    window.YouTubeUtils?.logSuppressed?.(_err, _label || 'MutationCoordinator');
+  const logS = window.YouTubePlusMakeLogS('MutationCoordinator');
   if (typeof window === 'undefined' || window.YouTubePlusMutationCoordinator) return;
   const mcLogger = window.YouTubeUtils?.logger || null;
 
-  // ---------------------------------------------------------------------------
   // Internal types
-  // ---------------------------------------------------------------------------
 
   /**
    * @typedef {{
@@ -59,9 +30,7 @@
    * }} SubscriptionOptions
    */
 
-  // ---------------------------------------------------------------------------
   // Private helpers
-  // ---------------------------------------------------------------------------
 
   /**
    * Normalize a raw attributeFilter option into a clean array of non-empty strings, or null.
@@ -83,9 +52,7 @@
     return attributeFilter.includes(attributeName);
   }
 
-  // ---------------------------------------------------------------------------
   // Relevance / lifecycle activation helpers
-  // ---------------------------------------------------------------------------
   // Moved from utils.js (was a facade-contract violation: this is lifecycle
   // logic, not a proxy/shim/side-effect). Kept here rather than split
   // further since both watch signal-driven activation state, the same
@@ -93,9 +60,10 @@
 
   /**
    * Default signals `whenRelevant` re-evaluates its predicate on, when the
-   * caller doesn't supply a custom list. Covers YouTube SPA navigation and
-   * the settings-modal open/change lifecycle, the two triggers that matter
-   * for "is my feature still relevant on this page/with this config" checks.
+   * caller doesn't supply a custom list. Covers SPA navigation (through the
+   * single navigation source in utils.js) and the settings-modal open/change
+   * lifecycle, the two triggers that matter for "is my feature still relevant
+   * on this page/with this config" checks.
    * Deliberately does NOT include a generic MutationObserver signal: callers
    * that need DOM-driven re-evaluation should use `subscribeRoot`/`watchTarget`
    * directly and call `.check()` from their own callback, rather than this
@@ -103,11 +71,13 @@
    * @type {ReadonlyArray<string>}
    */
   const DEFAULT_RELEVANCE_SIGNALS = Object.freeze([
-    'yt-navigate-finish',
-    'yt-page-data-updated',
+    'yp-navigate',
     'youtube-plus-settings-modal-opened',
     'youtube-plus-settings-updated',
   ]);
+
+  /** Signals dispatched on `window`; every other signal is a document event. */
+  const WINDOW_SIGNALS = Object.freeze(['yp-navigate', 'youtube-plus-settings-updated']);
 
   /**
    * Invoke `fn` only while `predicate()` returns true. Re-evaluates
@@ -115,19 +85,11 @@
    * `document`.
    *
    * `onEnter` is called every time the predicate flips false→true,
-   * and `onLeave` is called every time it flips true→false. The
-   * helper never calls `onLeave` automatically on `dispose()`; the
-   * caller is responsible for teardown; the browser will reclaim
-   * everything when the page unloads anyway, and double-cleanup is
-   * harder to debug than missing cleanup in test environments.
+   * and `onLeave` every time it flips true→false. `dispose()` does not
+   * call `onLeave`: teardown is up to the caller.
    *
-   * If `onEnter` throws, the helper logs the error and stays in
-   * the inactive state. The next signal will re-attempt activation,
-   * which makes the helper self-healing across transient DOM
-   * conditions (e.g., `document.querySelector('video')` returning
-   * null mid-nav). `onLeave` errors are logged and swallowed: a
-   * cleanup failure must not put the module back into a
-   * half-initialised state.
+   * If `onEnter` throws, the error is logged and the next signal tries
+   * again. `onLeave` errors are only logged.
    *
    * @param {{
    *   isRelevant: () => boolean,
@@ -192,14 +154,10 @@
 
     const handlers = signals.map(name => {
       const handler = () => check();
-      // YouTube SPA lifecycle events are dispatched on `document`. Most of them
-      // bubble, but some (e.g. yt-page-data-updated) may not in all contexts.
-      // Listening on `document` is the safer default; the settings-modal-opened
-      // event is also a document event.
-      // The modal-opened event is dispatched on `document` (see basic.js); the
-      // settings-updated event is dispatched on `window` (see settings-helpers.js);
-      // YouTube SPA lifecycle events are dispatched on `document`.
-      const target = name === 'youtube-plus-settings-updated' ? window : document;
+      // The settings-modal-opened signal is dispatched on `document` (see
+      // basic.js); 'yp-navigate' and the settings-updated signal are window
+      // events. Listening on the dispatch target keeps both reachable.
+      const target = WINDOW_SIGNALS.includes(name) ? window : document;
       const cmKey = window.YouTubePlusCleanupManager?.registerListener?.(
         target,
         name,
@@ -331,12 +289,17 @@
     };
   };
 
-  // ---------------------------------------------------------------------------
   // Shared root observer state
-  // ---------------------------------------------------------------------------
 
   /** @type {Map<string, RootSubscription>} */
   const rootSubscriptions = new Map();
+  /**
+   * One observer per target-scoped subscription, keyed by subscription id.
+   * `connected` tracks the paused state so `resume` can re-observe without
+   * having to reconstruct the records.
+   * @type {Map<string, { observer: MutationObserver, target: Node, config: MutationObserverInit, connected: boolean }>}
+   */
+  const targetObservers = new Map();
   /** @type {MutationObserver | null} */
   let rootObserver = null;
   let rafScheduled = false;
@@ -353,11 +316,9 @@
   const configKey = config => (config ? JSON.stringify(config) : 'null');
 
   /**
-   * @typedef {{
-   *   matches: boolean,
-   *   closest: boolean,
-   *   contains: boolean
-   * }} SelectorMemoEntry
+   * `within`: the element or an ancestor matches. `contains`: a descendant
+   * matches; computed only for added nodes that are not `within`.
+   * @typedef {{ within: boolean, contains: boolean | null }} SelectorMemoEntry
    *
    * Per-flush memo for selector checks against the same element.
    * The Map is recreated for every flush and released afterwards, so
@@ -382,14 +343,22 @@
     }
     let entry = map.get(selector);
     if (!entry) {
-      entry = {
-        matches: el.matches(selector),
-        closest: !!el.closest(selector),
-        contains: !!el.querySelector(selector),
-      };
+      entry = { within: !!el.closest(selector), contains: null };
       map.set(selector, entry);
     }
     return entry;
+  };
+
+  /**
+   * @param {Element} el
+   * @param {string} selector
+   * @returns {boolean} the added subtree holds a match or lies inside one
+   */
+  const touchesSelector = (el, selector) => {
+    const entry = getSelectorMemoEntry(el, selector);
+    if (entry.within) return true;
+    entry.contains ??= el.firstElementChild !== null && !!el.querySelector(selector);
+    return entry.contains;
   };
 
   /**
@@ -402,15 +371,10 @@
 
     for (const mutation of mutations) {
       const target = mutation.target;
-      if (target instanceof Element) {
-        const t = getSelectorMemoEntry(target, selector);
-        if (t.matches || t.closest) return true;
-      }
+      if (target instanceof Element && getSelectorMemoEntry(target, selector).within) return true;
 
       for (const node of mutation.addedNodes) {
-        if (!(node instanceof Element)) continue;
-        const n = getSelectorMemoEntry(node, selector);
-        if (n.matches || n.closest || n.contains) return true;
+        if (node instanceof Element && touchesSelector(node, selector)) return true;
       }
     }
 
@@ -448,9 +412,10 @@
     try {
       for (const sub of rootSubscriptions.values()) {
         try {
-          if (!shouldNotifySelector(sub.selector, batch)) continue;
+          // Filter first: selectors are matched only for records the
+          // subscription asked for.
           const filtered = filterMutationsForSubscription(sub, batch);
-          if (filtered.length > 0) {
+          if (filtered.length > 0 && shouldNotifySelector(sub.selector, filtered)) {
             sub.callback(filtered);
           }
         } catch (e) {
@@ -509,14 +474,13 @@
         if (rafScheduled) return;
         rafScheduled = true;
         if (typeof requestAnimationFrame === 'function') {
-          // Tracked only while pending, so fired frames do not pile up in the
-          // manager's frame set.
+          // Self-releasing frame: the manager drops it when it fires.
           const cm = window.YouTubePlusCleanupManager;
-          const frameId = requestAnimationFrame(() => {
-            cm?.unregisterAnimationFrame?.(frameId);
-            flush();
-          });
-          cm?.registerAnimationFrame?.(frameId);
+          if (cm?.requestFrame) {
+            cm.requestFrame(flush);
+          } else {
+            setTimeout(flush, 0);
+          }
         } else {
           setTimeout(flush, 0);
         }
@@ -552,6 +516,10 @@
       rootObserver = null;
     }
     currentObserveConfig = null;
+    for (const entry of targetObservers.values()) {
+      entry.observer.disconnect();
+      entry.connected = false;
+    }
   };
 
   /**
@@ -562,6 +530,12 @@
     if (!paused) return;
     paused = false;
     refreshObserver();
+    for (const entry of targetObservers.values()) {
+      if (entry.connected) continue;
+      if (!(entry.config.childList === true || entry.config.attributes === true)) continue;
+      entry.observer.observe(entry.target, entry.config);
+      entry.connected = true;
+    }
   };
 
   const refreshObserver = () => {
@@ -571,66 +545,21 @@
         rootObserver = null;
       }
       currentObserveConfig = null;
-      pendingMutations = [];
-      rafScheduled = false;
+      // A batch already queued for the next frame is still delivered: a watcher
+      // that unwatches and re-watches within the same frame (playall's button
+      // rebuild does exactly that) must still see the mutations it was watching
+      // for. With no frame pending there is nothing left to deliver.
+      if (!rafScheduled) pendingMutations = [];
       return;
     }
 
     ensureRootObserver(computeObserveConfig());
   };
 
-  /**
-   * @param {Node} target
-   * @param {MutationRecord} mutation
-   * @param {{subtree?: boolean, attributes?: boolean, attributeFilter?: string[]|null}} options
-   * @returns {boolean}
-   */
-  const attributeMutationTouches = (target, mutation, options) => {
-    if (!options.attributes) return false;
-    if (!attributePassesFilter(mutation.attributeName, options.attributeFilter)) return false;
-    if (mutation.target === target) return true;
-    if (options.subtree === false) return false;
-    return target instanceof Element && target.contains(mutation.target);
-  };
-
-  /**
-   * @param {Node} target
-   * @param {MutationRecord} mutation
-   * @param {{subtree?: boolean, childList?: boolean}} options
-   * @returns {boolean}
-   */
-  const childListMutationTouches = (target, mutation, options) => {
-    if (!options.childList) return false;
-    if (mutation.target === target) return true;
-    if (options.subtree === false) return false;
-    if (target instanceof Element && target.contains(mutation.target)) return true;
-    for (const node of mutation.addedNodes) {
-      if (node === target) return true;
-    }
-    for (const node of mutation.removedNodes) {
-      if (node === target) return true;
-    }
-    return false;
-  };
-
-  /**
-   * @param {Node} target
-   * @param {MutationRecord} mutation
-   * @param {{subtree?: boolean, childList?: boolean, attributes?: boolean, attributeFilter?: string[]|null}} options
-   * @returns {boolean}
-   */
-  const mutationTouchesTarget = (target, mutation, options) => {
-    if (mutation.type === 'attributes') return attributeMutationTouches(target, mutation, options);
-    if (mutation.type === 'childList') return childListMutationTouches(target, mutation, options);
-    return false;
-  };
-
-  // ---------------------------------------------------------------------------
   // Private managed timers used only by createRetryScheduler.
   //
   // Not part of the public API, so the backing store can change without
   // breaking external callers.
-  // ---------------------------------------------------------------------------
 
   /** @type {Map<string, { kind: 'timeout', handle: ReturnType<typeof setTimeout>, label: string }>} */
   const managedTimers = new Map();
@@ -665,19 +594,13 @@
     managedTimers.delete(id);
   };
 
-  // ---------------------------------------------------------------------------
-  // Public API
-  // ---------------------------------------------------------------------------
-
   /** @type {{
    *   subscribeRoot: (id: string, callback: (mutations: MutationRecord[]) => void, options?: SubscriptionOptions) => string | null,
-   *   subscribe: (id: string, callback: (mutations: MutationRecord[]) => void, options?: SubscriptionOptions) => string | null,
    *   unsubscribe: (id: string) => void,
    *   watchTarget: (id: string, target: Node, callback: (mutations: MutationRecord[]) => void, options?: SubscriptionOptions) => string | null,
-   *   watch: (id: string, target: Node, callback: (mutations: MutationRecord[]) => void, options?: SubscriptionOptions) => string | null,
    *   unwatch: (id: string) => void,
    *   createRetryScheduler: (opts: { check: () => boolean, maxAttempts?: number, interval?: number, onGiveUp?: (() => void) | undefined, label?: string | undefined }) => { stop: () => void },
-   *   getStats: () => { rootSubscribers: number, rootObserverActive: boolean, managedTimers: number, paused: boolean },
+   *   getStats: () => { rootSubscribers: number, targetSubscribers: number, rootObserverActive: boolean, managedTimers: number, paused: boolean },
    *   pause: () => void,
    *   resume: () => void,
    *   dispose: () => void,
@@ -707,32 +630,29 @@
     },
 
     /**
-     * Alias for `subscribeRoot`: shorter name for the desired
-     * API direction. `subscribeRoot` is kept for back-compat
-     * with the 14+ callers that already use it.
-     * @param {string} id
-     * @param {(mutations: MutationRecord[]) => void} callback
-     * @param {SubscriptionOptions} [options]
-     * @returns {string | null}
-     */
-    subscribe(id, callback, options) {
-      return api.subscribeRoot(id, callback, options);
-    },
-
-    /**
-     * Remove a subscription.
+     * Remove a subscription, whether it is root-scoped or target-scoped.
      * @param {string} id
      */
     unsubscribe(id) {
       if (!id) return;
+      const targetEntry = targetObservers.get(id);
+      if (targetEntry) {
+        targetEntry.observer.disconnect();
+        targetObservers.delete(id);
+        return;
+      }
       rootSubscriptions.delete(id);
       refreshObserver();
     },
 
     /**
-     * Subscribe to mutations on a specific target node. Wraps
-     * `subscribeRoot` and filters the global mutation batch
-     * down to the records that touch `target`.
+     * Subscribe to mutations on one specific node. The observer lives on that
+     * node only: the browser never collects records for the rest of the page,
+     * and no post-filtering of a global batch is needed.
+     *
+     * Attributes are observed only together with an `attributeFilter`; an
+     * unfiltered attribute observation on a YouTube page is the same cost as
+     * watching the whole document, which is what this API exists to avoid.
      * @param {string} id
      * @param {Node} target
      * @param {(mutations: MutationRecord[]) => void} callback
@@ -741,46 +661,29 @@
      */
     watchTarget(id, target, callback, options = {}) {
       if (!(id && target instanceof Node) || typeof callback !== 'function') return null;
-      const normalized = {
-        attributes: options.attributes !== false,
+      api.unsubscribe(id);
+
+      const attributeFilter = normalizeAttributeFilter(options.attributeFilter);
+      /** @type {MutationObserverInit} */
+      const config = {
         childList: options.childList !== false,
-        subtree: options.subtree !== false,
-        attributeFilter: normalizeAttributeFilter(options.attributeFilter),
+        subtree: options.subtree === true,
+        attributes: options.attributes === true && !!attributeFilter?.length,
       };
+      if (config.attributes) config.attributeFilter = /** @type {string[]} */ (attributeFilter);
 
-      return api.subscribeRoot(
-        id,
-        (/** @type {MutationRecord[]} */ mutations) => {
-          const filtered = mutations.filter((/** @type {MutationRecord} */ m) =>
-            mutationTouchesTarget(target, m, normalized)
-          );
-          if (filtered.length > 0) {
-            callback(filtered);
-          }
-        },
-        {
-          selector: typeof options.selector === 'string' ? options.selector : null,
-          attributes: normalized.attributes,
-          childList: normalized.childList,
-          subtree: true,
-          attributeFilter: normalized.attributeFilter,
-        }
-      );
-    },
-
-    /**
-     * Alias for `watchTarget`: shorter name for the desired
-     * API direction. `watchTarget` is kept for back-compat
-     * with the 3 modules (zoom, timecode, playall)
-     * that already use it.
-     * @param {string} id
-     * @param {Node} target
-     * @param {(mutations: MutationRecord[]) => void} callback
-     * @param {SubscriptionOptions} [options]
-     * @returns {string | null}
-     */
-    watch(id, target, callback, options) {
-      return api.watchTarget(id, target, callback, options);
+      // lint:custom:ignore - Raw observer registered via CleanupManager below with raw fallback
+      const observer = new MutationObserver(mutations => {
+        callback(mutations);
+      });
+      const entry = { observer, target, config, connected: false };
+      targetObservers.set(id, entry);
+      const observesSomething = config.childList === true || config.attributes === true;
+      if (!(paused || !observesSomething)) {
+        observer.observe(target, config);
+        entry.connected = true;
+      }
+      return id;
     },
 
     /**
@@ -857,11 +760,12 @@
 
     /**
      * Diagnostics.
-     * @returns {{ rootSubscribers: number, rootObserverActive: boolean, managedTimers: number, paused: boolean }}
+     * @returns {{ rootSubscribers: number, targetSubscribers: number, rootObserverActive: boolean, managedTimers: number, paused: boolean }}
      */
     getStats() {
       return {
         rootSubscribers: rootSubscriptions.size,
+        targetSubscribers: targetObservers.size,
         rootObserverActive: !!rootObserver,
         managedTimers: managedTimers.size,
         paused,
@@ -906,6 +810,8 @@
       pendingMutations = [];
       rafScheduled = false;
       rootSubscriptions.clear();
+      for (const entry of targetObservers.values()) entry.observer.disconnect();
+      targetObservers.clear();
       for (const [id, timer] of managedTimers) {
         clearTimeout(timer.handle);
         managedTimers.delete(id);
@@ -913,40 +819,27 @@
     },
   };
 
-  // ---------------------------------------------------------------------------
   // SPA safety
   //
   // On full page unload, the shared observer is torn down so
   // the underlying MutationObserver cannot outlive the page.
-  // During YouTube SPA navigation we pause the coordinator on
-  // yt-navigate-start and resume on yt-navigate-finish to avoid
-  // processing mutations on the dying DOM.
-  // `yt-navigate-finish` is left to per-module unsubscribe
-  // calls (zoom, timecode, comment, endscreen, playall, music,
-  // playlist-search all unsubscribe their own ids on teardown).
-  // ---------------------------------------------------------------------------
+  // During YouTube SPA navigation the coordinator pauses while the page is
+  // being left and resumes when the new page is ready, so it never processes
+  // mutations on the dying DOM. Both phases come from the single navigation
+  // source in utils.js.
   if (typeof window !== 'undefined' && window.YouTubePlusCleanupManager) {
     window.YouTubePlusCleanupManager?.registerListener?.(
       window,
       'pagehide',
-      () => api.dispose(),
+      (/** @type {PageTransitionEvent} */ event) => {
+        // A page kept in the back/forward cache comes back with its DOM.
+        if (!event?.persisted) api.dispose();
+      },
       undefined,
       true
     );
-    window.YouTubePlusCleanupManager?.registerListener?.(
-      window,
-      'yt-navigate-start',
-      pause,
-      undefined,
-      true
-    );
-    window.YouTubePlusCleanupManager?.registerListener?.(
-      window,
-      'yt-navigate-finish',
-      resume,
-      undefined,
-      true
-    );
+    window.YouTubeUtils?.onNavigate?.(pause, { phase: 'start', scope: 'session' });
+    window.YouTubeUtils?.onNavigate?.(resume, { phase: 'finish', scope: 'session' });
   }
 
   if (typeof window !== 'undefined') {

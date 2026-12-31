@@ -1,0 +1,84 @@
+/* zoom--vision $ Zoom control, Vision */
+/* Vision variant only. StyleManager registers this bundle together with its
+ * base bundle while Vision is active, so the rules need no variant selector
+ * of their own. */
+:root #yp-zoom-control{
+  gap: 10px;
+  height: 44px;
+  padding: 0 6px 0 14px;
+  border-radius: 22px;
+  box-sizing: border-box;
+}
+
+:root #yp-zoom-control .zoom-label{
+  font-size: 14px;
+  font-weight: 600;
+}
+
+:root #yp-zoom-control .zoom-reset{
+  width: 32px;
+  height: 32px;
+}
+
+:root #yp-zoom-control .zoom-reset:hover{
+  background: var(--yp-fill-3);
+  transform: none;
+}
+
+:root #yp-zoom-control .zoom-reset svg{
+  width: 16px;
+  height: 16px;
+}
+
+:root #yp-zoom-control input[type=range]{
+  appearance: none;
+  width: 120px;
+  height: 16px;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--yp-well);
+  box-shadow: var(--yp-well-edge);
+}
+
+:root #yp-zoom-control input[type=range]::-webkit-slider-runnable-track{
+  height: 16px;
+  background: transparent;
+}
+
+/* The shadow of the knob, cut by the track, fills the part already passed. */
+:root #yp-zoom-control input[type=range]::-webkit-slider-thumb{
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  background: var(--yp-switch-knob);
+  box-shadow: -118px 0 0 110px var(--yp-slider-fill);
+}
+
+:root #yp-zoom-control input[type=range]:dir(rtl)::-webkit-slider-thumb{
+  box-shadow: 118px 0 0 110px var(--yp-slider-fill);
+}
+
+:root #yp-zoom-control input[type=range]::-moz-range-track{
+  background: transparent;
+}
+
+:root #yp-zoom-control input[type=range]::-moz-range-thumb{
+  width: 16px;
+  height: 16px;
+  background: var(--yp-switch-knob);
+}
+
+:root #yp-zoom-control input[type=range]::-moz-range-progress{
+  height: 16px;
+  border-radius: 8px;
+  background: var(--yp-slider-fill);
+}
+
+:root #yp-zoom-control::after{
+  padding: 6px 12px;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-glass);
+  backdrop-filter: var(--yp-glass-blur);
+  font-size: 12px;
+}

@@ -1,0 +1,42 @@
+/* hide-side-guide $ Hide the side guide */
+
+/* Hide side guide */
+ytd-mini-guide-renderer,
+[theater=""] #contentContainer::after {
+  display: none !important;
+}
+
+tp-yt-app-drawer > #contentContainer:not([opened=""]),
+#contentContainer:not([opened=""]) #guide-content,
+ytd-mini-guide-renderer,
+ytd-mini-guide-entry-renderer {
+  background-color: var(--yt-sys-color-baseline--base-background);
+  background: var(--yt-sys-color-baseline--base-background);
+}
+
+/* The drawer is an earlier sibling. Asking #content through :has() made Chrome
+   walk the whole page on every change of it. */
+#page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) {
+  margin-left: 0;
+}
+
+/* YouTube also keeps the guide's width clear beside these fixed panels; with the
+   page moved over it, the playlist's own panel would cover its videos. */
+ytd-app ytd-browse[mini-guide-visible] :is(.page-header-sidebar, ytd-playlist-header-renderer, ytd-playlist-sidebar-renderer).ytd-browse,
+ytd-app ytd-search[mini-guide-visible] #floating-footer.ytd-search {
+  left: 0;
+}
+
+ytd-app[mini-guide-visible] ytd-permission-role-bottom-bar-renderer.ytd-app {
+  margin-left: 0;
+  width: 100%;
+}
+
+ytd-app:not([guide-persistent-and-visible=""]) tp-yt-app-drawer > #contentContainer {
+  background-color: var(--yt-sys-color-baseline--base-background);
+}
+
+ytd-alert-with-button-renderer {
+  align-items: center !important;
+  justify-content: center !important;
+}

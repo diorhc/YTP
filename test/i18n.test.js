@@ -3,6 +3,44 @@
  */
 
 const PKG_VERSION = require('../package.json').version;
+
+/**
+ * Install an in-memory GM manager store so i18n keeps its dictionary cache
+ * there instead of the page's localStorage. Returns seed/read accessors for the
+ * single shared cache key.
+ * @returns {{ seed: (lang: string, value: unknown) => void, read: (lang: string) => unknown }}
+ */
+const installLocaleCacheStore = () => {
+  const gm = new Map();
+  globalThis.GM_getValue = key => gm.get(key);
+  globalThis.GM_setValue = (key, value) => {
+    gm.set(key, value);
+  };
+  globalThis.GM_deleteValue = key => {
+    gm.delete(key);
+  };
+  window.YouTubePlusSettingsStore = {
+    readGmValue: key => (gm.has(key) ? JSON.parse(JSON.stringify(gm.get(key))) : null),
+    writeGmValue: (key, value) => {
+      gm.set(key, JSON.parse(JSON.stringify(value)));
+      return true;
+    },
+  };
+  const bucket = () => gm.get('ytp_locale_cache_v1') || {};
+  return {
+    seed(lang, value) {
+      gm.set('ytp_locale_cache_v1', { ...bucket(), [lang]: value });
+    },
+    read(lang) {
+      return bucket()[lang] || null;
+    },
+    remove(lang) {
+      const b = bucket();
+      delete b[lang];
+      gm.set('ytp_locale_cache_v1', b);
+    },
+  };
+};
 describe('i18n Module', () => {
   beforeEach(() => {
     // Reset window globals
@@ -33,6 +71,10 @@ describe('i18n Module', () => {
   afterEach(() => {
     jest.restoreAllMocks();
     jest.clearAllMocks();
+    delete globalThis.GM_getValue;
+    delete globalThis.GM_setValue;
+    delete globalThis.GM_deleteValue;
+    delete window.YouTubePlusSettingsStore;
   });
 
   describe('Module Initialization', () => {
@@ -77,7 +119,7 @@ describe('i18n Module', () => {
       expect(result).toBe('nonexistent.key');
     });
 
-    test('should handle empty key gracefully', () => {
+    test('should handle empty key', () => {
       const result = window.YouTubePlusI18n.t('');
       expect(result).toBe('');
     });
@@ -207,7 +249,7 @@ describe('i18n Module', () => {
       expect(typeof result).toBe('string');
     });
 
-    test('should handle invalid input gracefully', () => {
+    test('should handle invalid input', () => {
       jest.resetModules();
       delete require.cache[require.resolve('../src/i18n.js')];
       require('../src/i18n.js');
@@ -338,23 +380,21 @@ describe('i18n Module', () => {
       unsubscribe();
     });
 
-    test('should read from and write to persistent localStorage cache', async () => {
+    test('should read from and write to the manager GM cache', async () => {
       window.YouTubePlusEmbeddedTranslations = {
         en: { greeting: 'Hello' },
       };
       // A digest-less (legacy) entry is unverified — it is served
       // best-effort, but the loader refreshes from network first. Simulate
       // offline so the cached values are what the UI ends up with.
+      const cache = installLocaleCacheStore();
       delete globalThis.GM_xmlhttpRequest;
       global.fetch = jest.fn().mockRejectedValue(new Error('offline'));
-      localStorage.setItem(
-        `ytp_locale_cache_v${PKG_VERSION}_es`,
-        JSON.stringify({
-          version: `${PKG_VERSION}`,
-          timestamp: Date.now(),
-          data: { greeting: 'Hola', testKey: 'Valor' },
-        })
-      );
+      cache.seed('es', {
+        version: `${PKG_VERSION}`,
+        timestamp: Date.now(),
+        data: { greeting: 'Hola', testKey: 'Valor' },
+      });
 
       jest.resetModules();
       delete require.cache[require.resolve('../src/i18n.js')];
@@ -366,7 +406,7 @@ describe('i18n Module', () => {
       expect(window.YouTubePlusI18n.t('testKey')).toBe('Valor');
 
       window.YouTubePlusI18n.clearCache();
-      expect(localStorage.getItem(`ytp_locale_cache_v${PKG_VERSION}_es`)).toBeNull();
+      expect(cache.read('es')).toBeNull();
     });
 
     test('the removed embedded path does not take precedence over cache or network', async () => {
@@ -696,6 +736,7 @@ describe('i18n Module', () => {
 
     test('a shape-valid remote payload is accepted and persisted for reuse', async () => {
       delete globalThis.GM_xmlhttpRequest;
+      const cache = installLocaleCacheStore();
       const staleDictionary = {
         settingsTitle: 'Настройки',
         basicTab: 'Основные',
@@ -727,10 +768,10 @@ describe('i18n Module', () => {
       expect(status.isFallback).toBe(false);
       expect(status.isStale).toBe(false);
       expect(status.keysCount).toBe(Object.keys(staleDictionary).length);
-      expect(status.expectedKeysCount).toBe(425);
+      expect(status.expectedKeysCount).toBe(465);
 
       // The accepted payload is cached for the next load.
-      expect(localStorage.getItem(`ytp_locale_cache_v${PKG_VERSION}_ru`)).not.toBeNull();
+      expect(cache.read('ru')).not.toBeNull();
 
       // UI gets the remote values; keys missing from the payload render raw.
       expect(window.YouTubePlusI18n.t('settingsTitle')).toBe('Настройки');
@@ -757,7 +798,7 @@ describe('i18n Module', () => {
       );
 
       const allKeys = Object.keys(enJson);
-      expect(allKeys.length).toBe(425);
+      expect(allKeys.length).toBe(465);
 
       for (const key of allKeys) {
         const translated = window.YouTubePlusI18n.t(key);
@@ -769,46 +810,30 @@ describe('i18n Module', () => {
       }
     });
 
-    test('handles cache mismatch, corrupted JSON, and cleans up poisoned localStorage entries', async () => {
+    test('drops a version-mismatched or shape-invalid cached entry', async () => {
       delete globalThis.GM_xmlhttpRequest;
       global.fetch = jest.fn().mockRejectedValue(new Error('Offline'));
+      const cache = installLocaleCacheStore();
 
-      // 1. Corrupted unparseable JSON in localStorage
-      localStorage.setItem(`ytp_locale_cache_v${PKG_VERSION}_es`, '{invalid-json');
-
+      // 1. Cache version mismatch (old version data in the shared map).
+      cache.seed('de', { version: '2.5.1', timestamp: Date.now(), data: { greeting: 'Stale' } });
       jest.resetModules();
       delete require.cache[require.resolve('../src/i18n.js')];
       require('../src/i18n.js');
-
-      // Should not throw, should delete corrupted entry and fall back
-      await expect(window.YouTubePlusI18n.setLanguage('es')).resolves.toBe(false);
-      expect(localStorage.getItem(`ytp_locale_cache_v${PKG_VERSION}_es`)).toBeNull();
-
-      // 2. Cache version mismatch (old version data in new key)
-      localStorage.setItem(
-        `ytp_locale_cache_v${PKG_VERSION}_de`,
-        JSON.stringify({
-          version: '2.5.1', // mismatched version
-          timestamp: Date.now(),
-          data: { greeting: 'Stale' },
-        })
-      );
-
       await expect(window.YouTubePlusI18n.setLanguage('de')).resolves.toBe(false);
-      expect(localStorage.getItem(`ytp_locale_cache_v${PKG_VERSION}_de`)).toBeNull();
+      expect(cache.read('de')).toBeNull();
 
-      // 3. Corrupted payload data (non-string values)
-      localStorage.setItem(
-        `ytp_locale_cache_v${PKG_VERSION}_fr`,
-        JSON.stringify({
-          version: `${PKG_VERSION}`,
-          timestamp: Date.now(),
-          data: { invalidEntry: 12345 },
-        })
-      );
-
+      // 2. Corrupted payload data (non-string values) is dropped too.
+      cache.seed('fr', {
+        version: `${PKG_VERSION}`,
+        timestamp: Date.now(),
+        data: { invalidEntry: 12345 },
+      });
+      jest.resetModules();
+      delete require.cache[require.resolve('../src/i18n.js')];
+      require('../src/i18n.js');
       await expect(window.YouTubePlusI18n.setLanguage('fr')).resolves.toBe(false);
-      expect(localStorage.getItem(`ytp_locale_cache_v${PKG_VERSION}_fr`)).toBeNull();
+      expect(cache.read('fr')).toBeNull();
     });
 
     test('clearCache clears both legacy ytp_i18n_cache_* and current ytp_locale_cache_* keys', () => {
@@ -843,12 +868,12 @@ describe('i18n Module', () => {
 
       const enJson = JSON.parse(fs.readFileSync(path.join(localesDir, 'en.json'), 'utf8'));
       const enKeys = Object.keys(enJson).sort();
-      expect(enKeys.length).toBe(425);
+      expect(enKeys.length).toBe(465);
 
       for (const file of files) {
         const data = JSON.parse(fs.readFileSync(path.join(localesDir, file), 'utf8'));
         const keys = Object.keys(data).sort();
-        expect(keys.length).toBe(425);
+        expect(keys.length).toBe(465);
         expect(keys).toEqual(enKeys);
       }
     });
@@ -876,6 +901,7 @@ describe('i18n Module', () => {
         configurable: true,
         value: nodeCrypto.webcrypto,
       });
+      const cache = installLocaleCacheStore();
       const withExtra = Object.fromEntries([
         ...Object.entries(ru),
         ['__audit_extra_key', 'unrelated value'],
@@ -895,10 +921,10 @@ describe('i18n Module', () => {
 
       await expect(window.YouTubePlusI18n.setLanguage('ru')).resolves.toBe(true);
       // The unknown key never reaches the persisted dictionary.
-      const stored = JSON.parse(localStorage.getItem(`ytp_locale_cache_v${PKG_VERSION}_ru`));
+      const stored = /** @type {{ data: Record<string, string> } | null} */ (cache.read('ru'));
       expect(stored).not.toBeNull();
-      expect(stored.data.__audit_extra_key).toBeUndefined();
-      expect(Object.keys(stored.data).length).toBe(Object.keys(ru).length);
+      expect(stored?.data.__audit_extra_key).toBeUndefined();
+      expect(Object.keys(stored?.data || {}).length).toBe(Object.keys(ru).length);
 
       // A payload whose keys are all unknown filters down to nothing → rejected,
       // so the language falls back to English and nothing is cached.
@@ -909,14 +935,103 @@ describe('i18n Module', () => {
         const text = JSON.stringify(payload);
         return { ok: true, status: 200, json: async () => payload, text: async () => text };
       });
-      localStorage.removeItem(`ytp_locale_cache_v${PKG_VERSION}_ru`);
+      cache.remove('ru');
       jest.resetModules();
       delete require.cache[require.resolve('../src/i18n.js')];
       require('../src/i18n.js');
 
       await expect(window.YouTubePlusI18n.setLanguage('ru')).resolves.toBe(false);
-      expect(localStorage.getItem(`ytp_locale_cache_v${PKG_VERSION}_ru`)).toBeNull();
+      expect(cache.read('ru')).toBeNull();
 
+      delete globalThis.__YouTubePlusEmbeddedDictionaries__;
+    });
+
+    test('remote dictionary entry containing markup is rejected and falls back to english', async () => {
+      delete globalThis.GM_xmlhttpRequest;
+      const fs = require('fs');
+      const path = require('path');
+      const en = JSON.parse(
+        fs.readFileSync(path.join(__dirname, '..', 'locales', 'en.json'), 'utf8')
+      );
+      const ru = JSON.parse(
+        fs.readFileSync(path.join(__dirname, '..', 'locales', 'ru.json'), 'utf8')
+      );
+      Object.defineProperty(globalThis, '__YouTubePlusEmbeddedDictionaries__', {
+        configurable: true,
+        writable: true,
+        value: { en: { data: en } },
+      });
+      const nodeCrypto = require('node:crypto');
+      Object.defineProperty(globalThis, 'crypto', {
+        configurable: true,
+        value: nodeCrypto.webcrypto,
+      });
+
+      const evilRu = {
+        ...ru,
+        speedControl: 'Скорость <img src="/x.gif">',
+      };
+
+      global.fetch = jest.fn(async url => {
+        const payload = String(url).includes('/ru.json') ? evilRu : en;
+        const text = JSON.stringify(payload);
+        return { ok: true, status: 200, json: async () => payload, text: async () => text };
+      });
+
+      localStorage.clear();
+      jest.resetModules();
+      delete require.cache[require.resolve('../src/i18n.js')];
+      require('../src/i18n.js');
+
+      await window.YouTubePlusI18n.setLanguage('ru');
+      expect(window.YouTubePlusI18n.t('speedControl')).toBe(en.speedControl);
+      delete globalThis.__YouTubePlusEmbeddedDictionaries__;
+    });
+
+    test('cached dictionary entry containing markup is rejected from persistent storage', async () => {
+      delete globalThis.GM_xmlhttpRequest;
+      const fs = require('fs');
+      const path = require('path');
+      const en = JSON.parse(
+        fs.readFileSync(path.join(__dirname, '..', 'locales', 'en.json'), 'utf8')
+      );
+      const ru = JSON.parse(
+        fs.readFileSync(path.join(__dirname, '..', 'locales', 'ru.json'), 'utf8')
+      );
+      Object.defineProperty(globalThis, '__YouTubePlusEmbeddedDictionaries__', {
+        configurable: true,
+        writable: true,
+        value: { en: { data: en } },
+      });
+      const nodeCrypto = require('node:crypto');
+      Object.defineProperty(globalThis, 'crypto', {
+        configurable: true,
+        value: nodeCrypto.webcrypto,
+      });
+
+      const evilRu = {
+        ...ru,
+        speedControl: 'Скорость <img src="/x.gif">',
+      };
+
+      localStorage.clear();
+      localStorage.setItem(
+        `ytp_locale_cache_v${PKG_VERSION}_ru`,
+        JSON.stringify({
+          version: `${PKG_VERSION}`,
+          timestamp: Date.now(),
+          data: evilRu,
+        })
+      );
+
+      global.fetch = jest.fn().mockRejectedValue(new Error('offline'));
+
+      jest.resetModules();
+      delete require.cache[require.resolve('../src/i18n.js')];
+      require('../src/i18n.js');
+
+      await window.YouTubePlusI18n.setLanguage('ru');
+      expect(window.YouTubePlusI18n.t('speedControl')).toBe(en.speedControl);
       delete globalThis.__YouTubePlusEmbeddedDictionaries__;
     });
   });
@@ -970,16 +1085,15 @@ describe('i18n Module', () => {
       jest.resetModules();
       delete window.YouTubeSafeDOM;
       delete window.YouTubeTrustedTypes;
+      const cache = installLocaleCacheStore();
       require('../src/i18n.js');
       await expect(window.YouTubePlusI18n.setLanguage('de')).resolves.toBe(true);
       expect(window.YouTubePlusI18n.t('settingsTitle')).toBe('Aus main');
 
       // Accepted by shape, so it is cached for the next load.
-      const stored = JSON.parse(localStorage.getItem(`ytp_locale_cache_v${PKG_VERSION}_de`));
+      const stored = /** @type {{ data: Record<string, string> } | null} */ (cache.read('de'));
       expect(stored).not.toBeNull();
-      expect(stored.data.settingsTitle).toBe('Aus main');
-
-      localStorage.clear();
+      expect(stored?.data.settingsTitle).toBe('Aus main');
     });
 
     test('a cache older than 24 h is refreshed in the background', async () => {
@@ -989,14 +1103,12 @@ describe('i18n Module', () => {
       const base = JSON.parse(
         fs.readFileSync(nodePath.join(__dirname, '..', 'locales', 'de.json'), 'utf8')
       );
-      localStorage.setItem(
-        `ytp_locale_cache_v${PKG_VERSION}_de`,
-        JSON.stringify({
-          version: `${PKG_VERSION}`,
-          timestamp: Date.now() - 25 * 60 * 60 * 1000,
-          data: { ...base, settingsTitle: 'Alter Wert' },
-        })
-      );
+      const cache = installLocaleCacheStore();
+      cache.seed('de', {
+        version: `${PKG_VERSION}`,
+        timestamp: Date.now() - 25 * 60 * 60 * 1000,
+        data: { ...base, settingsTitle: 'Alter Wert' },
+      });
 
       const fresh = { ...base, settingsTitle: 'Neuer Wert' };
       /** @type {(() => void) | null} */

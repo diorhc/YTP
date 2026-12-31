@@ -45,17 +45,13 @@ describe('YouTubePlusMutationCoordinator', () => {
     jest.useRealTimers();
   });
 
-  // ---------------------------------------------------------------------------
   // Module loading
-  // ---------------------------------------------------------------------------
 
   test('registers the global API on load', () => {
     expect(window.YouTubePlusMutationCoordinator).toBe(mc);
     expect(typeof mc.subscribeRoot).toBe('function');
-    expect(typeof mc.subscribe).toBe('function');
     expect(typeof mc.unsubscribe).toBe('function');
     expect(typeof mc.watchTarget).toBe('function');
-    expect(typeof mc.watch).toBe('function');
     expect(typeof mc.unwatch).toBe('function');
     expect(typeof mc.createRetryScheduler).toBe('function');
     expect(typeof mc.getStats).toBe('function');
@@ -68,9 +64,7 @@ describe('YouTubePlusMutationCoordinator', () => {
     expect(window.YouTubePlusMutationCoordinator).toBe(first);
   });
 
-  // ---------------------------------------------------------------------------
-  // subscribeRoot / subscribe
-  // ---------------------------------------------------------------------------
+  // subscribeRoot
 
   test('subscribeRoot registers a subscription and returns the id', () => {
     const id = mc.subscribeRoot('test-sub', jest.fn(), { childList: true });
@@ -104,12 +98,6 @@ describe('YouTubePlusMutationCoordinator', () => {
     expect(mc.getStats().rootSubscribers).toBe(1);
   });
 
-  test('subscribe alias works identically to subscribeRoot', () => {
-    const id = mc.subscribe('alias-test', jest.fn(), { childList: true });
-    expect(id).toBe('alias-test');
-    expect(mc.getStats().rootSubscribers).toBe(1);
-  });
-
   test('multiple subscribeRoot calls each register independently', () => {
     mc.subscribeRoot('a', jest.fn());
     mc.subscribeRoot('b', jest.fn());
@@ -117,9 +105,7 @@ describe('YouTubePlusMutationCoordinator', () => {
     expect(mc.getStats().rootSubscribers).toBe(3);
   });
 
-  // ---------------------------------------------------------------------------
   // unsubscribe
-  // ---------------------------------------------------------------------------
 
   test('unsubscribe removes a subscription', () => {
     mc.subscribeRoot('gone', jest.fn());
@@ -147,15 +133,13 @@ describe('YouTubePlusMutationCoordinator', () => {
     expect(mc.getStats().rootObserverActive).toBe(true);
   });
 
-  // ---------------------------------------------------------------------------
-  // watchTarget / watch
-  // ---------------------------------------------------------------------------
+  // watchTarget
 
   test('watchTarget returns id when given a valid Node target', () => {
     const target = document.createElement('div');
     const id = mc.watchTarget('watch-valid', target, jest.fn());
     expect(id).toBe('watch-valid');
-    expect(mc.getStats().rootSubscribers).toBe(1);
+    expect(mc.getStats().targetSubscribers).toBe(1);
   });
 
   test('watchTarget returns null for non-Node target', () => {
@@ -172,26 +156,18 @@ describe('YouTubePlusMutationCoordinator', () => {
     expect(mc.watchTarget('bad', target, 'fn')).toBeNull();
   });
 
-  test('watch alias works identically to watchTarget', () => {
-    const target = document.createElement('div');
-    const id = mc.watch('watch-alias', target, jest.fn());
-    expect(id).toBe('watch-alias');
-  });
-
   test('watchTarget with zero/null target is rejected (returns null)', () => {
     expect(mc.watchTarget('zero', document.createElement('div'), null)).toBeNull();
   });
 
-  // ---------------------------------------------------------------------------
   // unwatch
-  // ---------------------------------------------------------------------------
 
   test('unwatch removes a watch subscription', () => {
     const target = document.createElement('div');
-    mc.watch('unwatch-test', target, jest.fn());
-    expect(mc.getStats().rootSubscribers).toBe(1);
+    mc.watchTarget('unwatch-test', target, jest.fn());
+    expect(mc.getStats().targetSubscribers).toBe(1);
     mc.unwatch('unwatch-test');
-    expect(mc.getStats().rootSubscribers).toBe(0);
+    expect(mc.getStats().targetSubscribers).toBe(0);
   });
 
   test('unwatch is an alias for unsubscribe', () => {
@@ -200,14 +176,13 @@ describe('YouTubePlusMutationCoordinator', () => {
     expect(mc.getStats().rootSubscribers).toBe(0);
   });
 
-  // ---------------------------------------------------------------------------
   // getStats
-  // ---------------------------------------------------------------------------
 
   test('getStats returns correct shape', () => {
     const stats = mc.getStats();
     expect(stats).toEqual({
       rootSubscribers: 0,
+      targetSubscribers: 0,
       rootObserverActive: false,
       managedTimers: 0,
       paused: false,
@@ -222,9 +197,7 @@ describe('YouTubePlusMutationCoordinator', () => {
     expect(stats.rootObserverActive).toBe(true);
   });
 
-  // ---------------------------------------------------------------------------
   // dispose
-  // ---------------------------------------------------------------------------
 
   test('dispose clears subscriptions and disconnects the observer', () => {
     mc.subscribeRoot('keep', jest.fn());
@@ -232,6 +205,7 @@ describe('YouTubePlusMutationCoordinator', () => {
     mc.dispose();
     expect(mc.getStats()).toEqual({
       rootSubscribers: 0,
+      targetSubscribers: 0,
       rootObserverActive: false,
       managedTimers: 0,
       paused: false,
@@ -257,9 +231,7 @@ describe('YouTubePlusMutationCoordinator', () => {
     jest.useRealTimers();
   });
 
-  // ---------------------------------------------------------------------------
   // SPA navigation pause / resume
-  // ---------------------------------------------------------------------------
 
   test('pause() drops pending mutations and disconnects observer', async () => {
     const callback = jest.fn();
@@ -325,6 +297,37 @@ describe('YouTubePlusMutationCoordinator', () => {
     }
   });
 
+  test('a selector is matched only against records the subscription asked for', async () => {
+    const flushed = () => new Promise(resolve => setTimeout(resolve, 60));
+    document.body.innerHTML = '<div id="wanted"></div><div id="other"></div>';
+    const childOnly = jest.fn();
+    const attributes = jest.fn();
+    mc.subscribeRoot('child-only', childOnly, { selector: '#wanted, .deep', childList: true });
+    mc.subscribeRoot('attributes', attributes, {
+      selector: '#wanted',
+      childList: false,
+      attributes: true,
+      attributeFilter: ['title'],
+    });
+
+    // The match changes an attribute while an unrelated node gains a child.
+    document.querySelector('#wanted').setAttribute('title', 'x');
+    document.querySelector('#other').append(document.createElement('i'));
+    await flushed();
+    expect(childOnly).not.toHaveBeenCalled();
+    expect(attributes).toHaveBeenCalledTimes(1);
+
+    // A match inside an added subtree, then an insertion below a match.
+    const wrap = document.createElement('p');
+    wrap.innerHTML = '<b><span class="deep"></span></b>';
+    document.querySelector('#other').append(wrap);
+    await flushed();
+    expect(childOnly).toHaveBeenCalledTimes(1);
+    document.querySelector('#wanted').append(document.createElement('i'));
+    await flushed();
+    expect(childOnly).toHaveBeenCalledTimes(2);
+  });
+
   test('whenRelevant tracks enter and leave transitions', () => {
     let relevant = false;
     const onEnter = jest.fn();
@@ -365,9 +368,7 @@ describe('YouTubePlusMutationCoordinator', () => {
     lifecycle.dispose();
   });
 
-  // ---------------------------------------------------------------------------
   // createRetryScheduler
-  // ---------------------------------------------------------------------------
 
   describe('createRetryScheduler', () => {
     beforeEach(() => {
@@ -462,10 +463,8 @@ describe('YouTubePlusMutationCoordinator', () => {
     });
   });
 
-  // ---------------------------------------------------------------------------
   // Mutation forwarding (integration-ish — real MutationObserver through
   // the coordinator's batching path).
-  // ---------------------------------------------------------------------------
 
   describe('mutation forwarding', () => {
     // The coordinator uses a real MutationObserver on document.body and
@@ -587,9 +586,7 @@ describe('YouTubePlusMutationCoordinator', () => {
     });
   });
 
-  // ---------------------------------------------------------------------------
   // SPA safety — pagehide listener
-  // ---------------------------------------------------------------------------
 
   test('pagehide event calls dispose', () => {
     // The module registers a pagehide listener that calls dispose.
@@ -600,9 +597,7 @@ describe('YouTubePlusMutationCoordinator', () => {
     expect(typeof mc.dispose).toBe('function');
   });
 
-  // ---------------------------------------------------------------------------
   // unsafeWindow
-  // ---------------------------------------------------------------------------
 
   test('sets YouTubePlusMutationCoordinator on unsafeWindow when available', () => {
     // unsafeWindow is set up in test/setup.js and not deleted in
@@ -653,9 +648,7 @@ describe('YouTubePlusMutationCoordinator', () => {
     expect(statsAfterDispose.active).toBe(statsBefore.active);
   });
 
-  // ---------------------------------------------------------------------------
   // Target-scoped watching: watchTarget / watch / unwatch / attributeFilter
-  // ---------------------------------------------------------------------------
 
   describe('watchTarget and watch lifecycle contracts', () => {
     test('validates input arguments', () => {
@@ -677,7 +670,7 @@ describe('YouTubePlusMutationCoordinator', () => {
       ).toBeNull();
       expect(mc.watchTarget('test', node, null)).toBeNull();
       expect(
-        mc.watch(null, node, () => {
+        mc.watchTarget(null, node, () => {
           /* mock */
         })
       ).toBeNull();
@@ -734,6 +727,7 @@ describe('YouTubePlusMutationCoordinator', () => {
         subtree: false,
         attributes: true,
         childList: true,
+        attributeFilter: ['data-test'],
       });
 
       // Mutation inside child should be ignored because subtree is false
@@ -777,6 +771,7 @@ describe('YouTubePlusMutationCoordinator', () => {
       mc.watchTarget('watch-only-attrs', target, attrCallback, {
         childList: false,
         attributes: true,
+        attributeFilter: ['data-test'],
       });
 
       target.appendChild(document.createElement('span'));
@@ -794,7 +789,7 @@ describe('YouTubePlusMutationCoordinator', () => {
       document.body.appendChild(target);
 
       const callback = jest.fn();
-      const watchId = mc.watch('watch-children', target, callback, { childList: true });
+      const watchId = mc.watchTarget('watch-children', target, callback, { childList: true });
       expect(watchId).toBe('watch-children');
 
       const added = document.createElement('div');
@@ -817,34 +812,12 @@ describe('YouTubePlusMutationCoordinator', () => {
       expect(callback).not.toHaveBeenCalled();
     });
 
-    test('watchTarget detects when target itself is added to or removed from parent', async () => {
-      const parent = document.createElement('div');
-      document.body.appendChild(parent);
-
-      const target = document.createElement('section');
-      const callback = jest.fn();
-      mc.watchTarget('watch-target-itself', target, callback, { childList: true });
-
-      // Target itself added into parent
-      parent.appendChild(target);
-      await new Promise(r => setTimeout(r, 60));
-      expect(callback).toHaveBeenCalled();
-      callback.mockClear();
-
-      // Target itself removed from parent
-      parent.removeChild(target);
-      await new Promise(r => setTimeout(r, 60));
-      expect(callback).toHaveBeenCalled();
-
-      mc.unwatch('watch-target-itself');
-    });
-
     test('watchTarget filters attribute when another root subscriber listens to all attributes', async () => {
       const target = document.createElement('div');
       document.body.appendChild(target);
 
       // Root subscriber listening to all attributes
-      mc.subscribe(
+      mc.subscribeRoot(
         'listen-all',
         () => {
           /* mock */
@@ -873,7 +846,7 @@ describe('YouTubePlusMutationCoordinator', () => {
       document.body.appendChild(container);
 
       const callback = jest.fn();
-      mc.subscribe('sub-attr-filter', callback, {
+      mc.subscribeRoot('sub-attr-filter', callback, {
         attributes: true,
         attributeFilter: ['data-allowed'],
       });
@@ -897,9 +870,9 @@ describe('YouTubePlusMutationCoordinator', () => {
       const filteredCallback = jest.fn();
 
       // Subscriber 1 wants all attributes
-      mc.subscribe('sub-all-attrs', allCallback, { attributes: true });
+      mc.subscribeRoot('sub-all-attrs', allCallback, { attributes: true });
       // Subscriber 2 wants only data-allowed
-      mc.subscribe('sub-only-allowed', filteredCallback, {
+      mc.subscribeRoot('sub-only-allowed', filteredCallback, {
         attributes: true,
         attributeFilter: ['data-allowed'],
       });
@@ -944,7 +917,7 @@ describe('YouTubePlusMutationCoordinator', () => {
       window.YouTubePlusCleanupManager = originalCM;
     });
 
-    test('onSectionActive handles exceptions in onLeave gracefully without breaking subsequent transitions', () => {
+    test('onSectionActive handles exceptions in onLeave without breaking subsequent transitions', () => {
       const onLeaveThrows = jest.fn(() => {
         throw new Error('fail onLeave');
       });
@@ -1033,7 +1006,7 @@ describe('YouTubePlusMutationCoordinator', () => {
       expect(onGiveUp).toHaveBeenCalledTimes(1);
     });
 
-    test('catches errors in onGiveUp callback gracefully', () => {
+    test('catches errors in onGiveUp callback', () => {
       const onGiveUpThrows = jest.fn(() => {
         throw new Error('onGiveUp boom');
       });

@@ -1,0 +1,38 @@
+/* music-player-sidebar $ Music player sidebar */
+
+#side-panel {
+  width: 40em;
+  /* From 10vh down to the player bar: 72px high, 1vw off the window edge. */
+  height: calc(90vh - 72px - 2vw);
+  padding: 0 2em;
+  right: -30em;
+  top: 10vh;
+  opacity: 0;
+  position: absolute;
+  
+  background-color: var(--yp-fill-1);
+  border-radius: 1em;
+  box-shadow: var(--yp-shadow-3);
+}
+
+#side-panel tp-yt-paper-tabs {
+  height: 0;
+}
+
+#side-panel:hover {
+  right: 0;
+  opacity: 1 !important;
+}
+
+#side-panel:hover tp-yt-paper-tabs {
+  height: 4em !important;
+}
+
+#side-panel:has(ytmusic-tab-renderer[page-type="MUSIC_PAGE_TYPE_TRACK_LYRICS"]):not(:has(ytmusic-message-renderer:not([style="display: none;"]))) {
+  right: 0 !important;
+  opacity: 1 !important;
+}
+
+#side-panel {
+  min-width: auto;
+}

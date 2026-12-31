@@ -1,0 +1,35 @@
+/* comment-translate $ Comment translation button */
+
+.yp-comment-translate-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--yp-text-2);
+  font-size: 1.2rem;
+  line-height: 1.8rem;
+  font-weight: 400;
+  padding: 4px 0;
+  margin-top: 4px;
+  font-family: 'Roboto','Arial',sans-serif;
+  transition: color var(--yp-dur-3) var(--yp-ease);
+}
+
+.yp-comment-translate-btn:hover {
+  color: var(--yp-text-1);
+}
+
+.yp-comment-translate-btn:active {
+  transform: scale(0.96);
+}
+
+.yp-comment-translate-btn[disabled] {
+  opacity: .5;
+  cursor: wait;
+}
+
+.yp-comment-translate-btn svg {
+  flex-shrink: 0;
+}

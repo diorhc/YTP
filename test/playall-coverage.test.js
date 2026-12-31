@@ -5,11 +5,12 @@
 describe('PlayAll Coverage Suite', () => {
   let playAllHooks;
 
-  const exposeTestHooks = (facade, hooks) => {
-    if (window.__YTP_TEST_HOOKS__ === true) {
-      facade.testHooks = hooks;
-      playAllHooks = hooks;
-    }
+  const exposeTestHooks = (facadeName, hooks) => {
+    if (window.__YTP_TEST_HOOKS__ !== true) return;
+    const facade = (window[facadeName] ||= {});
+    facade.testHooks = hooks;
+    Object.assign(facade, hooks);
+    playAllHooks = hooks;
   };
 
   const setLocation = loc => {
@@ -386,6 +387,7 @@ describe('PlayAll Coverage Suite', () => {
       const clickSpy = jest.spyOn(HTMLAnchorElement.prototype, 'click');
       playAllHooks.redirect('v456', 'PL456', 'random');
       expect(clickSpy).toHaveBeenCalled();
+      expect(document.querySelector('ytd-playlist-panel-renderer #items')?.children.length).toBe(0);
       clickSpy.mockRestore();
     });
 
@@ -545,7 +547,7 @@ describe('PlayAll Coverage Suite', () => {
         style: jest.fn(),
       };
       playAllHooks.mountStyles(mockCtx);
-      expect(mockCtx.style).toHaveBeenCalledWith('yp-play-all-styles', expect.any(String));
+      expect(mockCtx.style).toHaveBeenCalledWith('play-all', expect.any(String));
     });
   });
 
@@ -601,7 +603,7 @@ describe('PlayAll Coverage Suite', () => {
       delete global.fetch;
     });
 
-    test('handles fetch errors gracefully', async () => {
+    test('handles fetch errors', async () => {
       setLocation({
         hostname: 'www.youtube.com',
         pathname: '/@Failed',
@@ -714,6 +716,15 @@ describe('PlayAll Coverage Suite', () => {
       video.dispatchEvent(new Event('timeupdate'));
 
       expect(moviePlayer.pauseVideo).toHaveBeenCalled();
+      const paused = moviePlayer.pauseVideo.mock.calls.length;
+
+      // The next video of the playlist keeps the marked panel; it is wired again.
+      window.dispatchEvent(new Event('yt-navigate-start'));
+      document.dispatchEvent(new Event('yt-navigate-start'));
+      playAllHooks.scheduleApplyRandomPlay();
+      video.dispatchEvent(new Event('timeupdate'));
+      expect(moviePlayer.pauseVideo.mock.calls.length).toBeGreaterThan(paused);
+      expect(document.querySelectorAll('.yp-random-badge')).toHaveLength(1);
       playAllHooks.cleanup();
     });
   });

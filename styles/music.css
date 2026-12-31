@@ -1,0 +1,130 @@
+/* music $ Music page enhancements */
+
+/* Remove borders and shadows from nav/guide when bauhaus sidenav is enabled */
+ytmusic-app-layout[is-bauhaus-sidenav-enabled] #nav-bar-background.ytmusic-app-layout {
+  border-bottom: none !important;
+  box-shadow: none !important;
+}
+
+ytmusic-app-layout[is-bauhaus-sidenav-enabled] #nav-bar-divider.ytmusic-app-layout {
+  border-top: none !important;
+}
+
+ytmusic-app-layout[is-bauhaus-sidenav-enabled] #mini-guide-background.ytmusic-app-layout {
+  border-right: 0 !important;
+}
+
+ytmusic-nav-bar,
+ytmusic-app-layout[is-bauhaus-sidenav-enabled] .ytmusic-nav-bar {
+  border: none;
+  box-shadow: none;
+}
+
+/* The account button lines up with the other buttons of the row, in its own place. */
+ytmusic-nav-bar ytmusic-settings-button.ytmusic-nav-bar {
+  align-self: center;
+}
+
+/* Center the search box in the top nav bar */
+ytmusic-search-box,
+ytmusic-nav-bar ytmusic-search-box,
+ytmusic-searchbox,
+ytmusic-nav-bar ytmusic-searchbox {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  max-width: 75%;
+  width: auto;
+  z-index: 900;
+}
+
+/* Song/video switch: shown on clips in the open player. */
+.yp-music-cover,
+.yp-music-switch {
+  display: none;
+}
+
+ytmusic-player[video-mode] > .yp-music-cover[src] {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: black;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--yp-dur-3) var(--yp-ease);
+}
+
+ytmusic-player[video-mode] > .yp-music-cover[src].yp-on {
+  opacity: 1;
+}
+
+ytmusic-player[player-ui-state="FULLSCREEN"] > .yp-music-cover[src] {
+  object-fit: contain;
+}
+
+/* Keeps the player's own layers under the cover. */
+ytmusic-player[video-mode] > #song-video {
+  isolation: isolate;
+}
+
+/* An ad and its skip button stay visible. */
+ytmusic-player > #song-video:has(.ad-showing) ~ .yp-music-cover[src] {
+  opacity: 0;
+}
+
+ytmusic-player[video-mode][player-ui-state="PLAYER_PAGE_OPEN"] > .yp-music-switch {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border: 1px solid var(--yp-mat-thin-line);
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-mat-thin-bg);
+  backdrop-filter: var(--yp-mat-thin-blur);
+  transform: translateX(-50%);
+}
+
+/* The highlight slides under the chosen half. */
+.yp-music-switch::before {
+  content: "";
+  position: absolute;
+  inset: 3px 50% 3px 3px;
+  border-radius: inherit;
+  background: var(--yp-fill-2);
+  transition: transform var(--yp-dur-3) var(--yp-ease-out);
+}
+
+.yp-music-switch:has(> [data-picture="video"][aria-pressed="true"])::before {
+  transform: translateX(100%);
+}
+
+.yp-music-switch > button {
+  position: relative;
+  min-width: 72px;
+  padding: 6px 16px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--yp-text-2);
+  font: 500 var(--yp-fs-md) / 20px Roboto, sans-serif;
+  cursor: pointer;
+  transition: color var(--yp-dur-2) var(--yp-ease);
+}
+
+.yp-music-switch > button:is(:hover, [aria-pressed="true"]) {
+  color: var(--yp-text-1);
+}
+
+.yp-music-switch > button:focus-visible {
+  outline: var(--yp-focus-ring);
+}

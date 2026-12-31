@@ -1,0 +1,17 @@
+/* comment-translate--classic $ Comment translation button, Classic */
+/* Classic variant only. StyleManager registers this bundle together with its
+ * base bundle while Classic is active, so the rules need no variant selector
+ * of their own. */
+/* Looks like YouTube's own link, and steps aside where YouTube offers one. */
+:root .yp-comment-translate-btn{
+  padding: 0;
+  font-size: 1.4rem;
+  font-weight: 500;
+  line-height: 2rem;
+}
+:root .yp-comment-translate-btn svg{
+  display: none;
+}
+:root ytd-tri-state-button-view-model.translate-button:not([hidden]) ~ .yp-comment-translate-btn{
+  display: none;
+}

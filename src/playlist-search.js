@@ -1,8 +1,4 @@
-// Playlist Search.
-//
-// Responsibility: while `enablePlaylistSearch` is on, a search/filter bar
-//   and a bulk-delete mode for playlists on /watch and /playlist.
-// Public surface: window.YouTubePlusPlaylistSearch.
+// Search bar and bulk-delete mode for playlists on /watch and /playlist.
 (function () {
   // The feature runs under the FeatureLifecycle contract (feature-registry.js):
   // `psCtx` exists only while its setting is on. `uiScope` owns one search-bar
@@ -19,8 +15,7 @@
 
   // Shared DOM helper from YouTubeUtils
   const U = window.YouTubeUtils;
-  const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _label = undefined) =>
-    U?.logSuppressed?.(_err, _label || 'PlaylistSearch');
+  const logS = window.YouTubePlusMakeLogS('PlaylistSearch');
 
   const { $: qs, t, logger: playlistLogger } = U?.helpers ?? {};
 
@@ -37,13 +32,11 @@
     return params.has('list');
   };
 
-  // Shared debounce/throttle from YouTubeUtils
+  // Shared debounce from YouTubeUtils
   const debounce = U.debounce;
-  const throttle = U.throttle;
 
   const config = {
     searchDebounceMs: 150, // Optimized debounce for better responsiveness
-    observerThrottleMs: 300, // Reduced throttle for faster updates
     maxPlaylistItems: 10000, // Increased limit for large playlists
     maxQueryLength: 300, // Increased for more flexible search
     deleteDelay: 250, // Delay between sequential delete actions
@@ -65,7 +58,6 @@
    * searchResults: HTMLElement|null,
    * originalItems: PlaylistItemData[],
    * currentPlaylistId: string|null,
-   * itemsCache: Map<string, PlaylistItemData>,
    * itemsContainer: Element|HTMLElement|null,
    * itemSelector: string|null,
    * itemTagName: string|null,
@@ -81,7 +73,6 @@
     searchResults: null,
     originalItems: [],
     currentPlaylistId: null,
-    itemsCache: new Map(), // Cache for faster lookups
     itemsContainer: null,
     itemSelector: null,
     itemTagName: null,
@@ -192,26 +183,31 @@
     );
   };
 
-  // (saveSettings removed - settings are static for this module)
-
-  /**
-   * Get current playlist id with validation
-   * @returns {string|null} Valid playlist ID or null
-   */
+  /** @returns {string|null} Valid playlist ID or null */
+  const PLAYLIST_ID_RE = /^[a-zA-Z0-9_-]+$/;
   const getCurrentPlaylistId = () => {
     const urlParams = new URLSearchParams(window.location.search);
     const listId = urlParams.get('list');
 
     // Validate playlist ID format (alphanumeric, dashes, underscores)
-    if (listId && /^[a-zA-Z0-9_-]+$/.test(listId)) {
+    if (listId && PLAYLIST_ID_RE.test(listId)) {
       return listId;
+    }
+    // A queue started mid-video ("Add to queue") shows the panel before the
+    // URL gains `list=`; the panel's own data carries the id.
+    if (U?.isWatchPage?.() === true) {
+      const panel = /** @type {(Element & { data?: { playlistId?: unknown } }) | null} */ (
+        qs('ytd-playlist-panel-renderer:not([hidden])')
+      );
+      const panelId = panel?.data?.playlistId;
+      if (typeof panelId === 'string' && PLAYLIST_ID_RE.test(panelId)) return panelId;
     }
     return null;
   };
 
   /**
    * Try to obtain a display name for the current playlist from DOM
-   * @param {Element|HTMLElement} playlistPanel - Playlist panel element
+   * @param {Element|HTMLElement} playlistPanel
    * @param {string} listId - Playlist ID
    * @returns {string} Playlist display name
    */
@@ -253,10 +249,52 @@
     return 'playlist';
   };
 
+  /** The video a row shows; the queue panel's rows name it only in their link. */
+  const videoIdOf = (/** @type {Element} */ item) => {
+    const own = item.getAttribute('video-id');
+    if (own) return own;
+    const href =
+      item.querySelector('a[href*="/watch?"], a[href*="/shorts/"]')?.getAttribute('href') || '';
+    return /(?:[?&]v=|\/shorts\/)([\w-]+)/.exec(href)?.[1] ?? null;
+  };
+
+  /** The items container's own child holding `item` (lockups sit in a wrapper). */
+  const rowOf = (/** @type {Element} */ item) => {
+    let row = item;
+    while (row.parentElement && row.parentElement !== state.itemsContainer) row = row.parentElement;
+    return row.parentElement ? row : item;
+  };
+
+  /**
+   * The /playlist layouts built from view models: a list of videos and a grid
+   * of Shorts (a Shorts playlist, or the Shorts chip of a mixed one).
+   */
+  const VIEW_MODEL_LAYOUTS = [
+    { tag: 'yt-lockup-view-model', panel: 'yt-item-section-renderer' },
+    { tag: 'ytm-shorts-lockup-view-model-v2', panel: 'ytd-rich-grid-renderer' },
+  ];
+  const VIEW_MODEL_ITEM = VIEW_MODEL_LAYOUTS.map(
+    ({ tag }) => `ytd-browse[page-subtype="playlist"] ${tag}`
+  ).join(', ');
+
+  const getViewModelContext = () => {
+    const first = qs(VIEW_MODEL_ITEM);
+    const layout = VIEW_MODEL_LAYOUTS.find(({ tag }) => first?.matches(tag));
+    const panel = layout && first?.closest(layout.panel);
+    if (!panel) return null;
+    return {
+      panel,
+      itemsContainer: panel.querySelector('#contents'),
+      itemSelector: layout.tag,
+      itemTagName: layout.tag.toUpperCase(),
+      isPlaylistPage: true,
+    };
+  };
+
   const getPlaylistContext = () => {
     if (isPlaylistPage()) {
       const panel = qs('ytd-playlist-video-list-renderer');
-      if (!panel) return null;
+      if (!panel) return getViewModelContext();
       const itemsContainer =
         panel.querySelector('#contents') ||
         panel.querySelector('ytd-playlist-video-list-renderer #contents');
@@ -327,8 +365,6 @@
       Object.assign(searchContainer.style, {
         position: 'sticky',
         top: '0',
-        zIndex: '1',
-        background: 'transparent',
       });
     };
 
@@ -349,6 +385,28 @@
     };
 
     /**
+     * YouTube starts the list a little under the playlist's own side panel;
+     * the bar must not cover that panel. 0 when the panel is above the list.
+     */
+    const sidebarEdge = (/** @type {DOMRect} */ list) => {
+      // The page keeps unused, zero-sized panels next to the shown one.
+      const panels = document.querySelectorAll(
+        'ytd-browse[page-subtype="playlist"] :is(ytd-playlist-header-renderer, yt-page-header-renderer)'
+      );
+      const right = Math.max(0, ...Array.from(panels, el => el.getBoundingClientRect().right));
+      return right < list.left + list.width / 2 ? right : 0;
+    };
+
+    /** Moves the checkboxes out from under the side panel, by the hidden width. */
+    const insetRows = (/** @type {number} */ visibleLeft) => {
+      const rows = state.itemsContainer;
+      if (!(rows instanceof HTMLElement)) return;
+      const padding = Number.parseFloat(window.getComputedStyle(rows).paddingLeft) || 0;
+      const hidden = visibleLeft - rows.getBoundingClientRect().left - padding;
+      rows.style.setProperty('--yp-row-inset', `${Math.max(0, hidden)}px`);
+    };
+
+    /**
      * /playlist sticky positioning: prefer a scrolling ancestor, then a
      * panel-anchored fixed bar, then plain sticky with the panel offset.
      * @param {Element|HTMLElement|null} panel
@@ -364,38 +422,50 @@
         Object.assign(searchContainer.style, {
           position: 'sticky',
           top: `${topOffset}px`,
-          background: 'var(--yt-spec-badge-chip-background)',
-          backdropFilter: 'var(--yp-mat-thin-blur)',
-          boxShadow: 'var(--yt-shadow)',
+          boxShadow: 'var(--yp-shadow-1)',
         });
       } else if (panel) {
-        // Fallback: position fixed near the playlist panel so it remains visible
-        const rect = panel.getBoundingClientRect();
+        // The page itself scrolls. A slot keeps the bar's place in the list, so
+        // the bar covers no row; it pins to the top once the slot scrolls away.
+        const slot = document.createElement('div');
+        // The grid of Shorts centres its children; without this the slot is 0 wide.
+        slot.style.alignSelf = 'stretch';
+        slot.style.marginBottom = '8px';
+        uiScope?.own(slot);
+        const rows = state.itemsContainer;
+        uiScope?.onDispose(() => {
+          if (rows instanceof HTMLElement) rows.style.removeProperty('--yp-row-inset');
+        });
+        searchContainer.before(slot);
         Object.assign(searchContainer.style, {
           position: 'fixed',
-          top: `${topOffset}px`,
-          left: `${rect.left}px`,
-          width: `${rect.width}px`,
-          background: 'var(--yt-spec-badge-chip-background)',
-          backdropFilter: 'var(--yp-mat-thin-blur)',
           boxShadow: '0 6px 20px rgba(0,0,0,0.4)',
           zIndex: '9999',
         });
-
-        // Recompute on resize/scroll to keep alignment
-        const recompute = debounce(() => {
-          const r = panel.getBoundingClientRect();
-          searchContainer.style.left = `${r.left}px`;
-          searchContainer.style.width = `${r.width}px`;
-        }, 120);
+        const place = () => {
+          slot.style.height = `${searchContainer.offsetHeight}px`;
+          const rect = slot.getBoundingClientRect();
+          const left = Math.max(rect.left, sidebarEdge(rect));
+          Object.assign(searchContainer.style, {
+            top: `${Math.max(topOffset, rect.top)}px`,
+            left: `${left}px`,
+            width: `${rect.right - left}px`,
+          });
+          insetRows(left);
+        };
+        place();
         // Owned by the UI instance; released together with the rebuilt bar.
-        uiScope?.listen(window, 'resize', recompute, { passive: true });
-        uiScope?.listen(window, 'scroll', recompute, { passive: true });
+        uiScope?.listen(window, 'resize', place, { passive: true });
+        uiScope?.listen(window, 'scroll', place, { passive: true });
+        // The side guide and YouTube's own breakpoints change the list's width
+        // without a window resize, or after it.
+        uiScope?.observe(new ResizeObserver(place)).observe(slot); // lint:custom:ignore owned by uiScope
+        // The delete mode changes the height of the bar.
+        uiScope?.listen(searchContainer, 'click', place);
       } else {
         // Last fallback: simple sticky at top
         searchContainer.style.position = 'sticky';
         searchContainer.style.top = `${topOffset}px`;
-        searchContainer.style.background = 'var(--yt-spec-badge-chip-background)';
       }
     };
 
@@ -430,26 +500,16 @@
     searchContainer.appendChild(searchInput);
     state.searchInput = searchInput;
 
-    // Try to insert the search UI into the playlist items container so it appears
-    // inline with the list of videos. Prefer inserting before the first
-    // ytd-playlist-panel-video-renderer if present.
-    // Use more specific selector first for better performance
-    if (itemsContainer) {
-      /** @type {Element|null} */
-      const firstVideo = itemsContainer.querySelector(itemSelector);
-      if (firstVideo && firstVideo.parentElement === itemsContainer) {
-        itemsContainer.insertBefore(searchContainer, firstVideo);
-      } else {
-        // Append to items container if no video element found
-        itemsContainer.appendChild(searchContainer);
-      }
+    // Mount the search bar as a sibling BEFORE the sortable items container
+    // (#items on /watch, #contents on /playlist), never inside it. YouTube's
+    // drag-and-drop reorder indexes #items/#contents children against its item
+    // rect list; any foreign child shifts indices and crashes handleDragMove_.
+    if (itemsContainer?.parentElement && playlistPanel.contains(itemsContainer.parentElement)) {
+      itemsContainer.parentElement.insertBefore(searchContainer, itemsContainer);
+    } else if (playlistPanel.firstChild) {
+      playlistPanel.insertBefore(searchContainer, playlistPanel.firstChild);
     } else {
-      // Fallback: prepend to the panel root to ensure visibility
-      if (playlistPanel.firstChild) {
-        playlistPanel.insertBefore(searchContainer, playlistPanel.firstChild);
-      } else {
-        playlistPanel.appendChild(searchContainer);
-      }
+      playlistPanel.appendChild(searchContainer);
     }
 
     // Feature-owned: removed with the UI scope when the bar is torn down.
@@ -474,7 +534,8 @@
   const nodesContainItemRenderer = (nodes, tagName) => {
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];
-      if (node.nodeType === 1 && /** @type {Element} */ (node).tagName === tagName) return true;
+      if (!(node instanceof Element)) continue;
+      if (node.tagName === tagName || node.querySelector(tagName)) return true;
     }
     return false;
   };
@@ -495,39 +556,32 @@
     const itemSelector = state.itemSelector;
     const itemsRoot = state.itemsContainer || playlistPanel;
 
-    // Throttled handler for mutations with better batching
-    const handleMutations = throttle((/** @type {MutationRecord[]} */ mutations) => {
-      // Skip if update already scheduled
-      if (updateScheduled) return;
+    const syncRows = () => {
+      updateScheduled = false;
+      const count = itemsRoot.querySelectorAll(itemSelector).length;
+      if (count === lastUpdateCount) return;
+      lastUpdateCount = count;
+      collectOriginalItems();
+      if (state.searchInput?.value) filterPlaylistItems(state.searchInput.value);
+      // A running batch rebuilds the checkboxes itself when it ends.
+      if (state.deleteMode && !state.isDeleting) addCheckboxesToItems();
+    };
 
-      // Fast check: only process childList changes that add/remove playlist items
+    // One update per frame. Not throttled: a dropped batch would leave the rows
+    // it brought unfiltered until the next one.
+    const handleMutations = (/** @type {MutationRecord[]} */ mutations) => {
+      if (updateScheduled) return;
       const hasRelevantChange = mutations.some(
         mutation =>
           mutation.type === 'childList' &&
           (nodesContainItemRenderer(mutation.addedNodes, itemTagName) ||
             nodesContainItemRenderer(mutation.removedNodes, itemTagName))
       );
-
       if (!hasRelevantChange) return;
-
       updateScheduled = true;
-      scheduleFrame(() => {
-        const currentCount = lastUpdateCount;
-        const newItems = itemsRoot ? itemsRoot.querySelectorAll(itemSelector) : [];
-
-        // Only recollect if item count changed
-        if (newItems.length !== currentCount) {
-          lastUpdateCount = newItems.length;
-          collectOriginalItems();
-
-          // Re-apply current search filter if any
-          if (state.searchInput?.value) {
-            filterPlaylistItems(state.searchInput.value);
-          }
-        }
-        updateScheduled = false;
-      });
-    }, config.observerThrottleMs);
+      // Its own frame: the shared one is cancelled by the next typed letter.
+      uiScope?.frame(syncRows);
+    };
 
     const coordinator = window.YouTubePlusMutationCoordinator;
     const subId = coordinator.subscribeRoot('playlist-search-items', handleMutations, {
@@ -557,56 +611,29 @@
       );
     }
 
-    // Don't clear cache - keep existing cached items to avoid reprocessing
-    // Only remove items that left the DOM
-    const currentVideoIds = new Set();
-
     const itemsArray = Array.from(items).slice(0, config.maxPlaylistItems);
 
+    // Rows are recycled for other videos, so their text is read afresh each time.
     state.originalItems = itemsArray.map((item, index) => {
-      const videoId = item.getAttribute('video-id') || `item-${index}`;
-      currentVideoIds.add(videoId);
-
-      // Check if this item is already cached and element is still the same
-      if (state.itemsCache.has(videoId)) {
-        const cached = state.itemsCache.get(videoId);
-        if (cached && cached.element === item) {
-          return cached;
-        }
-      }
-
-      // Optimize: use textContent directly without extra trim/toLowerCase calls
-      const titleEl = item.querySelector('#video-title') || item.querySelector('a#video-title');
+      const titleEl = item.querySelector('#video-title, h3');
       const bylineEl =
         item.querySelector('#byline') ||
         item.querySelector('#channel-name') ||
-        item.querySelector('ytd-channel-name a');
+        item.querySelector('ytd-channel-name a, yt-content-metadata-view-model');
 
       const title = titleEl?.textContent || '';
       const channel = bylineEl?.textContent || '';
 
-      const itemData = {
-        element: item,
-        videoId,
+      return {
+        element: rowOf(item),
+        videoId: videoIdOf(item) || `item-${index}`,
         // Store original text and lowercased version separately for better performance
         titleOriginal: title,
         channelOriginal: channel,
         title: title.trim().toLowerCase(),
         channel: channel.trim().toLowerCase(),
       };
-
-      // Cache the item data
-      state.itemsCache.set(videoId, itemData);
-
-      return itemData;
     });
-
-    // Clean up cache - drop items that left the DOM
-    for (const [videoId] of state.itemsCache) {
-      if (!currentVideoIds.has(videoId)) {
-        state.itemsCache.delete(videoId);
-      }
-    }
   };
 
   /**
@@ -705,9 +732,10 @@
       if (toggleBtn instanceof HTMLElement) {
         toggleBtn.classList.add('active');
         toggleBtn.setAttribute('aria-pressed', 'true');
-        toggleBtn.title = t('playlistDeleteModeExit');
+        toggleBtn.setAttribute('data-yp-tip', t('playlistDeleteModeExit'));
       }
-      if (deleteBar) {
+      if (deleteBar instanceof HTMLElement) {
+        deleteBar.hidden = false;
         deleteBar.classList.add('is-visible');
       }
       addCheckboxesToItems();
@@ -715,9 +743,10 @@
       if (toggleBtn instanceof HTMLElement) {
         toggleBtn.classList.remove('active');
         toggleBtn.setAttribute('aria-pressed', 'false');
-        toggleBtn.title = t('playlistDeleteMode');
+        toggleBtn.setAttribute('data-yp-tip', t('playlistDeleteMode'));
       }
-      if (deleteBar) {
+      if (deleteBar instanceof HTMLElement) {
+        deleteBar.hidden = true;
         deleteBar.classList.remove('is-visible');
       }
       removeCheckboxesFromItems();
@@ -746,10 +775,11 @@
 
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
-      // Use shared settings checkbox styling for consistent look
-      checkbox.className = 'yp-playlist-item-checkbox yp-settings-checkbox';
+      checkbox.className = 'yp-playlist-item-checkbox';
       checkbox.setAttribute('aria-label', t('playlistSelectVideo'));
       checkbox.dataset.index = String(idx);
+      // Rows that load later rebuild the round; the selection survives it.
+      checkbox.checked = state.selectedItems.has(item);
 
       const onSelectionChange = () => {
         // the selection unit is the playlist occurrence: this exact renderer
@@ -758,7 +788,7 @@
         // delete time keeps a recycled element from dragging a different video
         // into the batch.
         if (checkbox.checked) {
-          state.selectedItems.set(item, item.getAttribute('video-id') || `item-${idx}`);
+          state.selectedItems.set(item, videoIdOf(item) || `item-${idx}`);
         } else {
           state.selectedItems.delete(item);
         }
@@ -823,12 +853,9 @@
     itemsRoot.querySelectorAll('.yp-playlist-item-checkbox').forEach(node => {
       if (!(node instanceof HTMLInputElement)) return;
       const item = node.closest(itemSelector);
-      if (item instanceof HTMLElement && item.style.display !== 'none') {
+      if (item && /** @type {HTMLElement} */ (rowOf(item)).style.display !== 'none') {
         node.checked = true;
-        state.selectedItems.set(
-          item,
-          item.getAttribute('video-id') || `item-${node.dataset.index}`
-        );
+        state.selectedItems.set(item, videoIdOf(item) || `item-${node.dataset.index}`);
       }
     });
     updateDeleteBarState();
@@ -858,9 +885,16 @@
    * @typedef {{
    *   item: Element,
    *   videoId: string,
-   *   itemsRoot: Element
+   *   itemsRoot: Element,
+   *   unique: boolean
    * }} PlaylistOccurrenceToken
    */
+
+  const VIEW_MODEL_MENU_BUTTON =
+    '.ytLockupMetadataViewModelMenuButton button, .shortsLockupViewModelHostOutsideMetadataMenu button';
+  const MENU_ENTRY_SELECTOR = 'ytd-menu-service-item-renderer, yt-list-item-view-model';
+  /** YouTube's trash icon; the same outline in both menu generations. */
+  const TRASH_ICON_SELECTOR = 'path[d^="M19 3h-4V2a1 1 0 00-1-1h-4a1 1 0 00-1 1v1H5"]';
 
   /**
    * an occurrence token stays valid only while the SAME renderer keeps
@@ -872,7 +906,7 @@
     !!token &&
     !!token.itemsRoot &&
     token.itemsRoot.contains(token.item) &&
-    token.item.getAttribute('video-id') === token.videoId;
+    videoIdOf(token.item) === token.videoId;
 
   /**
    * Outcome contract for playlist item removal:
@@ -935,6 +969,7 @@
           item.querySelector('button#button[aria-label]') ||
           item.querySelector('yt-icon-button#button') ||
           item.querySelector('ytd-menu-renderer button') ||
+          item.querySelector(VIEW_MODEL_MENU_BUTTON) ||
           item.querySelector('[aria-haspopup="menu"]') ||
           item.querySelector('button.yt-icon-button');
 
@@ -968,14 +1003,12 @@
 
         // Identity snapshot: completion is proven against this context.
         const routeAtStart = location.href;
-        const parentAtStart = item.parentElement;
-        // Count only playlist-item-like siblings (elements carrying a
-        // video-id) so unrelated nodes (e.g. menu popups attached to the
+        const parentAtStart = rowOf(item).parentElement;
+        // Count only playlist-item-like siblings (elements showing a
+        // video) so unrelated nodes (e.g. menu popups attached to the
         // same container) cannot mask the removal.
         const countItemLikeSiblings = () =>
-          parentAtStart
-            ? Array.from(parentAtStart.children).filter(c => c.hasAttribute?.('video-id')).length
-            : -1;
+          parentAtStart ? Array.from(parentAtStart.children).filter(c => videoIdOf(c)).length : -1;
         const siblingsAtStart = countItemLikeSiblings();
 
         /**
@@ -994,7 +1027,6 @@
         // Ownership: snapshot popups visible BEFORE our click so we only
         // ever scan a popup that THIS click opened - never a foreign menu
         // that happened to be open (e.g. a popup from another UI surface).
-        const popupsBefore = new Set(Array.from(document.querySelectorAll(POPUP_SELECTOR)));
         const visibleBefore = new Set(
           Array.from(document.querySelectorAll(POPUP_SELECTOR)).filter(isPopupVisible)
         );
@@ -1044,60 +1076,17 @@
             location.href !== routeAtStart
         );
 
-        // Exact playlist-removal action identity. A broad
-        // includes('remove') would click "Remove from queue" (and other
-        // surfaces), so the destructive action must be the playlist one. The
-        // list covers the localized forms of "Remove from playlist"; without
-        // an exact match we do nothing (no destructive click, honest failure);
-        // a wrong action is worse than a skipped one.
-        const PLAYLIST_REMOVE_PHRASES = [
-          'remove from playlist',
-          'удалить из плейлиста',
-          'вилучити з плейлиста',
-          'выдаліць з плейліста',
-          'supprimer de la playlist',
-          'aus playlist entfernen',
-          'aus wiedergabeliste entfernen',
-          'eliminar de la playlist',
-          'eliminar de la lista de reproducción',
-          'elimina dalla playlist',
-          'rimuovi dalla playlist',
-          'oynatma listesinden çıkar',
-          'çalma listesinden kaldır',
-          '재생목록에서 삭제',
-          '플레이리스트에서 삭제',
-          'プレイリストから削除',
-          '从播放列表中移除',
-          '從播放清單中移除',
-          'премахване от плейлиста',
-          'playlistdan oʻchirish',
-          'плейлисттен жою',
-          'плейлисттен өчүрүү',
-          'usuń z playlisty',
-          'remover da playlist',
-          'remover da lista de reprodução',
-          'xóa khỏi danh sách phát',
-        ];
-        // Belt-and-suspenders: even an exact-phrase hit is rejected when the
-        // label clearly names another surface (queue/history/watched/dupes).
-        const COMPETING_SURFACE_RE =
-          /queue|очеред|истор|watched|просмотрен|позже|later|duplicate|дубликат|похожие|similar/;
-
-        const normalizeMenuText = /** @type {(text: string) => string} */ (
-          text => (text || '').toLowerCase().replace(/\s+/g, ' ').trim()
-        );
-
+        // The removal action is the one entry with YouTube's trash icon. Its
+        // label carries the playlist's own name ("Remove from <name>") in the
+        // language of the page, so the text cannot identify it. No icon, or
+        // more than one, means no click: a wrong action is worse than none.
         const findPlaylistRemoveAction = (/** @type {Element} */ ourPopup) => {
-          const menuItems = Array.from(ourPopup.querySelectorAll('ytd-menu-service-item-renderer'));
-          for (const mi of menuItems) {
-            const label = normalizeMenuText(mi.getAttribute('aria-label') || mi.textContent);
-            if (!label) continue;
-            const phrase = PLAYLIST_REMOVE_PHRASES.find(p => label === p || label.startsWith(p));
-            if (!phrase) continue;
-            if (COMPETING_SURFACE_RE.test(label)) continue;
-            return mi;
-          }
-          return null;
+          const icons = Array.from(ourPopup.querySelectorAll(TRASH_ICON_SELECTOR));
+          const entries = new Set(icons.map(icon => icon.closest(MENU_ENTRY_SELECTOR)));
+          const [entry] = entries;
+          if (entries.size !== 1 || !entry || !isPopupVisible(entry)) return null;
+          // View-model entries listen on their inner button.
+          return entry.querySelector('button[role="menuitem"]') || entry;
         };
 
         /**
@@ -1118,7 +1107,9 @@
         // success, and a re-attached renderer resets the evidence.
         const confirmRemoval = () => {
           if (location.href !== routeAtStart) return false;
-          if (document.contains(item)) return false;
+          // YouTube may keep the element and show the next video in it.
+          const movedOn = !!opts.token && videoIdOf(item) !== opts.token.videoId;
+          if (document.contains(item) && !movedOn) return false;
           if (!parentAtStart?.isConnected) return false;
           return countItemLikeSiblings() < siblingsAtStart;
         };
@@ -1182,7 +1173,24 @@
         // a foreign gesture is never scanned for this item.
         /** @typedef {Element | { cancelled: boolean } | null} PopupResult */
         const POPUP_WAIT_MS = 2000;
+        const MENU_RENDER_MS = 600;
         const popupPollStarted = Date.now();
+        let popupSeenAt = -1;
+        /** @type {Element | null} */
+        let lastAction = null;
+        const findOurPopup = () =>
+          Array.from(document.querySelectorAll(POPUP_SELECTOR)).find(
+            p => isPopupVisible(p) && !visibleBefore.has(p)
+          ) || null;
+        // The sheet opens before its entries render: it is ready once the
+        // removal entry is there and is still the same one a poll later.
+        const isMenuReady = (/** @type {Element} */ popup) => {
+          const action = findPlaylistRemoveAction(popup);
+          const settled = action !== null && action === lastAction;
+          lastAction = action;
+          if (popupSeenAt < 0) popupSeenAt = Date.now();
+          return settled || Date.now() - popupSeenAt >= MENU_RENDER_MS;
+        };
         const waitForOurPopup = (/** @type {(popup: PopupResult) => void} */ onDone) => {
           const poll = () => {
             // honor the cancellation at every poll.
@@ -1190,13 +1198,9 @@
               onDone({ cancelled: true });
               return;
             }
-            const fresh = Array.from(document.querySelectorAll(POPUP_SELECTOR)).filter(
-              p =>
-                isPopupVisible(p) &&
-                ((popupsBefore.has(p) && !visibleBefore.has(p)) || !popupsBefore.has(p))
-            );
-            if (fresh.length > 0) {
-              onDone(fresh[0]);
+            const popup = findOurPopup();
+            if (popup && isMenuReady(popup)) {
+              onDone(popup);
               return;
             }
             if (Date.now() - popupPollStarted >= POPUP_WAIT_MS) {
@@ -1254,7 +1258,7 @@
             refuse(
               'unknown',
               'no exact playlist remove action',
-              'No exact "Remove from playlist" action in menu — refusing to guess'
+              'No single removal action in the menu — refusing to guess'
             );
             return;
           }
@@ -1319,6 +1323,25 @@
       }
     });
   };
+
+  const rowsShowing = (/** @type {Element} */ itemsRoot, /** @type {string} */ videoId) =>
+    Array.from(itemsRoot.querySelectorAll(state.itemSelector || '')).filter(
+      row => videoIdOf(row) === videoId
+    );
+
+  /**
+   * After a removal YouTube can reuse the row elements, so each selected video
+   * moves one element up. Follow it only when it was the one row of its video
+   * at the start and still is: of two copies nobody could tell which moved.
+   * @param {PlaylistOccurrenceToken} token
+   * @returns {PlaylistOccurrenceToken | null}
+   */
+  const locateOccurrence = token => {
+    if (isOccurrenceValid(token)) return token;
+    const rows = token.unique ? rowsShowing(token.itemsRoot, token.videoId) : [];
+    return rows.length === 1 ? { ...token, item: rows[0] } : null;
+  };
+
   /**
    * Run the sequential removal batch over OCCURRENCE TOKENS. Each
    * step re-checks the recorded identity before opening any menu; a recycled
@@ -1333,12 +1356,13 @@
     let failCount = 0;
     let unknownCount = 0;
     let refusedCount = 0;
-    for (const token of toDelete) {
+    for (const selected of toDelete) {
       // stop the batch when navigation or the Stop button cancelled it.
       if (deleteCancelled) break;
       // the recorded occurrence must still match before any menu is opened;
       // a mid-batch recycle is skipped without a destructive click.
-      if (!isOccurrenceValid(token)) {
+      const token = locateOccurrence(selected);
+      if (!token) {
         refusedCount++;
         playlistLogger?.warn?.(
           'Playlist Search',
@@ -1377,11 +1401,12 @@
     const toDelete = [];
     let staleCount = 0;
     for (const [item, videoIdAtSelection] of state.selectedItems) {
-      if (!itemsRoot.contains(item) || item.getAttribute('video-id') !== videoIdAtSelection) {
+      if (!itemsRoot.contains(item) || videoIdOf(item) !== videoIdAtSelection) {
         staleCount++;
         continue;
       }
-      toDelete.push({ item, videoId: videoIdAtSelection, itemsRoot });
+      const unique = rowsShowing(itemsRoot, videoIdAtSelection).length === 1;
+      toDelete.push({ item, videoId: videoIdAtSelection, itemsRoot, unique });
     }
     if (staleCount > 0) {
       playlistLogger?.warn?.(
@@ -1452,11 +1477,46 @@
             fail: failCount + unconfirmedTotal,
           })
         : t('playlistDeleteSuccess', { count: 0 });
+    // The rows that went away speak for themselves; say when some stayed.
+    const kept = failCount + unknownCount + refusedCount + staleCount;
+    if (kept > 0) {
+      U.NotificationManager?.show?.(
+        t('playlistDeletePartial', { success: unconfirmedCount, fail: kept }),
+        { type: 'error' }
+      );
+    }
     // unconfirmed outcomes are visible in the log, not hidden in "failed".
     U?.logger?.debug?.(
       `[Playlist Search] ${msg}${unconfirmedTotal ? ` (unconfirmed: ${unconfirmedTotal})` : ''}`
     );
   }, 'deleteSelectedItems');
+
+  /**
+   * Whether YouTube shows this playlist as someone else's: signed out, an
+   * endless mix, or one with a button that saves it to the library. Unknown
+   * page data counts as the user's own, so deleting is never hidden by mistake.
+   * @returns {boolean}
+   */
+  const isForeignPlaylist = () => {
+    const page = /** @type {{ ytcfg?: { get?: (key: string) => unknown } }} */ (
+      /** @type {unknown} */ (U.getPageWindow())
+    );
+    if (page.ytcfg?.get?.('LOGGED_IN') === false) return true;
+    const host = /** @type {(Element & { data?: Record<string, unknown> }) | null | undefined} */ (
+      state.isPlaylistPage ? state.playlistPanel?.closest('ytd-browse') : state.playlistPanel
+    );
+    const data = host?.data;
+    if (!data) return false;
+    if (data.isInfinite === true) return true;
+    const savesThis = (/** @type {unknown} */ node) => {
+      if (!node || typeof node !== 'object') return false;
+      const { likeEndpoint } =
+        /** @type {{ likeEndpoint?: { target?: { playlistId?: string } } }} */ (node);
+      if (likeEndpoint?.target?.playlistId === state.currentPlaylistId) return true;
+      return Object.values(node).some(savesThis);
+    };
+    return [data.header, data.sidebar, data.menu, data.playlistButtons].some(savesThis);
+  };
 
   /**
    * Add delete mode toggle button and action bar to the search UI
@@ -1466,6 +1526,7 @@
     if (!searchContainer) return;
     if (!uiScope) return;
     if (searchContainer.querySelector('.yp-playlist-delete-toggle')) return;
+    if (isForeignPlaylist()) return;
     const scope = uiScope;
 
     // Toggle button (trash icon) next to the search input
@@ -1474,7 +1535,7 @@
     toggleBtn.className = 'yp-playlist-delete-toggle';
     toggleBtn.setAttribute('aria-pressed', 'false');
     toggleBtn.setAttribute('aria-label', t('playlistDeleteMode'));
-    toggleBtn.title = t('playlistDeleteMode');
+    toggleBtn.setAttribute('data-yp-tip', t('playlistDeleteMode'));
     U.renderTemplateClone(
       toggleBtn,
       `
@@ -1505,6 +1566,7 @@
     // Action bar (hidden initially)
     const deleteBar = document.createElement('div');
     deleteBar.className = 'yp-playlist-delete-bar';
+    deleteBar.hidden = true;
 
     const countSpan = document.createElement('span');
     countSpan.className = 'yp-playlist-selected-count';
@@ -1562,7 +1624,6 @@
     deleteScope = null;
     frameRelease = null;
     state.rootSubId = null;
-    state.itemsCache.clear();
 
     state.searchInput = null;
     state.originalItems = [];
@@ -1593,7 +1654,7 @@
     if (!newPlaylistId) return;
 
     const targetSelector = isPlaylistPage()
-      ? 'ytd-playlist-video-list-renderer #contents'
+      ? `ytd-playlist-video-list-renderer #contents, ${VIEW_MODEL_ITEM}`
       : 'ytd-playlist-panel-renderer #items';
     U.waitForElement(targetSelector, 1500).finally(() => {
       // A stop or restart between the wait and the build must not build.
@@ -1619,11 +1680,31 @@
     psCtx = ctx;
     // The search/delete style bundle lives only while the feature runs.
     ctx.style(
-      'yp-playlist-delete-styles',
-      window.YouTubePlusDesignSystem?.getStyle?.('yp-playlist-delete-styles') || ''
+      'playlist-delete',
+      window.YouTubePlusDesignSystem?.getStyle?.('playlist-delete') || ''
     );
-    ctx.listen(document, 'yt-navigate-finish', handleNavigation, { passive: true });
-    ctx.listen(window, 'beforeunload', cleanup, { passive: true });
+    ctx.onNavigate(handleNavigation);
+    // The queue panel can appear or be re-rendered without a navigation
+    // (Add to queue mid-video, a late render after the initial wait). Any
+    // change inside the panel while no bar exists schedules one rebuild.
+    const coordinator = window.YouTubePlusMutationCoordinator;
+    const panelSubId = coordinator?.subscribeRoot?.(
+      'playlist-search-panel',
+      () => {
+        if (ctx === psCtx && !qs('.yp-playlist-search')) handleNavigation();
+      },
+      { selector: `ytd-playlist-panel-renderer, ${VIEW_MODEL_ITEM}` }
+    );
+    if (panelSubId) ctx.onDispose(() => coordinator.unsubscribe(panelSubId));
+    // Not `beforeunload`: external-app links fire it on a page that stays.
+    ctx.listen(
+      window,
+      'pagehide',
+      (/** @type {Event} */ event) => {
+        if (!(/** @type {PageTransitionEvent} */ (event).persisted)) cleanup();
+      },
+      { passive: true }
+    );
     ctx.onDispose(() => {
       navigationRelease = null;
     });
@@ -1635,8 +1716,10 @@
     cleanup();
   };
 
-  // Routing helpers and the deletion flow are exposed for the real-API tests.
-  window.YouTubePlusPlaylistSearch = {
+  // The routing helpers and deletion flow are internal; the entry points are
+  // handed to tests out of band.
+  // @test-only:start
+  U?.exposeTestHooks?.('YouTubePlusPlaylistSearch', {
     isPlaylistPage,
     shouldRunOnThisPage,
     isRelevantRoute,
@@ -1646,7 +1729,8 @@
     deleteSelectedItems,
     removeItemViaMenu,
     cancelBatchDeletion,
-  };
+  });
+  // @test-only:end
 
   const playlistSearchFeature = window.YouTubePlusFeatureRegistry?.FeatureLifecycle?.define?.({
     id: 'playlist-search',

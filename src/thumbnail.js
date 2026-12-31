@@ -1,17 +1,11 @@
-// Thumbnail viewer.
-//
-// Responsibility: while `enableThumbnail` is on, add preview buttons to
-//   video thumbnails, avatars, banners and the player, and show the
-//   full-size image in a modal with open and download actions.
-// Public surface: window.YouTubePlusThumbnail.
+// Preview buttons on thumbnails, avatars and banners, and the full-size viewer.
 (function () {
   const U = window.YouTubeUtils;
   // One stable click closure per dock button, so repeated
   // mountDock calls dedup to a single live registration.
   /** @type {WeakMap<HTMLElement, (e: Event) => void>} */
   const dockClickHandlers = new WeakMap();
-  const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _label = undefined) =>
-    U?.logSuppressed?.(_err, _label || 'Thumbnail');
+  const logS = window.YouTubePlusMakeLogS('Thumbnail');
 
   const { $: qs, $$: qsAll, t, logger: thumbLogger, setTimeout_ } = U?.helpers ?? {};
 
@@ -20,6 +14,9 @@
     const normalizedDomain = String(domain || '').toLowerCase();
     return normalizedHost === normalizedDomain || normalizedHost.endsWith(`.${normalizedDomain}`);
   };
+
+  /** An image served by YouTube's avatar CDN, not one that only mentions it. */
+  const AVATAR_CDN_URL = /^https:\/\/(?:[\w-]+\.)*ggpht\.com\//i;
 
   /** Marks a YouTube element that hosts one of our overlays. */
   const HOST_ATTR = 'data-yp-thumb-host';
@@ -40,7 +37,7 @@
    */
   function extractVideoId(thumbnailSrc) {
     if (!thumbnailSrc || typeof thumbnailSrc !== 'string') return null;
-    const match = thumbnailSrc.match(/\/vi\/([^/]+)\//);
+    const match = thumbnailSrc.match(/\/vi(?:_webp)?\/([^/]+)\//);
     const videoId = match ? match[1] : null;
     // Validate video ID format (11 characters, alphanumeric + - and _)
     if (videoId && !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
@@ -89,7 +86,7 @@
 
   /**
    * Validate URL protocol (HTTPS only)
-   * @param {URL} parsedUrl - Parsed URL object
+   * @param {URL} parsedUrl
    * @returns {boolean} True if valid
    */
   function hasValidProtocol(parsedUrl) {
@@ -102,7 +99,7 @@
 
   /**
    * Validate URL domain (YouTube only)
-   * @param {URL} parsedUrl - Parsed URL object
+   * @param {URL} parsedUrl
    * @returns {boolean} True if valid
    */
   function hasValidDomain(parsedUrl) {
@@ -115,7 +112,6 @@
   }
 
   /**
-   * Parse and validate URL
    * @param {string} url - URL to parse
    * @returns {URL|null} Parsed URL or null if invalid
    */
@@ -152,10 +148,7 @@
     return response ? response.ok : null;
   }
 
-  /**
-   * Cleanup image element
-   * @param {HTMLImageElement} img - Image element
-   */
+  /** @param {HTMLImageElement} img - Image element */
   function cleanupImageElement(img) {
     img.onload = null;
     img.onerror = null;
@@ -166,7 +159,6 @@
   }
 
   /**
-   * Check image via image load test
    * @param {string} url - Image URL
    * @returns {Promise<boolean>} True if image loads
    */
@@ -262,7 +254,6 @@
   );
 
   /**
-   * Validate overlay element
    * @param {HTMLElement} overlayElement - Overlay element to validate
    * @returns {boolean} True if valid
    */
@@ -271,8 +262,7 @@
   }
 
   /**
-   * Get thumbnail URLs for shorts
-   * @param {string} videoId - Video ID
+   * @param {string} videoId
    * @returns {{primary: string, fallback: string}} Thumbnail URLs
    */
   function getShortsThumbnailUrls(videoId) {
@@ -283,8 +273,7 @@
   }
 
   /**
-   * Get thumbnail URLs for regular videos
-   * @param {string} videoId - Video ID
+   * @param {string} videoId
    * @returns {{primary: string, fallback: string}} Thumbnail URLs
    */
   function getVideoThumbnailUrls(videoId) {
@@ -294,20 +283,51 @@
     };
   }
 
+  /** A slow picture may hold the window back this long, ms. */
+  const PICTURE_WAIT_MS = 600;
+
   /**
-   * Load and show best available thumbnail
-   * @param {string} videoId - Video ID
-   * @param {boolean} isShorts - Whether this is a shorts video
+   * Decode a picture ahead, so that the window has its size from the first frame.
+   * @param {string} url
+   * @returns {Promise<HTMLImageElement | null>} The picture, decoded or late; null if it failed
    */
-  async function loadAndShowThumbnail(videoId, isShorts) {
-    const urls = isShorts ? getShortsThumbnailUrls(videoId) : getVideoThumbnailUrls(videoId);
-    const isPrimaryAvailable = await checkImageExists(urls.primary);
-    showImageModal(isPrimaryAvailable ? urls.primary : urls.fallback);
+  function pictureReady(url) {
+    return new Promise(resolve => {
+      const img = new Image();
+      const timer = setTimeout_(() => resolve(img), PICTURE_WAIT_MS);
+      const done = (/** @type {HTMLImageElement | null} */ picture) => {
+        clearTimeout(timer);
+        resolve(picture);
+      };
+      img.src = url;
+      if (!img.decode) return done(null);
+      img.decode().then(
+        () => done(img),
+        () => done(null)
+      );
+    });
   }
 
   /**
-   * Replace SVG with spinner
-   * @param {HTMLElement} overlayElement - Overlay element
+   * Load and show best available thumbnail
+   * @param {string} videoId
+   * @param {boolean} isShorts - Whether this is a shorts video
+   * @param {Element | null} [button] - Player button that shows the spinner meanwhile
+   */
+  async function loadAndShowThumbnail(videoId, isShorts, button) {
+    const urls = isShorts ? getShortsThumbnailUrls(videoId) : getVideoThumbnailUrls(videoId);
+    // Fetched beside the check, so the wait adds nothing when the picture exists.
+    const primaryReady = button && pictureReady(urls.primary);
+    const isPrimaryAvailable = await checkImageExists(urls.primary);
+    const url = isPrimaryAvailable ? urls.primary : urls.fallback;
+    const picture = button && (await (isPrimaryAvailable ? primaryReady : pictureReady(url)));
+    // Only the Vision dock lets its window grow out of the button.
+    const anchor = button?.closest('.vision-top-center-dock') ? button : null;
+    showImageModal(url, anchor, picture);
+  }
+
+  /**
+   * @param {HTMLElement} overlayElement
    * @param {SVGElement} originalSvg - Original SVG element
    * @returns {SVGElement} Spinner element
    */
@@ -319,7 +339,7 @@
 
   /**
    * Restore original SVG after loading
-   * @param {HTMLElement} overlayElement - Overlay element
+   * @param {HTMLElement} overlayElement
    * @param {SVGElement} spinner - Spinner element
    * @param {SVGElement} originalSvg - Original SVG element
    */
@@ -337,11 +357,14 @@
     }
   }
 
+  /** Buttons that show the spinner. @type {WeakSet<HTMLElement>} */
+  const loadingButtons = new WeakSet();
+
   /**
    * Open thumbnail in modal viewer
-   * @param {string} videoId - Video ID
+   * @param {string} videoId
    * @param {boolean} isShorts - Whether this is a shorts video
-   * @param {HTMLElement} overlayElement - Overlay element
+   * @param {HTMLElement} overlayElement
    */
   async function openThumbnail(videoId, isShorts, overlayElement) {
     try {
@@ -355,6 +378,9 @@
         return;
       }
 
+      // A second click would take the spinner for the icon and leave it there.
+      if (loadingButtons.has(overlayElement)) return;
+
       const originalSvg = overlayElement.querySelector('svg');
       if (!originalSvg) {
         thumbLogger?.warn?.('Thumbnail', 'No SVG found in overlay element');
@@ -362,10 +388,15 @@
       }
 
       const spinner = replaceWithSpinner(overlayElement, originalSvg);
+      loadingButtons.add(overlayElement);
 
       try {
-        await loadAndShowThumbnail(videoId, isShorts);
+        const inPlayer = overlayElement.closest(
+          '.vision-top-center-dock, #thumbnailPreview-player-button'
+        );
+        await loadAndShowThumbnail(videoId, isShorts, inPlayer && overlayElement);
       } finally {
+        loadingButtons.delete(overlayElement);
         restoreOriginalSvg(overlayElement, spinner, originalSvg);
       }
     } catch (error) {
@@ -375,7 +406,6 @@
   }
 
   /**
-   * Validate modal URL security
    * @param {string} url - URL to validate
    * @returns {boolean} True if valid
    */
@@ -405,16 +435,16 @@
   }
 
   /**
-   * Create modal image element
    * @param {string} url - Image URL
+   * @param {HTMLImageElement | null} [picture] - The image at `url`, already loaded
    * @returns {HTMLImageElement} Image element
    */
-  function createModalImage(url) {
-    const img = document.createElement('img');
+  function createModalImage(url, picture) {
+    const img = picture || document.createElement('img');
     img.className = 'thumbnail-modal-img';
-    img.src = url;
+    // Setting the address again would load it again.
+    if (!picture) img.src = url;
     img.alt = t('thumbnailPreview');
-    img.title = '';
     img.style.cursor = 'pointer';
     modalScope?.listen(img, 'click', () =>
       U?.openSafe ? U.openSafe(img.src, '_blank') : window.open(img.src, '_blank')
@@ -422,10 +452,7 @@
     return img;
   }
 
-  /**
-   * Create close button for modal
-   * @returns {HTMLButtonElement} Close button
-   */
+  /** @returns {HTMLButtonElement} Close button */
   function createCloseButton() {
     const closeBtn = document.createElement('button');
     closeBtn.className = 'thumbnail-modal-close thumbnail-modal-action-btn yp-settings-close';
@@ -434,7 +461,7 @@
       closeBtn,
       `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path></svg>`
     );
-    closeBtn.title = t('closeButton') || t('close');
+    closeBtn.setAttribute('data-yp-tip', t('closeButton') || t('close'));
     closeBtn.setAttribute('aria-label', t('closeButton') || t('close'));
     return closeBtn;
   }
@@ -467,6 +494,9 @@
     });
   }
 
+  const OPEN_ICON =
+    '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
+
   /**
    * Create open in new tab button for modal
    * @param {HTMLImageElement} img - Image element
@@ -475,11 +505,8 @@
   function createNewTabButton(img) {
     const newTabBtn = document.createElement('button');
     newTabBtn.className = 'thumbnail-modal-open thumbnail-modal-action-btn yp-settings-close';
-    window.YouTubeUtils.renderTemplateClone(
-      newTabBtn,
-      `\n            <svg fill="currentColor" viewBox="0 0 24 24" width="18" height="18" xmlns="http://www.w3.org/2000/svg" stroke="currentColor">\n        <g id="SVGRepo_bgCarrier" stroke-width="0"></g>\n        <g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round"></g>\n        <g id="SVGRepo_iconCarrier"><path d="M14.293,9.707a1,1,0,0,1,0-1.414L18.586,4H16a1,1,0,0,1,0-2h5a1,1,0,0,1,1,1V8a1,1,0,0,1-2,0V5.414L15.707,9.707a1,1,0,0,1-1.414,0ZM3,22H8a1,1,0,0,0,0-2H5.414l4.293-4.293a1,1,0,0,0-1.414-1.414L4,18.586V16a1,1,0,0,0-2,0v5A1,1,0,0,0,3,22Z"></path></g>\n      </svg>\n        `
-    );
-    newTabBtn.title = t('clickToOpen');
+    window.YouTubeUtils.renderTemplateClone(newTabBtn, OPEN_ICON);
+    newTabBtn.setAttribute('data-yp-tip', t('clickToOpen'));
     newTabBtn.setAttribute('aria-label', t('clickToOpen'));
     modalScope?.listen(newTabBtn, 'click', (/** @type {Event} */ e) => {
       e.preventDefault();
@@ -490,7 +517,6 @@
   }
 
   /**
-   * Download image as blob
    * @param {string} imgSrc - Image source URL
    * @returns {Promise<void>}
    */
@@ -525,7 +551,6 @@
   }
 
   /**
-   * Create download button for modal
    * @param {HTMLImageElement} img - Image element
    * @returns {HTMLButtonElement} Download button
    */
@@ -534,45 +559,30 @@
     downloadBtn.className = 'thumbnail-modal-download thumbnail-modal-action-btn yp-settings-close';
     window.YouTubeUtils.renderTemplateClone(
       downloadBtn,
-      `\n            <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path opacity="0.5" d="M3 15C3 17.8284 3 19.2426 3.87868 20.1213C4.75736 21 6.17157 21 9 21H15C17.8284 21 19.2426 21 20.1213 20.1213C21 19.2426 21 17.8284 21 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path> <path d="M12 3V16M12 16L16 11.625M12 16L8 11.625" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg>\n        `
+      `\n            <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 15C3 17.8284 3 19.2426 3.87868 20.1213C4.75736 21 6.17157 21 9 21H15C17.8284 21 19.2426 21 20.1213 20.1213C21 19.2426 21 17.8284 21 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path> <path d="M12 3V16M12 16L16 11.625M12 16L8 11.625" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg>\n        `
     );
-    downloadBtn.title = t('download');
+    downloadBtn.setAttribute('data-yp-tip', t('download'));
     downloadBtn.setAttribute('aria-label', t('download'));
     attachImageDownloadBehavior(downloadBtn, img);
     return downloadBtn;
   }
 
   /**
-   * Escape closes the modal.
-   * @param {() => void} close
-   */
-  function setupModalKeyboard(close) {
-    modalScope?.listen(
-      window,
-      'keydown',
-      (/** @type {Event} */ e) => {
-        if (e instanceof KeyboardEvent && e.key === 'Escape') close();
-      },
-      { capture: true }
-    );
-  }
-
-  /**
-   * Setup modal image error handler
    * @param {HTMLImageElement} img - Image element
    * @param {HTMLElement} content - Content container
    */
   function setupImageErrorHandler(img, content) {
     modalScope?.listen(img, 'error', () => {
       const err = document.createElement('div');
+      err.className = 'thumbnail-modal-error';
+      err.setAttribute('role', 'alert');
       err.textContent = t('thumbnailLoadFailed');
-      err.style.color = 'white';
+      content.classList.add('is-failed');
       content.appendChild(err);
     });
   }
 
   /**
-   * Create Classic mode header
    * @param {string} badgeText
    * @param {HTMLImageElement} img
    * @returns {{ classicHeader: HTMLElement, resSpan: HTMLElement, classicCloseBtn: HTMLButtonElement }}
@@ -599,7 +609,7 @@
 
     const classicDownloadBtn = document.createElement('button');
     classicDownloadBtn.className = 'thumbnail-classic-btn thumbnail-classic-download-btn';
-    classicDownloadBtn.title = t('download') || 'Download';
+    classicDownloadBtn.setAttribute('data-yp-tip', t('download') || 'Download');
     classicDownloadBtn.setAttribute('aria-label', t('download') || 'Download');
     window.YouTubeUtils.renderTemplateClone(
       classicDownloadBtn,
@@ -609,12 +619,9 @@
 
     const classicOpenBtn = document.createElement('button');
     classicOpenBtn.className = 'thumbnail-classic-btn thumbnail-classic-open-btn';
-    classicOpenBtn.title = t('clickToOpen') || 'Open in new tab';
+    classicOpenBtn.setAttribute('data-yp-tip', t('clickToOpen') || 'Open in new tab');
     classicOpenBtn.setAttribute('aria-label', t('clickToOpen') || 'Open in new tab');
-    window.YouTubeUtils.renderTemplateClone(
-      classicOpenBtn,
-      `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`
-    );
+    window.YouTubeUtils.renderTemplateClone(classicOpenBtn, OPEN_ICON);
     modalScope?.listen(classicOpenBtn, 'click', (/** @type {Event} */ e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -623,7 +630,7 @@
 
     const classicCloseBtn = document.createElement('button');
     classicCloseBtn.className = 'thumbnail-classic-btn thumbnail-classic-close-btn';
-    classicCloseBtn.title = t('closeButton') || t('close') || 'Close';
+    classicCloseBtn.setAttribute('data-yp-tip', t('closeButton') || t('close') || 'Close');
     classicCloseBtn.setAttribute('aria-label', t('closeButton') || t('close') || 'Close');
     window.YouTubeUtils.renderTemplateClone(
       classicCloseBtn,
@@ -647,11 +654,12 @@
    */
   function createVisionTopPill(badgeText) {
     const visionTopPill = document.createElement('div');
-    visionTopPill.className = 'vision-top-pill vision-pill-left';
+    visionTopPill.className = 'vision-top-pill';
     const visionBadge = document.createElement('span');
-    visionBadge.className = 'vision-top-pill-red';
+    visionBadge.className = 'vision-top-pill-name';
     visionBadge.textContent = badgeText;
     const visionResText = document.createElement('span');
+    visionResText.className = 'vision-top-pill-size';
     visionTopPill.appendChild(visionBadge);
     visionTopPill.appendChild(visionResText);
     return { visionTopPill, visionResText };
@@ -660,9 +668,11 @@
   /**
    * Show image in modal with error handling and security
    * @param {string} url - Image URL to display
+   * @param {Element | null} [anchor] - Dock button the window grows out of
+   * @param {HTMLImageElement | null} [picture] - The image at `url`, already loaded
    * @returns {void}
    */
-  function showImageModal(url) {
+  function showImageModal(url, anchor, picture) {
     if (!thumbCtx) return;
     if (!validateModalUrl(url)) return;
 
@@ -671,16 +681,14 @@
     modalScope = thumbCtx.scope();
     const scope = modalScope;
 
-    const overlay = document.createElement('div');
-    overlay.className = 'thumbnail-modal-overlay yp-modal-overlay';
-    overlay.setAttribute('role', 'dialog');
-    overlay.setAttribute('aria-modal', 'true');
-    overlay.setAttribute('aria-label', t('thumbnailPreview'));
+    const dialog = document.createElement('dialog');
+    dialog.className = 'thumbnail-modal-overlay yp-modal-dialog';
+    dialog.setAttribute('aria-label', t('thumbnailPreview'));
 
     const content = document.createElement('div');
-    content.className = 'thumbnail-modal-content yp-modal-content';
+    content.className = 'thumbnail-modal-content yp-mat-thick';
 
-    const img = createModalImage(url);
+    const img = createModalImage(url, picture);
 
     const optionsDiv = document.createElement('div');
     optionsDiv.className = 'thumbnail-modal-options';
@@ -690,7 +698,7 @@
     const badgeText =
       !badgeRaw || badgeRaw.startsWith('thumbnailBadge')
         ? isMaxRes
-          ? '4K UHD'
+          ? 'MaxRes'
           : 'HD Preview'
         : badgeRaw;
 
@@ -723,23 +731,34 @@
     const actionsDiv = document.createElement('div');
     actionsDiv.className = 'thumbnail-modal-actions';
 
-    actionsDiv.appendChild(closeBtn);
-    actionsDiv.appendChild(newTabBtn);
     actionsDiv.appendChild(downloadBtn);
+    actionsDiv.appendChild(newTabBtn);
+    actionsDiv.appendChild(closeBtn);
 
     wrapper.appendChild(visionTopPill);
     wrapper.appendChild(content);
     wrapper.appendChild(actionsDiv);
-    overlay.appendChild(wrapper);
+    dialog.appendChild(wrapper);
 
-    scope.own(overlay);
-    const closeOverlay = () => {
-      scope.dispose();
+    scope.own(dialog);
+    // Every exit (Escape, backdrop, both close buttons) lands on `close`, so
+    // the dialog disposes exactly once.
+    modalScope.listen(dialog, 'close', () => {
       if (modalScope === scope) modalScope = null;
+      scope.dispose();
+      dialog.remove();
+    });
+    const closeOverlay = () => {
+      const motion = window.YouTubePlusMotion;
+      if (motion?.dismiss) motion.dismiss(dialog, null, wrapper);
+      else if (dialog.open) dialog.close();
     };
+    modalScope.listen(dialog, 'cancel', (/** @type {Event} */ e) =>
+      window.YouTubePlusMotion?.dismiss?.(dialog, e, wrapper)
+    );
 
-    modalScope.listen(overlay, 'click', (/** @type {Event} */ { target }) => {
-      if (target === overlay) closeOverlay();
+    modalScope.listen(dialog, 'click', (/** @type {Event} */ { target }) => {
+      if (target === dialog) closeOverlay();
     });
     modalScope.listen(closeBtn, 'click', (/** @type {Event} */ e) => {
       e.preventDefault();
@@ -752,18 +771,15 @@
       closeOverlay();
     });
 
-    setupModalKeyboard(closeOverlay);
     setupImageErrorHandler(img, content);
 
-    document.body.appendChild(overlay);
-
-    // Focus trap and initial focus
-    scope.frame(() => {
-      const focusTarget = overlay.querySelector('button, [tabindex="0"]');
-      if (focusTarget) /** @type {HTMLElement} */ (focusTarget).focus();
-    });
-    const removeTrap = window.YouTubePlusModalHandlers?.createFocusTrap?.(overlay);
-    if (removeTrap) scope.onDispose(removeTrap);
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    const motion = window.YouTubePlusMotion;
+    // The dialog's own CSS fade would run beside it and switch the glass off.
+    if (anchor) motion?.stop(dialog, { css: true });
+    motion?.enter(anchor ? wrapper : dialog, 'modal', anchor);
+    closeBtn.focus();
   }
 
   let thumbnailPreviewCurrentVideoId = '';
@@ -771,14 +787,6 @@
   let thumbnailInsertionAttempts = 0;
   const MAX_ATTEMPTS = 10;
   const RETRY_DELAY = 500;
-
-  /**
-   * Get current video ID from URL
-   * @returns {string|null} Video ID or null
-   */
-  function getCurrentVideoId() {
-    return U.getVideoIdFromLocation();
-  }
 
   /**
    * Remove old thumbnail button/overlay
@@ -792,7 +800,7 @@
 
   /**
    * Check if thumbnail update should be skipped
-   * @param {string|null} newVideoId - New video ID
+   * @param {string|null} newVideoId
    * @returns {boolean} True if should skip
    */
   function shouldSkipThumbnailUpdate(newVideoId) {
@@ -855,7 +863,7 @@
 
   /**
    * Create thumbnail button for player controls bar
-   * @param {string} videoId - Video ID
+   * @param {string} videoId
    * @returns {HTMLElement} Created button element
    */
   function createPlayerThumbnailButton(videoId) {
@@ -864,7 +872,7 @@
     button.className = 'ytp-button yp-thumbnail-button';
     button.id = 'thumbnailPreview-player-button';
     button.dataset.videoId = videoId;
-    button.setAttribute('title', t('showThumbnailPreview') || 'Show Thumbnail');
+    button.setAttribute('data-yp-tip', t('showThumbnailPreview') || 'Show Thumbnail');
     button.setAttribute('aria-label', t('showThumbnailPreview') || 'Show Thumbnail');
 
     const svg = document.createElementNS(SVG_NS, 'svg');
@@ -938,7 +946,7 @@
     if (!thumbCtx) return;
     if (!(window.YouTubeUtils?.isWatchPage?.(window.location.href) ?? false)) return;
 
-    const newVideoId = getCurrentVideoId();
+    const newVideoId = U.getVideoIdFromLocation();
 
     if (newVideoId !== thumbnailPreviewCurrentVideoId) {
       thumbnailPreviewClosed = false;
@@ -961,7 +969,6 @@
 
     const svg = document.createElementNS(SVG_NS, 'svg');
     applySvgIconBaseAttrs(svg);
-    /** @type {SVGElement} */ (svg).style.transition = 'stroke 0.2s ease';
 
     const mainRect = document.createElementNS(SVG_NS, 'rect');
     mainRect.setAttribute('width', '18');
@@ -995,14 +1002,15 @@
         container.closest('[class*="shortsLockupViewModelHost"]') ||
         container.querySelector('a[href*="/shorts/"]');
 
-      await openThumbnail(videoId, !!isShorts, overlay);
+      // YouTube recycles cards: open what this one shows now.
+      const current = extractVideoInfo(container).videoId || extractShortsInfo(container).videoId;
+      await openThumbnail(current || videoId, !!isShorts, overlay);
     };
 
     return overlay;
   }
 
   /**
-   * Find thumbnail container from image
    * @param {HTMLImageElement} img - Image element
    * @returns {HTMLElement|null} Thumbnail container
    */
@@ -1013,7 +1021,6 @@
   }
 
   /**
-   * Find thumbnail container for shorts
    * @param {HTMLImageElement | null} shortsImg - Shorts image
    * @returns {HTMLElement|null} Thumbnail container
    */
@@ -1066,13 +1073,25 @@
   /**
    * Mark a YouTube element as an overlay host. The stylesheet shows the
    * overlay on hover; a static host becomes relative so the overlay can be
-   * positioned, and is switched back when the feature stops.
+   * positioned, and is switched back when the feature stops. The position is
+   * settled at the end of the pass (`settleHosts`).
    * @param {HTMLElement} host
    */
   function markHost(host) {
     if (host.hasAttribute(HOST_ATTR)) return;
     host.setAttribute(HOST_ATTR, '');
-    if (getComputedStyle(host).position === 'static') {
+    unsettledHosts.push(host);
+  }
+
+  /** Hosts marked in this pass. @type {HTMLElement[]} */
+  let unsettledHosts = [];
+
+  /** Read every position first, then write: one style pass for all new cards. */
+  function settleHosts() {
+    const hosts = unsettledHosts;
+    unsettledHosts = [];
+    const fixed = hosts.filter(host => getComputedStyle(host).position === 'static');
+    for (const host of fixed) {
       host.style.position = 'relative';
       host.setAttribute(HOST_POSITION_ATTR, '');
     }
@@ -1091,7 +1110,6 @@
   }
 
   /**
-   * Add thumbnail overlay to container
    * @param {HTMLElement} container - Container element
    * @returns {void}
    */
@@ -1121,7 +1139,6 @@
 
     const svg = document.createElementNS(SVG_NS, 'svg');
     applySvgIconBaseAttrs(svg);
-    /** @type {SVGElement} */ (svg).style.transition = 'stroke 0.2s ease';
 
     const circle = document.createElementNS(SVG_NS, 'circle');
     circle.setAttribute('cx', '12');
@@ -1196,7 +1213,6 @@
 
     const svg = document.createElementNS(SVG_NS, 'svg');
     applySvgIconBaseAttrs(svg);
-    /** @type {SVGElement} */ (svg).style.transition = 'stroke 0.2s ease';
     appendViewerIconShapes_(svg, {
       rx: '2',
       circleCx: '9',
@@ -1216,6 +1232,8 @@
     if (!thumbCtx) return;
     const container = img.parentElement;
     if (!container || container.querySelector('.banner-overlay')) return;
+    // The viewer shows the same picture: no viewer button inside the viewer.
+    if (container.closest('.thumbnail-modal-wrapper')) return;
 
     markHost(container);
 
@@ -1281,6 +1299,7 @@
         processBanners(node);
       }
     }
+    settleHosts();
     // The watch-page insert is per-video guarded; batches refresh it too.
     addOrUpdateThumbnailImage();
   }
@@ -1297,7 +1316,7 @@
       // Проверяем, что это действительно аватар (квадратное изображение)
       const isAvatar = img.naturalWidth > 0 && img.naturalWidth === img.naturalHeight;
 
-      if (isAvatar || img.src.includes('ggpht.com')) {
+      if (isAvatar || AVATAR_CDN_URL.test(img.src)) {
         addAvatarOverlay(img);
       }
     }
@@ -1333,6 +1352,7 @@
     processThumbnails();
     processAvatars();
     processBanners();
+    settleHosts();
     addOrUpdateThumbnailImage();
   }
 
@@ -1402,11 +1422,7 @@
     }
 
     const onNavigate = () => scheduleProcessAll(120);
-    ctx.listen(window, 'yt-navigate-finish', onNavigate);
-    ctx.listen(window, 'yp-history-navigate', onNavigate);
-    ctx.listen(window, 'popstate', onNavigate);
-    // LazyLoader dispatches yp:nav-refresh after every SPA navigation.
-    ctx.listen(window, 'yp:nav-refresh', () => scheduleProcessAll(0));
+    ctx.onNavigate(onNavigate);
   }
 
   const thumbnailFeature = window.YouTubePlusFeatureRegistry?.FeatureLifecycle?.define?.({
@@ -1414,10 +1430,7 @@
     settingsKey: 'enableThumbnail',
     start(/** @type {YouTubePlusFeatureContext} */ ctx) {
       thumbCtx = ctx;
-      ctx.style(
-        'thumbnail-overlay-styles',
-        window.YouTubePlusDesignSystem?.getStyle?.('thumbnail-overlay-styles') || ''
-      );
+      ctx.style('thumbnail', window.YouTubePlusDesignSystem?.getStyle?.('thumbnail') || '');
       watchPage(ctx);
       // Late-loaded nodes get two spaced passes after the first one.
       scheduleProcessAll(0);
@@ -1440,7 +1453,6 @@
   });
 
   const YouTubePlusThumbnail = {
-    getShortsThumbnailUrls,
     showImageModal,
     registerDockButtonListener,
   };
@@ -1448,13 +1460,15 @@
   window.YouTubePlusThumbnail = YouTubePlusThumbnail;
 
   // Test-only surface: internal entry points live here, not on the facade root.
-  U?.exposeTestHooks?.(YouTubePlusThumbnail, {
+  // @test-only:start
+  U?.exposeTestHooks?.('YouTubePlusThumbnail', {
     extractVideoId,
     extractShortsId,
     getVideoThumbnailUrls,
   });
+  // @test-only:end
 
-  // --- FeatureRegistry descriptor: thumbnail (Vision dock surface) ---
+  // FeatureRegistry descriptor: thumbnail (Vision dock surface)
   const descThumbnailIconSVG =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3" ry="3"/><circle cx="8.5" cy="8.5" r="1.5" fill="currentColor"/><polyline points="21 15 16 10 5 21"/></svg>';
 
@@ -1482,7 +1496,7 @@
         btn.id = 'yp-vision-thumbnail-btn';
         btn.className = 'vision-dock-btn yp-thumbnail-button';
         const title = U?.t?.('showThumbnailPreview') || 'Thumbnail';
-        btn.setAttribute('title', title);
+        btn.setAttribute('data-yp-tip', title);
         btn.setAttribute('aria-label', title);
         btn.setAttribute('tabindex', '0');
         btn.setAttribute('role', 'button');

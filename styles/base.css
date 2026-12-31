@@ -1,0 +1,245 @@
+/* base $ Notifications, settings button and core shell */
+
+.youtube-enhancer-notification-container {
+  /* Top layer via popover=manual; a popover resets `inset` and paints its own
+     border, background, colour and overflow, so all of that is reset here. */
+  inset: auto;
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+  max-width: calc(100% - 32px);
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0 16px;
+  margin: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  overflow: visible;
+}
+
+.youtube-enhancer-notification {
+  /* The container owns the top layer and the stacking; a notification is a row. */
+  position: relative;
+  max-width: 700px;
+  width: auto;
+  background: var(--yp-mat-bg);
+  color: var(--yp-text-1);
+  padding: 8px 14px;
+  font-size: 13px;
+  border-radius: var(--yp-r-md);
+  box-shadow: var(--yp-mat-shadow);
+  border: 1px solid var(--yp-mat-line);
+  font-weight: 500;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events:auto
+}
+
+/* Hover highlight (YouTubePlusMotion.highlight): one marker per container.
+   Created regardless of the animations setting, so its layout lives here;
+   only its movement depends on motion. YouTube's own hover background is
+   suppressed only inside a container that has one. */
+:where(.yp-hl-host) {
+  position: relative;
+}
+
+.yp-hl {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  background: var(--yp-fill-2);
+  border-radius: var(--yp-r-sm);
+  contain: layout paint;
+}
+
+/* Glass theme: the guide drawer (☰) is the same material. YouTube paints it
+   on both the drawer and #guide-content, so the inner fill is cleared. */
+html[data-yp-style="glass"] tp-yt-app-drawer#guide #contentContainer {
+  background: var(--yp-mat-bg);
+  backdrop-filter: var(--yp-mat-blur);
+  box-shadow: inset -1px 0 0 var(--yp-mat-line);
+}
+
+html[data-yp-style="glass"] tp-yt-app-drawer#guide #guide-content {
+  background: transparent;
+}
+
+/* Glass theme: the masthead header uses the same material (--yp-mat-bg /
+   --yp-mat-blur) on its background layer while clearing nested YouTube fills
+   so translucent glass does not double-stack and immersive search stays
+   outside any backdrop-filter ancestor. Solid keeps YouTube's native header. */
+html[data-yp-style="glass"] #masthead-container,
+html[data-yp-style="glass"] ytd-masthead,
+html[data-yp-style="glass"] #masthead {
+  --ytd-masthead-background: transparent;
+}
+
+html[data-yp-style="glass"] ytd-masthead#masthead > #background.ytd-masthead,
+html[data-yp-style="glass"] ytd-masthead > #background.ytd-masthead,
+html[data-yp-style="glass"] ytd-masthead:not(:has(> #background)) {
+  background: var(--yp-mat-bg);
+  background-color: var(--yp-mat-bg);
+  backdrop-filter: var(--yp-mat-blur);
+  box-shadow: inset 0 -1px 0 var(--yp-mat-line);
+  opacity: 1;
+}
+
+html[data-yp-style="glass"] #masthead-container,
+html[data-yp-style="glass"] ytd-masthead:has(> #background),
+html[data-yp-style="glass"] ytd-masthead #container,
+html[data-yp-style="glass"] ytd-masthead #contentContainer,
+html[data-yp-style="glass"] ytd-masthead #end,
+html[data-yp-style="glass"] ytd-masthead #start,
+html[data-yp-style="glass"] ytd-masthead #center,
+html[data-yp-style="glass"] ytd-masthead #background-content,
+html[data-yp-style="glass"] ytd-masthead #frosted-glass,
+html[data-yp-style="glass"] ytd-masthead tp-yt-app-header-layout,
+html[data-yp-style="glass"] ytd-topbar-logo-renderer,
+html[data-yp-style="glass"] ytd-app #masthead-container,
+html[data-yp-style="glass"] tp-yt-app-header-layout #masthead-container,
+html[data-yp-style="glass"] ytd-app #frosted-glass.ytd-app,
+html[data-yp-style="glass"] #frosted-glass {
+  background: transparent;
+  background-color: transparent;
+  box-shadow: none;
+}
+
+html[data-yp-style="glass"] ytd-app #frosted-glass.ytd-app,
+html[data-yp-style="glass"] #frosted-glass {
+  backdrop-filter: none;
+}
+
+/* One highlight per box: the moving marker. YouTube's touch layer is the hover
+   of its newer rows. */
+[data-yp-hl] :is(
+  ytd-menu-service-item-renderer,
+  ytd-compact-link-renderer,
+  ytd-guide-entry-renderer,
+  ytd-mini-guide-entry-renderer,
+  tp-yt-paper-item,
+  .ytp-menuitem,
+  ytd-searchbox-suggestion-renderer,
+  .tab-btn,
+  .glass-dropdown__item:not([aria-selected="true"])
+):hover,
+[data-yp-hl] .ytLightTouchFeedbackShapeHoverOverlay {
+  background-color: transparent !important;
+}
+
+.yp-settings-button {
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  flex: 0 0 auto;
+  background: transparent;
+  border: none;
+  color: var(--yp-text-1);
+  cursor: pointer;
+  padding: 8px;
+  margin: 0 4px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  align-self: center;
+  transition: background-color var(--yp-dur-3) var(--yp-ease), transform var(--yp-dur-3) var(--yp-ease);
+}
+
+.yp-settings-button svg {
+  width: 24px;
+  height: 24px;
+  display:block
+}
+
+.yp-settings-button:hover {
+  transform: rotate(30deg);
+  background:var(--yp-mat-bg)
+}
+
+ytmusic-nav-bar .yp-settings-button {
+  color:var(--ytmusic-color-icon-active,#fff)
+}
+
+ytcp-header .yp-settings-button {
+  color:var(--ytcp-icon-color,#606060)
+}
+
+.yp-settings-button--floating {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 100001;
+  margin-right: 0;
+  padding: 10px;
+  border-radius: 999px;
+  
+  }
+
+.yp-settings-button--floating:hover {
+  transform:translateY(-2px) rotate(30deg)
+}
+
+/* Shared inline SVG icons: the markup carries the stroke family, this only
+   keeps them aligned with the surrounding label. */
+.yp-icon {
+  display: inline-block;
+  flex: none;
+  vertical-align: -0.15em;
+  pointer-events: none;
+}
+
+.yp-icon-heart {
+  color: var(--yp-accent);
+}
+
+@media(max-width:768px) {
+  .yp-settings-button--floating {
+    right: 12px;
+    bottom: 12px;
+    padding:8px
+  }
+
+}
+
+.ytSearchboxComponentInputBox {
+  background:transparent
+}
+
+.yp-notification-action {
+  padding: 4px 12px;
+  background: var(--yp-fill-2);
+  border: 1px solid var(--yp-mat-line);
+  border-radius: var(--yp-r-xs);
+  color: var(--yp-text-1);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Time left on a toast. */
+.youtube-enhancer-notification {
+  overflow: hidden;
+}
+
+.yp-toast-countdown {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--yp-accent);
+  transform-origin: left center;
+  pointer-events: none;
+}

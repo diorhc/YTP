@@ -5,9 +5,108 @@
 // on (see U.exposeTestHooks); release pages never receive them.
 window.__YTP_TEST_HOOKS__ = true;
 
+// The page-realm Tabview core travels as text; build.js inlines it from
+// src/tabview.js and the harness seeds the same global from the same file
+// (scripts/tabview-source.js), so tests inject identical bytes.
+window.__YTP_TABVIEW_CORE_SOURCE__ = require('../scripts/tabview-source').readTabviewCoreSource();
+
+// Stand-in for utils.exposeTestHooks for suites that replace window.YouTubeUtils
+// with a trimmed double. Mirrors the real gate and the name form.
+global.ytpExposeTestHooks = (facadeName, hooks) => {
+  if (window.__YTP_TEST_HOOKS__ !== true || !hooks || typeof facadeName !== 'string') return;
+  /** @type {Record<string, Record<string, unknown>>} */
+  const registry = /** @type {unknown} */ (window);
+  const facade = (registry[facadeName] ||= {});
+  /** @type {{ testHooks?: unknown }} */ (facade).testHooks = hooks;
+  Object.assign(facade, hooks);
+};
+
 const { TextEncoder, TextDecoder } = require('node:util');
 if (!global.TextEncoder) global.TextEncoder = TextEncoder;
 if (!global.TextDecoder) global.TextDecoder = TextDecoder;
+
+// jsdom implements neither <dialog> modality nor the popover API. The shims
+// mirror only the state changes production code and tests observe: the `open`
+// flag, the focus capture/restore a modal dialog performs, and the popover-open
+// attribute. Esc, Tab containment and inertness stay browser behaviour and are
+// covered by the browser suite.
+if (window.HTMLDialogElement && !window.HTMLDialogElement.prototype.showModal) {
+  window.HTMLDialogElement.prototype.showModal = function showModal() {
+    this.__ytpFocusReturn = document.activeElement;
+    this.setAttribute('open', '');
+  };
+  window.HTMLDialogElement.prototype.close = function close() {
+    if (!this.hasAttribute('open')) return;
+    this.removeAttribute('open');
+    this.dispatchEvent(new window.Event('close'));
+    const back = this.__ytpFocusReturn;
+    this.__ytpFocusReturn = null;
+    if (back && back.isConnected && typeof back.focus === 'function') {
+      try {
+        back.focus();
+      } catch (_e) {
+        // The browser restores focus best-effort; jsdom mirrors that.
+      }
+    }
+  };
+
+  // Native modality closes the topmost dialog on Escape. jsdom has neither, so
+  // the shim reproduces that single observable step for unit tests; Tab
+  // containment and inertness stay browser behaviour covered by e2e.
+  window.addEventListener(
+    'keydown',
+    event => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const open = document.querySelectorAll('dialog[open]');
+      const top = open[open.length - 1];
+      if (!(top instanceof window.HTMLDialogElement)) return;
+      if (top.dispatchEvent(new window.Event('cancel', { cancelable: true }))) top.close();
+    },
+    true
+  );
+}
+if (!window.HTMLElement.prototype.showPopover) {
+  const popovers = new WeakSet();
+  const nativeMatches = window.Element.prototype.matches;
+  window.Element.prototype.matches = function matches(selector) {
+    if (selector === ':popover-open') return this.hasAttribute('popover-open');
+    return nativeMatches.call(this, selector);
+  };
+  window.HTMLElement.prototype.showPopover = function showPopover() {
+    popovers.add(this);
+    this.setAttribute('popover-open', '');
+    const event = new window.Event('toggle');
+    event.newState = 'open';
+    this.dispatchEvent(event);
+  };
+  window.HTMLElement.prototype.hidePopover = function hidePopover() {
+    popovers.delete(this);
+    this.removeAttribute('popover-open');
+    const event = new window.Event('toggle');
+    event.newState = 'closed';
+    this.dispatchEvent(event);
+  };
+  window.HTMLElement.prototype.togglePopover = function togglePopover(force) {
+    if (force === undefined) force = !popovers.has(this);
+    if (force) this.showPopover();
+    else this.hidePopover();
+    return force;
+  };
+}
+
+// Unit tests run modules directly instead of the built bundle, so the current
+// styles/*.css are exposed as the dev-build globals the design system reads.
+const testStyleBundlesPath = require('node:path').resolve(
+  __dirname,
+  '..',
+  'styles',
+  'bundles.json'
+);
+const testStyleBundles = require('node:fs').existsSync(testStyleBundlesPath)
+  ? JSON.parse(require('node:fs').readFileSync(testStyleBundlesPath, 'utf8'))
+  : {};
+globalThis.__YouTubePlusEmbeddedStyles__ = testStyleBundles;
+globalThis.__YouTubePlusKnownStyleIds__ = `|${Object.keys(testStyleBundles).join('|')}|`;
 
 // Mock browser APIs
 global.localStorage = {
@@ -246,6 +345,183 @@ if (typeof globalThis.AbortController === 'undefined') {
 // the module, so per-suite behavior is unaffected.
 require('../src/cleanup-manager.js');
 
+// Test-realm mirror of the src/utils.js navigation dispatcher. Runtime modules
+// react to the single 'yp-navigate' event, but a suite that stubs YouTubeUtils
+// never loads that dispatcher, so the events a test dispatches are translated
+// here: the raw YouTube lifecycle names (only while the real dispatcher is
+// absent) and the 'yp-history-navigate' compatibility event.
+
+/** Subscriptions created by {@link globalThis.ytpOnNavigate}. */
+const directNavSubscribers = new Set();
+
+/** Hotkey contexts created by {@link globalThis.ytpMakeHotkeyContext}. */
+const testHotkeyContexts = new Set();
+
+/**
+ * Minimal stand-in for the hotkey dispatcher in feature-registry.js, for
+ * context doubles in suites that never load that module: one capture-phase
+ * keydown listener, `key` plus exact modifiers, text fields skipped. Disposed
+ * between tests so a module instance from an earlier test cannot react.
+ * @returns {{ hotkey: (combo: unknown, fn: (event: KeyboardEvent) => void, opts?: unknown) => () => void, dispose: () => void }}
+ */
+globalThis.ytpMakeHotkeyContext = () => {
+  const entries = new Map();
+  let seq = 0;
+  /** @type {EventListener | null} */
+  let listener = null;
+  const onKeydown = /** @type {EventListener} */ (
+    event => {
+      const e = /** @type {KeyboardEvent} */ (event);
+      if (typeof e.key !== 'string') return;
+      const keyUpper = e.key.toUpperCase();
+      const target = e.target instanceof Element ? e.target : null;
+      const focused = typeof document !== 'undefined' ? document.activeElement : null;
+      const editable = Boolean(
+        target?.closest?.(
+          'input, textarea, select, [contenteditable]:not([contenteditable="false"]), ytd-searchbox, ytd-commentbox'
+        ) ||
+          /** @type {Element | null} */ (focused)?.closest?.(
+            'input, textarea, select, [contenteditable]:not([contenteditable="false"]), ytd-searchbox, ytd-commentbox'
+          )
+      );
+      for (const entry of entries.values()) {
+        const combo = entry.resolve();
+        if (!combo) continue;
+        const keys = Array.isArray(combo.key) ? combo.key : [combo.key];
+        if (!keys.some(k => String(k).toUpperCase() === keyUpper)) continue;
+        if (
+          Boolean(e.ctrlKey) !== Boolean(combo.ctrlKey) ||
+          Boolean(e.altKey) !== Boolean(combo.altKey) ||
+          Boolean(e.shiftKey) !== Boolean(combo.shiftKey) ||
+          Boolean(e.metaKey) !== Boolean(combo.metaKey)
+        ) {
+          continue;
+        }
+        if (editable) continue;
+        e.preventDefault();
+        entry.fn(e);
+      }
+    }
+  );
+  const context = {
+    hotkey: (combo, fn) => {
+      if (typeof fn !== 'function') return () => undefined;
+      const id = `test-hotkey-${++seq}`;
+      entries.set(id, {
+        resolve: typeof combo === 'function' ? combo : () => combo,
+        fn: /** @type {(event: KeyboardEvent) => void} */ (fn),
+      });
+      if (!listener) {
+        listener = onKeydown;
+        document.addEventListener('keydown', listener, true);
+      }
+      return () => {
+        entries.delete(id);
+      };
+    },
+    dispose: () => {
+      entries.clear();
+      if (listener) {
+        document.removeEventListener('keydown', listener, true);
+        listener = null;
+      }
+    },
+  };
+  testHotkeyContexts.add(context);
+  return context;
+};
+
+/**
+ * Phase-filtered subscription to the single navigation event, mirroring
+ * `FeatureScope.onNavigate` for feature-context doubles and utils stubs.
+ * Listeners are dropped between tests so a module instance from an earlier
+ * test cannot react to a later one.
+ * @param {(detail: object | undefined) => void} fn
+ * @param {{ phase?: 'start' | 'finish' | 'all' }} [opts]
+ * @returns {() => void}
+ */
+globalThis.ytpOnNavigate = (fn, opts) => {
+  const phase = opts?.phase || 'finish';
+  const handler = event => {
+    if (phase === 'all' || event?.detail?.phase === phase) fn(event?.detail);
+  };
+  directNavSubscribers.add(handler);
+  window.addEventListener('yp-navigate', handler);
+  return () => {
+    directNavSubscribers.delete(handler);
+    window.removeEventListener('yp-navigate', handler);
+  };
+};
+
+/**
+ * Same contract, but registered through a context double's own `listen` so its
+ * teardown bookkeeping releases the subscription like any other listener.
+ * @param {(target: EventTarget, type: string, handler: EventListener, opts?: object) => unknown} listen
+ * @param {(detail: object | undefined) => void} fn
+ * @param {{ phase?: 'start' | 'finish' | 'all' }} [opts]
+ * @returns {unknown}
+ */
+globalThis.ytpCtxOnNavigate = (listen, fn, opts) => {
+  const phase = opts?.phase || 'finish';
+  return listen(
+    window,
+    'yp-navigate',
+    event => {
+      if (phase === 'all' || event?.detail?.phase === phase) fn(event?.detail);
+    },
+    { passive: true }
+  );
+};
+
+// Source modules build their logS from this window factory. It resolves the
+// sink per call so a test that swaps window.YouTubeUtils for a stub still
+// receives the suppressed error.
+if (typeof window.YouTubePlusMakeLogS !== 'function') {
+  window.YouTubePlusMakeLogS = moduleName => {
+    const defaultLabel = moduleName || 'Utils';
+    return (error, label) => {
+      window.YouTubeUtils?.logSuppressed?.(error, label || defaultLabel);
+    };
+  };
+}
+
+// Test-realm stand-in for src/migrations.js. The real module publishes its
+// registry on window.YouTubeUtils, but a suite that swaps YouTubeUtils for a
+// trimmed double drops it; those suites add `migrations: global.ytpMigrations`
+// to that double. The key names come from the real inventory, so the double
+// cannot drift from src.
+const legacyKeyTable = (() => {
+  try {
+    return require('../scripts/check-legacy-keys').loadLegacyKeys();
+  } catch {
+    return [];
+  }
+})();
+
+const legacyKeyPatterns = Object.freeze(
+  Object.fromEntries(legacyKeyTable.map(key => [key.name, key.pattern]))
+);
+
+global.ytpMigrations = Object.freeze({
+  LEGACY_KEYS: legacyKeyPatterns,
+  MARKER_KEY: 'ytp_migrations_v1',
+  REGISTRY: Object.freeze([]),
+  /**
+   * @param {string} name
+   * @param {string | number} [id]
+   * @returns {string | null}
+   */
+  keyOf: (name, id) => {
+    const pattern = legacyKeyPatterns[name];
+    if (typeof pattern !== 'string') return null;
+    return pattern.includes('{id}')
+      ? pattern.replace('{id}', id == null ? '' : String(id))
+      : pattern;
+  },
+  runPending: () => false,
+  appliedIds: () => [],
+});
+
 // Mock console methods for cleaner test output
 global.console = {
   ...console,
@@ -405,6 +681,24 @@ beforeEach(() => {
         localStorage.setItem(key, value);
         return true;
       },
+      readGmValue: key => {
+        const raw = localStorage.getItem(key);
+        if (raw === null) return null;
+        try {
+          return JSON.parse(raw);
+        } catch (_e) {
+          return null;
+        }
+      },
+      writeGmValue: (key, value) => {
+        localStorage.setItem(key, JSON.stringify(value));
+        return true;
+      },
+      capMapByUpdatedAt: (map, max) => {
+        if (map.size <= max) return;
+        const oldest = [...map.entries()].sort((a, b) => a[1].updatedAt - b[1].updatedAt);
+        for (const [id] of oldest.slice(0, map.size - max)) map.delete(id);
+      },
       removeRaw: key => {
         localStorage.removeItem(key);
       },
@@ -433,6 +727,13 @@ beforeEach(() => {
 // Mirrors the cleanup the audit (PR1) recommends; runs after every test.
 afterEach(() => {
   jest.resetModules();
+
+  // Drop navigation subscriptions a previous test's stubbed utils or context
+  // installed, so the next test's module instances are the only listeners.
+  for (const handler of directNavSubscribers) window.removeEventListener('yp-navigate', handler);
+  directNavSubscribers.clear();
+  for (const context of testHotkeyContexts) context.dispose();
+  testHotkeyContexts.clear();
 
   // Drop every canonical facade (window.YouTubePlus<Feature>) and the legacy
   // aliases (YouTubeUtils, YouTubeStats, YouTubeMusic, YouTubeSafeDOM, …) so
@@ -468,6 +769,7 @@ afterEach(() => {
     'youtubePlusSettingsStore',
     'YouTubePlusCleanupManager',
     'youtubePlusCleanupManager',
+    'YouTubePlusMakeLogS',
   ];
   const keysToDelete = [...enumerableKeys, ...nonEnumerableKeys].filter(
     k => !settingsStoreKeys.includes(k)

@@ -200,7 +200,7 @@ describe('FeatureRegistry and Hosts', () => {
       expect(btn.id).toBe('yp-vision-screenshot-btn');
       expect(btn.className).toBe('ytp-button yp-screenshot-button');
       expect(btn.getAttribute('aria-label')).toBe('Take screenshot');
-      expect(btn.getAttribute('title')).toBe('Take screenshot');
+      expect(btn.getAttribute('data-yp-tip')).toBe('Take screenshot');
       expect(btn.innerHTML).toContain('<svg');
     });
 
@@ -271,10 +271,59 @@ describe('FeatureRegistry and Hosts', () => {
       const btn = dock.querySelector('#yp-vision-screenshot-btn');
       expect(btn).toBeTruthy();
       expect(btn.classList.contains('vision-dock-btn')).toBe(true);
-      expect(btn.getAttribute('title')).toBe('Take screenshot');
+      expect(btn.getAttribute('data-yp-tip')).toBe('Take screenshot');
+      expect(btn.getAttribute('aria-label')).toBe('Take screenshot');
+      expect(btn.hasAttribute('title')).toBe(false);
 
       btn.click();
       expect(genericDesc.command).toHaveBeenCalled();
+    });
+
+    test('one hover highlight per dock, released on unmount', () => {
+      const { VisionDockHost } = window.YouTubePlusFeatureRegistry;
+      const player = document.getElementById('movie_player');
+      const destroy = jest.fn();
+      const highlight = jest.fn(() => ({ destroy }));
+      Object.defineProperty(window, 'YouTubePlusMotion', {
+        configurable: true,
+        writable: true,
+        value: { live: () => true, highlight },
+      });
+      try {
+        const dock = VisionDockHost.mount(player);
+        expect(highlight).toHaveBeenCalledTimes(1);
+        expect(highlight).toHaveBeenCalledWith(dock, {
+          item: '.vision-dock-btn',
+          hover: true,
+        });
+
+        // A second mount reuses the same dock and its highlight.
+        VisionDockHost.mount(player);
+        expect(highlight).toHaveBeenCalledTimes(1);
+
+        VisionDockHost.unmount();
+        expect(destroy).toHaveBeenCalledTimes(1);
+      } finally {
+        delete window.YouTubePlusMotion;
+      }
+    });
+
+    test('no dock highlight while the motion layer is off', () => {
+      const { VisionDockHost } = window.YouTubePlusFeatureRegistry;
+      const player = document.getElementById('movie_player');
+      const highlight = jest.fn(() => ({ destroy: jest.fn() }));
+      Object.defineProperty(window, 'YouTubePlusMotion', {
+        configurable: true,
+        writable: true,
+        value: { live: () => false, highlight },
+      });
+      try {
+        const dock = VisionDockHost.mount(player);
+        expect(dock).toBeTruthy();
+        expect(highlight).not.toHaveBeenCalled();
+      } finally {
+        delete window.YouTubePlusMotion;
+      }
     });
 
     test('custom mountDock is called when descriptor defines it', () => {

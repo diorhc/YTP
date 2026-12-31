@@ -1,0 +1,137 @@
+/* thumbnail $ Full-size thumbnail viewer and overlay buttons */
+
+.thumbnail-modal-overlay{
+  /* <dialog> owns the top layer; the dialog box itself is the click surface
+     for ::backdrop clicks, so it stays padding-free and transparent. */
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow: auto;
+}
+
+.thumbnail-modal-overlay[open]{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.thumbnail-modal-overlay::backdrop{
+  background: var(--yp-scrim);
+}
+
+.thumbnail-modal-wrapper{
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.thumbnail-modal-content{
+  border-radius: 24px;
+  max-width: 820px;
+  max-height: 90vh;
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  
+  
+  padding: 0;
+}
+
+.thumbnail-modal-img{
+  max-width: 800px;
+  max-height: 68vh;
+  border-radius: 22px;
+  display: block;
+  background: #000;
+  box-shadow: none;
+  border: none;
+}
+
+.thumbnail-modal-options{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: center;
+}
+
+.thumbnail-classic-header{
+  display: none;
+}
+
+.thumbnail-modal-content.is-failed .thumbnail-modal-img{
+  display: none;
+}
+
+.thumbnail-modal-error{
+  padding: 20px 28px;
+  color: var(--yp-text-1);
+  font-size: 15px;
+  text-align: center;
+}
+
+.thumbnail-base-overlay {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 1000;
+  opacity: 0;
+  transition: opacity var(--yp-dur-3) var(--yp-ease), background-color var(--yp-dur-3) var(--yp-ease), transform var(--yp-dur-1) var(--yp-ease);
+}
+
+[data-yp-thumb-host]:hover>.thumbnail-base-overlay {
+  opacity:1
+}
+
+.thumbnail-base-overlay:active {
+  transform: scale(0.96);
+}
+
+.thumb-overlay,
+.banner-overlay {
+  bottom: 8px;
+  left: 8px;
+  border-radius:4px
+}
+
+.thumb-overlay {
+  background:var(--yp-scrim)
+}
+
+.thumb-overlay:hover {
+  background:var(--yp-scrim)
+}
+
+.avatar-overlay {
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background:var(--yp-scrim)
+}
+
+.avatar-overlay:hover {
+  background:var(--yp-scrim)
+}
+
+.banner-overlay {
+  background:var(--yp-scrim)
+}
+
+.banner-overlay:hover {
+  background:var(--yp-scrim)
+}

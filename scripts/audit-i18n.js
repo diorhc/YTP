@@ -29,11 +29,14 @@ const TRANSLATOR_IDENTIFIERS = new Set([
   'translate',
   'translatedOr',
   'tr',
+  'trHtml',
   'tf',
   'tFn',
   'i18nT',
 ]);
 const DYNAMIC_I18N_KEYS = new Set([
+  // Theater panel switch: U.t(btn.dataset.panel)
+  'chat',
   // settings-helpers.js: shortcut modifier callback
   'alt',
   'ctrl',
@@ -54,9 +57,7 @@ const DYNAMIC_I18N_KEYS = new Set([
   'statusCompleted',
 ]);
 
-// ---------------------------------------------------------------------------
 // Minimal AST walker (no external dependency)
-// ---------------------------------------------------------------------------
 
 /**
  * @param {any} node
@@ -78,9 +79,7 @@ function walk(node, visitor) {
   }
 }
 
-// ---------------------------------------------------------------------------
 // Key extraction from AST
-// ---------------------------------------------------------------------------
 
 /**
  * @param {any} node
@@ -121,7 +120,7 @@ function extractKeysFromAST(ast) {
     const { callee, arguments: args } = node;
 
     if (callee.type === 'Identifier' && TRANSLATOR_IDENTIFIERS.has(callee.name)) {
-      const keyIndex = callee.name === 'tr' ? 1 : 0;
+      const keyIndex = callee.name === 'tr' || callee.name === 'trHtml' ? 1 : 0;
       const key = args.length > keyIndex ? getStringValue(args[keyIndex]) : null;
       if (key) keys.add(key);
       return;
@@ -142,10 +141,6 @@ function extractKeysFromAST(ast) {
 
   return keys;
 }
-
-// ---------------------------------------------------------------------------
-// Main
-// ---------------------------------------------------------------------------
 
 function readSourceFiles() {
   const files = fs.readdirSync(SRC_DIR).filter(f => f.endsWith('.js'));

@@ -1,0 +1,191 @@
+/* comment-delete $ Comment manager panel */
+
+.comment-checkbox-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+}
+
+.comment-checkbox-floating {
+  position: absolute;
+  top: -4px;
+  right: -32px;
+  margin: 0;
+}
+
+/* Panel styled to match shorts feedback: glassmorphism, rounded corners, soft shadow */
+.comment-controls-panel {
+  position: fixed;
+  top: 50%;
+  right: 24px;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  z-index: 10000;
+  padding: 16px 18px;
+  background: var(--yp-mat-bg);
+  border: 1.5px solid var(--yp-mat-line);
+  border-radius: 20px;
+  box-shadow: var(--yp-mat-shadow);
+  
+  
+  min-width: 220px;
+  max-width: 300px;
+  color: var(--yp-text-1);
+  transition: transform var(--yp-dur-3) var(--yp-ease), opacity var(--yp-dur-3) var(--yp-ease), box-shadow var(--yp-dur-3) var(--yp-ease);
+}
+
+.comment-controls-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.comment-controls-panel.is-collapsed {
+  padding: 14px 18px;
+}
+
+.comment-controls-panel.is-collapsed .comment-controls-title {
+  font-weight: 500;
+  opacity: .85;
+}
+
+.comment-controls-panel.is-collapsed .comment-controls-close {
+  transform: rotate(45deg);
+}
+
+.comment-controls-panel.is-collapsed .comment-controls-actions {
+  display: none;
+}
+
+.comment-controls-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: .3px;
+}
+
+.comment-controls-close {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--yp-text-1);
+  transition: transform var(--yp-dur-3) var(--yp-ease), color var(--yp-dur-3) var(--yp-ease);
+}
+
+.comment-controls-close:hover {
+  transform: rotate(90deg) scale(1.05);
+  color: var(--yp-accent);
+}
+
+.comment-controls-close:active {
+  transform: rotate(90deg) scale(0.96);
+}
+
+.comment-controls-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.comment-controls-actions.is-hidden {
+  display: none;
+}
+
+.comment-controls-button {
+  padding: 12px 16px;
+  border-radius: var(--yp-r-md);
+  border: 1px solid var(--yp-mat-line);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  background: var(--yp-fill-2);
+  color: var(--yp-text-1);
+  text-align: center;
+  transition: background-color var(--yp-dur-3) var(--yp-ease), border-color var(--yp-dur-3) var(--yp-ease), color var(--yp-dur-3) var(--yp-ease), transform var(--yp-dur-1) var(--yp-ease), box-shadow var(--yp-dur-3) var(--yp-ease);
+}
+
+.comment-controls-button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.comment-controls-button:not(:disabled):hover {
+  transform: translateY(-1px);
+  box-shadow: var(--yp-shadow-1);
+}
+
+.comment-controls-button:not(:disabled):active {
+  transform: scale(0.96);
+}
+
+.comment-controls-button--danger {
+  background: var(--yp-danger-soft);
+  border-color: var(--yp-danger);
+  color: var(--yp-danger);
+}
+
+.comment-controls-button--primary {
+  background: var(--yp-info-soft);
+  border-color: var(--yp-info);
+  color: var(--yp-info);
+}
+
+.comment-controls-button--success {
+  background: var(--yp-success-soft);
+  border-color: var(--yp-success);
+  color: var(--yp-success);
+}
+
+.comment-controls-button--danger:not(:disabled):hover {
+  background: var(--yp-danger-soft);
+}
+
+.comment-controls-button--primary:not(:disabled):hover {
+  background: var(--yp-info-soft);
+}
+
+.comment-controls-button--success:not(:disabled):hover {
+  background: var(--yp-success-soft);
+}
+
+@media(max-width:1280px) {
+  .comment-controls-panel {
+    top: auto;
+    bottom: 24px;
+    transform: none;
+    right: 16px;
+  }
+
+}
+
+@media(max-width:768px) {
+  .comment-controls-panel {
+    position: fixed;
+    left: 16px;
+    right: 16px;
+    bottom: 16px;
+    top: auto;
+    transform: none;
+    max-width: none;
+  }
+
+  .comment-controls-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .comment-controls-button {
+    flex: 1;
+    min-width: 140px;
+  }
+
+}

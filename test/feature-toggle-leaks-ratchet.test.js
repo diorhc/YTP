@@ -111,17 +111,6 @@ const PINNED_FEATURE_LEAK_CEILINGS = {
     featureStyleLeftovers: 0,
     featureAttrLeftovers: 0,
   },
-  'styles.transparentHeader': {
-    listenersDelta: 0,
-    detachedListenersDelta: 0,
-    timersDelta: 0,
-    observersDelta: 0,
-    stylesDelta: 0,
-    domDelta: 0,
-    featureDomLeftovers: 0,
-    featureStyleLeftovers: 0,
-    featureAttrLeftovers: 0,
-  },
   'styles.hideSideGuide': {
     listenersDelta: 0,
     detachedListenersDelta: 0,
@@ -200,6 +189,17 @@ const PINNED_FEATURE_LEAK_CEILINGS = {
     featureAttrLeftovers: 0,
   },
   'styles.sideVideosColumnsEnabled': {
+    listenersDelta: 0,
+    detachedListenersDelta: 0,
+    timersDelta: 0,
+    observersDelta: 0,
+    stylesDelta: 0,
+    domDelta: 0,
+    featureDomLeftovers: 0,
+    featureStyleLeftovers: 0,
+    featureAttrLeftovers: 0,
+  },
+  'styles.adaptiveAccent': {
     listenersDelta: 0,
     detachedListenersDelta: 0,
     timersDelta: 0,
@@ -309,6 +309,28 @@ const PINNED_FEATURE_LEAK_CEILINGS = {
     featureStyleLeftovers: 0,
     featureAttrLeftovers: 0,
   },
+  enableDislikes: {
+    listenersDelta: 0,
+    detachedListenersDelta: 0,
+    timersDelta: 0,
+    observersDelta: 0,
+    stylesDelta: 0,
+    domDelta: 0,
+    featureDomLeftovers: 0,
+    featureStyleLeftovers: 0,
+    featureAttrLeftovers: 0,
+  },
+  enableMouseScroll: {
+    listenersDelta: 0,
+    detachedListenersDelta: 0,
+    timersDelta: 0,
+    observersDelta: 0,
+    stylesDelta: 0,
+    domDelta: 0,
+    featureDomLeftovers: 0,
+    featureStyleLeftovers: 0,
+    featureAttrLeftovers: 0,
+  },
   enableLoop: {
     listenersDelta: 0,
     detachedListenersDelta: 0,
@@ -408,17 +430,6 @@ const PINNED_FEATURE_LEAK_CEILINGS = {
     featureStyleLeftovers: 0,
     featureAttrLeftovers: 0,
   },
-  performanceMode: {
-    listenersDelta: 0,
-    detachedListenersDelta: 0,
-    timersDelta: 0,
-    observersDelta: 0,
-    stylesDelta: 0,
-    domDelta: 0,
-    featureDomLeftovers: 0,
-    featureStyleLeftovers: 0,
-    featureAttrLeftovers: 0,
-  },
   enableAnimations: {
     listenersDelta: 0,
     detachedListenersDelta: 0,
@@ -446,7 +457,7 @@ describe('Feature toggle leak threshold ratchet', () => {
 
   test('every feature in FEATURES has a complete threshold entry', () => {
     expect(TOGGLE_CYCLES).toBe(10);
-    expect(FEATURES.length).toBe(38);
+    expect(FEATURES.length).toBe(39);
 
     const featureIds = FEATURES.map(f => f.id);
     expect(Object.keys(FEATURE_LEAK_THRESHOLDS).sort()).toEqual([...featureIds].sort());

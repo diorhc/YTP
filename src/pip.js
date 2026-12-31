@@ -1,14 +1,9 @@
-// YouTube Picture-in-Picture: LazyLoader registered as 'pip'.
-//
-// Responsibility: PiP toggle button, keyboard shortcut, Firefox
-//   bridge script injection, and PiP session state persistence.
-//   Injects the page bridge through GM_addElement (CSP-safe).
-// Public surface: window.YouTubePlusPip.
+// Picture-in-Picture: button, hotkey, saved session, and the page script Firefox
+// needs, injected through GM_addElement because of the page CSP.
 (function () {
   // Shared helpers from YouTubeUtils
   const U = window.YouTubeUtils;
-  const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _label = undefined) =>
-    U?.logSuppressed?.(_err, _label || 'Pip');
+  const logS = window.YouTubePlusMakeLogS('Pip');
 
   const { logger, $: qs, byId } = U?.helpers ?? {};
 
@@ -23,8 +18,7 @@
 
   /**
    * @typedef {{
-   *   shortcut: PipShortcut,
-   *   storageKey: string
+   *   shortcut: PipShortcut
    * }} PipSettings
    */
 
@@ -32,49 +26,24 @@
    * PiP settings configuration
    * @type {PipSettings}
    * @property {Object} shortcut - Keyboard shortcut configuration
-   * @property {string} storageKey - LocalStorage key for persistence
    */
   const pipSettings = {
     shortcut: { key: 'P', shiftKey: true, altKey: false, ctrlKey: false },
-    storageKey: 'youtube_pip_settings',
   };
 
-  const keyToCode = (/** @type {string} */ key) => {
+  /**
+   * Key → KeyboardEvent.code. The shared derivation lives in feature-registry.js
+   * (the hotkey dispatcher matches codes there); this stays as a fallback for a
+   * partial realm where that module has not loaded.
+   * @type {(key: string) => string}
+   */
+  const keyToCode = key => {
+    const registry = window.YouTubePlusFeatureRegistry;
+    if (typeof registry?.hotkeyKeyToCode === 'function')
+      return registry.hotkeyKeyToCode(String(key || ''));
     const normalized = String(key || '')
       .trim()
       .toUpperCase();
-    if (!normalized) return '';
-
-    const symbolCodeMap = {
-      '`': 'Backquote',
-      '~': 'Backquote',
-      '-': 'Minus',
-      _: 'Minus',
-      '=': 'Equal',
-      '+': 'Equal',
-      '[': 'BracketLeft',
-      '{': 'BracketLeft',
-      ']': 'BracketRight',
-      '}': 'BracketRight',
-      '\\': 'Backslash',
-      '|': 'Backslash',
-      ';': 'Semicolon',
-      ':': 'Semicolon',
-      "'": 'Quote',
-      '"': 'Quote',
-      ',': 'Comma',
-      '<': 'Comma',
-      '.': 'Period',
-      '>': 'Period',
-      '/': 'Slash',
-      '?': 'Slash',
-    };
-    if (Object.hasOwn(symbolCodeMap, normalized)) {
-      return /** @type {Record<string, string>} */ (symbolCodeMap)[normalized];
-    }
-
-    if (normalized.length === 1 && /[A-Z]/.test(normalized)) return `Key${normalized}`;
-    if (normalized.length === 1 && /[0-9]/.test(normalized)) return `Digit${normalized}`;
     return normalized;
   };
 
@@ -115,13 +84,8 @@
       if (candidate?.tagName && candidate.tagName.toLowerCase() === 'video') {
         const video = /** @type {HTMLVideoElement} */ (candidate);
         // Cache the result
-        try {
-          _cachedVideoRef = new WeakRef(video);
-          _cachedVideoTs = now;
-        } catch (_e) {
-          logS(_e);
-          // WeakRef unavailable, so skip caching.
-        }
+        _cachedVideoRef = new WeakRef(video);
+        _cachedVideoTs = now;
         return video;
       }
 
@@ -380,6 +344,13 @@
 
     const shortcutKey = FIREFOX_PIP_SHORTCUT_KEY;
     const bridgeFlag = FIREFOX_PIP_KEYDOWN_BRIDGE_FLAG;
+    // The key→code map lives once in feature-registry.js; the page realm only
+    // receives its data.
+    const symbolMapJson = JSON.stringify(
+      /** @type {Record<string, string> | undefined} */ (
+        window.YouTubePlusFeatureRegistry?.hotkeyKeyCodes
+      ) || {}
+    );
     const bridgeScript = `(() => {
   if (window['${bridgeFlag}']) return;
   window['${bridgeFlag}'] = true;
@@ -402,40 +373,8 @@
   };
 
   const getShortcut = () => window['${shortcutKey}'] || { key: 'P', shiftKey: true, altKey: false, ctrlKey: false, enabled: true };
-  const keyToCode = key => {
-    const normalized = String(key || '').trim().toUpperCase();
-    if (!normalized) return '';
-    const symbolCodeMap = {
-      '\`': 'Backquote',
-      '~': 'Backquote',
-      '-': 'Minus',
-      _: 'Minus',
-      '=': 'Equal',
-      '+': 'Equal',
-      '[': 'BracketLeft',
-      '{': 'BracketLeft',
-      ']': 'BracketRight',
-      '}': 'BracketRight',
-      '\\\\': 'Backslash',
-      '|': 'Backslash',
-      ';': 'Semicolon',
-      ':': 'Semicolon',
-      "'": 'Quote',
-      '"': 'Quote',
-      ',': 'Comma',
-      '<': 'Comma',
-      '.': 'Period',
-      '>': 'Period',
-      '/': 'Slash',
-      '?': 'Slash'
-    };
-    if (Object.prototype.hasOwnProperty.call(symbolCodeMap, normalized)) {
-      return symbolCodeMap[normalized];
-    }
-    if (normalized.length === 1 && /[A-Z]/.test(normalized)) return 'Key' + normalized;
-    if (normalized.length === 1 && /[0-9]/.test(normalized)) return 'Digit' + normalized;
-    return normalized;
-  };
+  const keyToCode = key => symbolCodeMap[String(key || '').trim().toUpperCase()] || '';
+  const symbolCodeMap = ${symbolMapJson};
 
   const handlePiPHotkey = function ytplusPipKeydown(e) {
     const s = getShortcut();
@@ -705,7 +644,8 @@
    * @returns {unknown}
    */
   const readLegacySettings = () => {
-    const saved = U.storage?.getItem(pipSettings.storageKey);
+    const key = U.migrations?.keyOf?.('pip');
+    const saved = key ? U.storage?.getItem(key) : null;
     if (!saved) return undefined;
     return JSON.parse(saved);
   };
@@ -745,10 +685,8 @@
       store.updateModuleSettings(MODULE_NAME, { shortcut: { ...pipSettings.shortcut } });
     } else {
       try {
-        U.storage?.setItem(
-          pipSettings.storageKey,
-          JSON.stringify({ shortcut: pipSettings.shortcut })
-        );
+        const key = U.migrations?.keyOf?.('pip');
+        if (key) U.storage?.setItem(key, JSON.stringify({ shortcut: pipSettings.shortcut }));
       } catch (e) {
         logS(e);
         logger?.error?.('PiP', 'Error saving settings', e);
@@ -965,8 +903,7 @@
   };
 
   /**
-   * Toggle Picture-in-Picture mode
-   * @param {HTMLVideoElement} video - The video element
+   * @param {HTMLVideoElement} video
    * @returns {Promise<void>}
    */
   const togglePictureInPicture = async video => {
@@ -1088,12 +1025,6 @@
 
     if (!(handled || document.pictureInPictureElement)) schedulePipButtonRetry();
 
-    if (!(handled || allowBrowserFallback)) {
-      // Custom shortcuts in Firefox should not fall through to browser defaults (e.g. Ctrl+P print).
-      void togglePictureInPicture(video);
-      handled = true;
-    }
-
     if (!handled) return false;
 
     preventKeyEventDefaults(e);
@@ -1102,17 +1033,17 @@
 
   /**
    * Inject PiP settings styles via the shared style system.
-   * Uses design-system.js getStyle(...) + StyleManager.add so the CSS is
-   * owned by the shared host (`#youtube-plus-styles`) and stays in sync
-   * with other modules. The byId('pip-styles') guard preserves
-   * compatibility with installs that injected a raw `<style id="pip-styles">`
-   * element before styles moved to the shared host.
+   * Uses styles.js getStyle(...) + StyleManager.add so the CSS is
+   * owned by the shared registry and stays in sync with other modules. The
+   * byId('pip') guard preserves compatibility with installs that
+   * injected a raw `<style id="pip">` element before styles moved to
+   * the shared registry.
    * @returns {void}
    */
   const addPipStyles = () => {
-    if (byId('pip-styles')) return;
-    const styles = window.YouTubePlusDesignSystem?.getStyle?.('pip-styles') || '';
-    YouTubeUtils.StyleManager.add('pip-styles', styles);
+    if (byId('pip')) return;
+    const styles = window.YouTubePlusDesignSystem?.getStyle?.('pip') || '';
+    YouTubeUtils.StyleManager.add('pip', styles);
   };
 
   /**
@@ -1147,6 +1078,7 @@
           pipSettings.shortcut.altKey = value.includes('alt');
           pipSettings.shortcut.shiftKey = value.includes('shift');
           saveSettings();
+          U.warnHotkeyConflict?.(pipSettings.shortcut, 'pip');
         },
         undefined,
         false
@@ -1163,6 +1095,7 @@
           if (target.value) {
             pipSettings.shortcut.key = target.value.toUpperCase();
             saveSettings();
+            U.warnHotkeyConflict?.(pipSettings.shortcut, 'pip');
           }
         },
         undefined,
@@ -1208,25 +1141,6 @@
     };
 
     let lastHotkeyTriggerTs = 0;
-
-    /**
-     * @param {KeyboardEvent} evt
-     * @param {{ key: string, shiftKey: boolean, altKey: boolean, ctrlKey: boolean }} shortcut
-     */
-    const hotkeyMatches = (evt, shortcut) => {
-      const expectedCode = keyToCode(shortcut.key);
-      const eventCode = String(evt.code || '');
-      const eventKey = String(evt.key || '').toUpperCase();
-      const keyMatches =
-        eventKey === shortcut.key.toUpperCase() || (expectedCode && eventCode === expectedCode);
-      // Exact modifier match: an "at least" match lets Ctrl+Shift+P satisfy Shift+P.
-      return (
-        evt.shiftKey === shortcut.shiftKey &&
-        evt.altKey === shortcut.altKey &&
-        evt.ctrlKey === shortcut.ctrlKey &&
-        keyMatches
-      );
-    };
 
     /** @param {KeyboardEvent} evt @param {number} now */
     const handleFirefoxHotkey = (evt, now) => {
@@ -1274,7 +1188,9 @@
     };
 
     /**
-     * True when a keydown event should trigger the PiP shortcut.
+     * True when a keydown event should trigger the PiP shortcut. The shared
+     * dispatcher already matched the combination, so this only re-checks the
+     * guards that are specific to PiP (composition, Meta, focused input).
      * @param {KeyboardEvent} evt
      */
     const shouldHandlePipHotkey = evt => {
@@ -1282,8 +1198,7 @@
       if (typeof evt.key !== 'string' || typeof evt.code !== 'string') return false;
       if (evt.repeat || evt.isComposing) return false;
       if (evt.metaKey) return false;
-      if (isEditableTarget(evt.target)) return false;
-      return hotkeyMatches(evt, pipSettings.shortcut);
+      return !isEditableTarget(evt.target);
     };
 
     const pipKeydownHandler = (/** @type {KeyboardEvent} */ e) => {
@@ -1296,18 +1211,38 @@
       }
       lastHotkeyTriggerTs = now;
       if (/firefox/i.test(navigator.userAgent || '')) {
+        // A handled custom shortcut must not fall through to the browser default
+        // (e.g. Ctrl+P print); the unsupported-combination fallback returns false.
         if (!handleFirefoxHotkey(evt, now)) return;
+        e.preventDefault();
       } else {
         triggerChromiumPip(evt, e);
       }
     };
-    // Register keydown only: a keyup handler double-fires on every shortcut press.
-    scope.listen(document, 'keydown', /** @type {EventListener} */ (pipKeydownHandler), {
-      capture: true,
+    /**
+     * The live combination, read on each match so a settings change applies.
+     * @returns {YouTubePlusHotkeyCombo}
+     */
+    const pipHotkeyCombo = () => ({
+      key: String(pipSettings.shortcut.key || 'P'),
+      shiftKey: !!pipSettings.shortcut.shiftKey,
+      altKey: !!pipSettings.shortcut.altKey,
+      ctrlKey: !!pipSettings.shortcut.ctrlKey,
+      match: 'key-or-code',
     });
-    scope.listen(window, 'keydown', /** @type {EventListener} */ (pipKeydownHandler), {
-      capture: true,
-    });
+    // The shared dispatcher matched the combination before calling the handler.
+    // The page-realm mirrors receive every keydown, so they re-check it through
+    // the same matcher and otherwise leave the event alone.
+    const pipMirrorKeydownHandler = (/** @type {KeyboardEvent} */ e) => {
+      if (window.YouTubePlusFeatureRegistry?.matchesHotkey?.(pipHotkeyCombo(), e)) {
+        pipKeydownHandler(e);
+      }
+    };
+    scope.hotkey(
+      pipHotkeyCombo,
+      /** @type {(event: KeyboardEvent) => void} */ (pipKeydownHandler),
+      { label: 'pip', ignoreRepeat: true, preventDefault: false }
+    );
 
     // For Firefox: install a page-context keydown bridge that calls requestPictureInPicture()
     // synchronously inside the keyboard event (trusted user gesture). This is more reliable
@@ -1317,7 +1252,8 @@
     }
 
     // Firefox userscript sandboxes can miss some browser-reserved key combos (e.g. Ctrl+P)
-    // on the content window. Mirror listeners onto page globals when available.
+    // on the content window. Mirror listeners onto page globals when available; they
+    // re-check the combination because they see every keydown.
     try {
       const pageGlobal = U.getPageWindow();
       const pageDocument = pageGlobal?.document;
@@ -1327,18 +1263,28 @@
         pageDocument !== document &&
         /** @type {{ addEventListener?: unknown }} */ (pageDocument).addEventListener
       ) {
-        scope.listen(pageDocument, 'keydown', /** @type {EventListener} */ (pipKeydownHandler), {
-          capture: true,
-        });
+        scope.listen(
+          pageDocument,
+          'keydown',
+          /** @type {EventListener} */ (pipMirrorKeydownHandler),
+          {
+            capture: true,
+          }
+        );
       }
       if (
         pageWindow &&
         pageWindow !== window &&
         /** @type {{ addEventListener?: unknown }} */ (pageWindow).addEventListener
       ) {
-        scope.listen(pageWindow, 'keydown', /** @type {EventListener} */ (pipKeydownHandler), {
-          capture: true,
-        });
+        scope.listen(
+          pageWindow,
+          'keydown',
+          /** @type {EventListener} */ (pipMirrorKeydownHandler),
+          {
+            capture: true,
+          }
+        );
       }
     } catch (_e) {
       logS(_e);
@@ -1348,7 +1294,7 @@
 
     const storageHandler = (/** @type {Event} */ e) => {
       if (!(e instanceof StorageEvent)) return;
-      if (e.key === pipSettings.storageKey) {
+      if (e.key === U.migrations?.keyOf?.('pip')) {
         loadSettings();
       }
     };
@@ -1384,26 +1330,22 @@
           const video = getVideoElement();
           if (!video) return;
 
-          togglePictureInPicture(video).catch(() => {
-            // If resume fails we reset the session flag to avoid loops
-            setSessionActive(false);
-          });
+          // togglePictureInPicture swallows its own failures, so there is no
+          // rejection to observe here.
+          void togglePictureInPicture(video);
         };
 
-        // Removing the other listener when one fires needs its matching event
-        // type, so a dormant listener cannot stay armed after the resume
-        // attempt is over. Each listener also self-removes via {once:true}.
-        const ensureCleanup = (
-          /** @type {string} */ type,
-          /** @type {EventListenerOrEventListenerObject | null} */ handler
-        ) => {
-          if (!handler) return;
-          document.removeEventListener(type, handler, true);
-        };
+        // The manager wraps {once:true} handlers, so a dormant listener cannot
+        // be detached by its raw function. Keep each registration's release and
+        // call that instead; it removes the wrapper the browser actually holds.
+        /** @type {() => void} */
+        let releasePointer = () => {};
+        /** @type {() => void} */
+        let releaseKey = () => {};
 
         const cleanupListeners = () => {
-          ensureCleanup('pointerdown', pointerListener);
-          ensureCleanup('keydown', keyListener);
+          releasePointer();
+          releaseKey();
           clearTimeout(expiryTimer);
         };
 
@@ -1417,25 +1359,19 @@
           resumePiP();
         };
 
-        window.YouTubePlusCleanupManager?.registerListener?.(
+        releasePointer = scope.listen(document, 'pointerdown', pointerListener, {
+          once: true,
+          capture: true,
+        });
+        releaseKey = scope.listen(
           document,
-          'pointerdown',
-          pointerListener,
-          {
-            once: true,
-            capture: true,
-          },
-          true
-        );
-        window.YouTubePlusCleanupManager?.registerListener?.(
-          document,
+          // lint:custom:ignore local key: one-shot "any key" resume, not a shortcut
           'keydown',
           keyListener,
           {
             once: true,
             capture: true,
-          },
-          true
+          }
         );
 
         // Defense in depth: even with correct cross-removal above, expire the
@@ -1518,9 +1454,14 @@
   const YouTubePlusPip = {
     cleanup: cleanupPipRuntime,
   };
+  if (typeof window !== 'undefined') {
+    window.YouTubePlusPip = YouTubePlusPip;
+  }
+
   // Test-only surface: internal entry points and state accessors live here,
   // not on the facade root.
-  U?.exposeTestHooks?.(YouTubePlusPip, {
+  // @test-only:start
+  U?.exposeTestHooks?.('YouTubePlusPip', {
     init: startPipRuntime,
     keyToCode,
     isFeatureEnabled: () => true,
@@ -1532,8 +1473,5 @@
     ensureFirefoxPagePipBridge,
     requestFirefoxPiPViaBridge,
   });
-
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusPip = YouTubePlusPip;
-  }
+  // @test-only:end
 })();

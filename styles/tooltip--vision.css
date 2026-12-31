@@ -1,0 +1,17 @@
+/* tooltip--vision $ Hint of a control, Vision */
+/* Vision variant only. StyleManager registers this bundle together with its
+ * base bundle while Vision is active, so the rules need no variant selector
+ * of their own. */
+:root #yp-tooltip{
+  --yp-tip: rgba(250,250,252,.94);
+  padding: 7px 14px;
+  border: none;
+  border-radius: 16px;
+  background: var(--yp-tip);
+  box-shadow: var(--yp-rim),var(--yp-lift-near);
+  font-size: 13px;
+}
+
+:root[dark] #yp-tooltip{
+  --yp-tip: rgba(52,52,54,.94);
+}

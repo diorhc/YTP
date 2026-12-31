@@ -65,6 +65,7 @@ function setupDeps(hasBlob) {
         if (typeof opts.onEnter === 'function') opts.onEnter();
         return { active: true, check: jest.fn(), dispose: jest.fn() };
       }),
+      migrations: global.ytpMigrations,
     },
   });
 

@@ -1,0 +1,186 @@
+/* playlist-delete $ Playlist delete controls */
+
+.yp-playlist-search {
+  box-sizing: border-box;
+  padding: 8px 16px;
+  /* Sticky over the list: a material surface, so rows scrolling under it
+     never show through. playlist-search.js sets only the position. */
+  background: var(--yp-mat-bg);
+  backdrop-filter: var(--yp-mat-blur);
+  border-bottom: 1px solid var(--yp-line-1);
+  z-index: 50;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+ytd-playlist-panel-renderer[collapsed] .yp-playlist-search {
+  display: none;
+}
+
+/* The queue header shares the bar's material, so header and search read as
+   one surface. */
+ytd-playlist-panel-renderer .header.ytd-playlist-panel-renderer {
+  background: var(--yp-mat-bg);
+  backdrop-filter: var(--yp-mat-blur);
+}
+
+.yp-playlist-search-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 16px;
+  /* Flat field on the bar's material, no pill or rim. */
+  border: 0;
+  border-radius: 20px;
+  background: transparent;
+  color: var(--yp-text-1);
+  font-size: 14px;
+  font-family: 'Roboto', Arial, sans-serif;
+  outline: none;
+}
+
+.yp-playlist-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.yp-playlist-input-row .yp-playlist-search-input {
+  width: auto;
+  flex: 1;
+}
+
+.yp-playlist-delete-toggle {
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: var(--yp-text-2);
+  vertical-align: middle;
+  margin-left: 6px;
+  flex-shrink: 0;
+  transition: background-color var(--yp-dur-3) var(--yp-ease), border-color var(--yp-dur-3) var(--yp-ease), color var(--yp-dur-3) var(--yp-ease), transform var(--yp-dur-1) var(--yp-ease);
+}
+
+.yp-playlist-delete-toggle:active {
+  transform: scale(0.96);
+}
+
+.yp-playlist-delete-toggle:hover {
+  color: var(--yp-text-1);
+  background: var(--yp-fill-1);
+}
+
+.yp-playlist-delete-bar {
+  display: none;
+  padding: 6px 0 0;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.yp-playlist-delete-bar.is-visible {
+  display: flex;
+}
+
+.yp-playlist-delete-bar[hidden] {
+  display: none;
+}
+
+.yp-playlist-selected-count {
+  font-size: 12px;
+  color: var(--yp-text-2);
+  margin-right: auto;
+}
+
+.yp-playlist-delete-action {
+  padding: 5px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--yp-line-1);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--yp-fill-1);
+  color: var(--yp-text-1);
+  transition: background-color var(--yp-dur-3) var(--yp-ease), border-color var(--yp-dur-3) var(--yp-ease), color var(--yp-dur-3) var(--yp-ease), transform var(--yp-dur-1) var(--yp-ease);
+}
+
+.yp-playlist-delete-action:active {
+  transform: scale(0.96);
+}
+
+.yp-playlist-delete-selected {
+  background: var(--yp-accent-soft);
+  border-color: var(--yp-accent);
+  color: var(--yp-accent);
+}
+
+.yp-playlist-delete-selected:disabled {
+  opacity: 0.5;
+}
+
+.yp-playlist-delete-selected:not(:disabled):hover {
+  background: var(--yp-accent-soft);
+}
+
+.yp-playlist-select-all:hover,
+.yp-playlist-clear-all:hover {
+  background: var(--yp-line-1);
+}
+
+.yp-playlist-item-checkbox {
+  position: absolute;
+  top: 8px;
+  left: calc(8px + var(--yp-row-inset, 0px));
+  z-index: 2;
+  /* It lies on a thumbnail, so it is dark with a light edge in both themes. */
+  --yp-check-bg: rgba(0, 0, 0, 0.6);
+  --yp-check-line: #fff;
+  --yp-check-on-bg: #fff;
+  --yp-check-mark: #0f0f0f;
+  appearance: none;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 2px solid var(--yp-check-line);
+  border-radius: 50%;
+  background: var(--yp-check-bg);
+  cursor: pointer;
+  transition: background-color var(--yp-dur-2) var(--yp-ease), transform var(--yp-dur-1) var(--yp-ease);
+}
+
+.yp-playlist-item-checkbox:active {
+  transform: scale(0.96);
+}
+
+.yp-playlist-item-checkbox:focus-visible {
+  outline: var(--yp-focus-ring);
+  outline-offset: 2px;
+}
+
+.yp-playlist-item-checkbox:checked {
+  background: var(--yp-check-on-bg);
+}
+
+.yp-playlist-item-checkbox:checked::after {
+  content: "";
+  width: 5px;
+  height: 9px;
+  margin-top: -2px;
+  border: solid var(--yp-check-mark);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+/* While videos are being picked the checkbox stands in for the row's number. */
+.yp-playlist-item-checkbox ~ * #index-container,
+.yp-playlist-item-checkbox ~ #index-container {
+  visibility: hidden;
+}

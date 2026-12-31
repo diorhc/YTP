@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  *
- * Route lifecycle for src/stats.js on the real FeatureLifecycle,
+ * Route lifecycle for the stats module on the real FeatureLifecycle,
  * CleanupManager and StyleManager: off-route no start, on-route start, and
  * route leave releasing everything the feature context acquired.
  */
@@ -10,12 +10,13 @@ function loadChain() {
   require('../src/cleanup-manager.js');
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/safe-dom.js');
   require('../src/mutation-coordinator.js');
   require('../src/event-delegation.js');
   require('../src/i18n.js');
   require('../src/feature-registry.js');
-  require('../src/design-system.js');
+  require('../src/styles.js');
 }
 
 const lifecycle = () => window.YouTubePlusFeatureRegistry.FeatureLifecycle;
@@ -53,7 +54,7 @@ function setRoute(route) {
 function navigate(route) {
   setRoute(route);
   window.dispatchEvent(new Event('yt-navigate-start'));
-  window.dispatchEvent(new Event('yp-history-navigate'));
+  window.dispatchEvent(new Event('yt-navigate-finish'));
 }
 
 describe('stats route lifecycle', () => {
@@ -68,7 +69,8 @@ describe('stats route lifecycle', () => {
     delete window.YouTubeStats;
     setRoute('home');
     loadChain();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
   });
 
   afterEach(() => {
@@ -79,18 +81,18 @@ describe('stats route lifecycle', () => {
   test('off-route the stats features do not start', () => {
     expect(lifecycle().isRunning('videoStats')).toBe(false);
     expect(lifecycle().isRunning('channelStats')).toBe(false);
-    expect(styles().has('yp-video-stats-styles')).toBe(false);
+    expect(styles().has('stats')).toBe(false);
     expect(document.getElementById('yp-stats-universal-icon')).toBeNull();
   });
 
   test('on-route the video stats feature starts, and leaving releases it', () => {
     navigate('watch');
     expect(lifecycle().isRunning('videoStats')).toBe(true);
-    expect(styles().has('yp-video-stats-styles')).toBe(true);
+    expect(styles().has('stats')).toBe(true);
 
     navigate('home');
     expect(lifecycle().isRunning('videoStats')).toBe(false);
-    expect(styles().has('yp-video-stats-styles')).toBe(false);
+    expect(styles().has('stats')).toBe(false);
     expect(document.getElementById('yp-stats-universal-icon')).toBeNull();
     expect(document.querySelector('.stats-menu-container')).toBeNull();
   });
@@ -105,7 +107,7 @@ describe('stats route lifecycle', () => {
 
     navigate('home');
     expect(lifecycle().isRunning('channelStats')).toBe(false);
-    expect(styles().has('yp-video-stats-styles')).toBe(false);
+    expect(styles().has('stats')).toBe(false);
   });
 
   test('repeated route cycles do not accumulate listeners, timers or styles', () => {
@@ -116,36 +118,36 @@ describe('stats route lifecycle', () => {
     for (let i = 0; i < 10; i++) {
       navigate('watch');
       expect(lifecycle().isRunning('videoStats')).toBe(true);
-      expect(styles().has('yp-video-stats-styles')).toBe(true);
+      expect(styles().has('stats')).toBe(true);
       navigate('home');
       expect(lifecycle().isRunning('videoStats')).toBe(false);
     }
 
     expect(counts()).toEqual(baseline);
-    expect(styles().has('yp-video-stats-styles')).toBe(false);
+    expect(styles().has('stats')).toBe(false);
   });
 
   test('the modal bundle is added on demand and released with the runtime', async () => {
     navigate('watch');
     expect(lifecycle().isRunning('videoStats')).toBe(true);
-    expect(styles().has('yp-video-stats-modal-styles')).toBe(false);
+    expect(styles().has('stats-modal')).toBe(false);
 
     // The modal CSS is attached right before the overlay is inserted; the
     // fetch pipeline behind it is irrelevant to the style contract.
     await window.YouTubePlusStats.openStatsModal('video', 'dQw4w9WgXcQ').catch(() => undefined);
-    expect(styles().has('yp-video-stats-modal-styles')).toBe(true);
+    expect(styles().has('stats-modal')).toBe(true);
 
     // A second open in the same runtime does not re-add the bundle.
     await window.YouTubePlusStats.openStatsModal('video', 'dQw4w9WgXcQ').catch(() => undefined);
-    expect(styles().has('yp-video-stats-modal-styles')).toBe(true);
+    expect(styles().has('stats-modal')).toBe(true);
 
     navigate('home');
-    expect(styles().has('yp-video-stats-modal-styles')).toBe(false);
+    expect(styles().has('stats-modal')).toBe(false);
 
     // A later entry re-attaches it: the flag does not outlive the runtime.
     navigate('watch');
     await window.YouTubePlusStats.openStatsModal('video', 'dQw4w9WgXcQ').catch(() => undefined);
-    expect(styles().has('yp-video-stats-modal-styles')).toBe(true);
+    expect(styles().has('stats-modal')).toBe(true);
   });
 
   test('the video stats feature stays off while its flag is off', () => {
@@ -175,16 +177,15 @@ describe('stats route lifecycle', () => {
     });
     document.body.appendChild(banner);
 
-    globalThis.fetch = jest.fn(async url => {
-      if (String(url).includes('livecounts')) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ followerCount: 1234, bottomOdos: [1, 2], viewCount: 5000 }),
-        };
-      }
-      return { ok: false, status: 404, json: async () => ({}) };
-    });
+    window.ytcfg = { get: key => (key === 'INNERTUBE_API_KEY' ? 'test-key' : null) };
+    globalThis.fetch = jest.fn(async (_url, options) => ({
+      ok: true,
+      status: 200,
+      json: async () =>
+        JSON.parse(options.body).continuation
+          ? { aboutChannelViewModel: { subscriberCountText: '867 subscribers' } }
+          : { header: { continuationCommand: { token: 'about' } } },
+    }));
 
     global.mockLocation({
       hostname: 'www.youtube.com',
@@ -193,7 +194,7 @@ describe('stats route lifecycle', () => {
       href: 'https://www.youtube.com/channel/UC1234567890ABCDEFGHIJKL',
     });
     window.dispatchEvent(new Event('yt-navigate-start'));
-    window.dispatchEvent(new Event('yp-history-navigate'));
+    window.dispatchEvent(new Event('yt-navigate-finish'));
 
     expect(lifecycle().isRunning('channelStats')).toBe(true);
     // The overlay ensure scheduler runs its first check on the next tick, then
@@ -203,6 +204,6 @@ describe('stats route lifecycle', () => {
     expect(overlay).not.toBeNull();
     const subscribers = overlay.querySelector('.subscribers-number');
     expect(subscribers).not.toBeNull();
-    expect(subscribers.textContent.replace(/\D/g, '')).toContain('1234');
+    expect(subscribers.textContent).toBe('867');
   });
 });

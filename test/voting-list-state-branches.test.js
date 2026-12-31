@@ -14,6 +14,7 @@
 describe('Voting feature list state branches', () => {
   const createOkResponse = data => ({
     ok: true,
+    headers: new Map(),
     status: 200,
     json: async () => data,
     text: async () => JSON.stringify(data),
@@ -29,6 +30,7 @@ describe('Voting feature list state branches', () => {
 
   const errorResponse = status => ({
     ok: false,
+    headers: new Map(),
     status,
     json: async () => ({ message: `HTTP ${status}` }),
   });
@@ -242,6 +244,10 @@ describe('Voting feature list state branches', () => {
     // The unavailable chunk is unknown, never 0.
     const firstTotal = cards[0].querySelector('.yp-vote-total').textContent;
     expect(firstTotal).toBe('unavailable');
+    const numbers = root => [...root.querySelectorAll('.yp-vote-num')].map(el => el.textContent);
+    expect(numbers(cards[249])).toEqual(['3', '1']);
+    expect(numbers(cards[0])).toEqual(['–', '–']);
+    expect(numbers(container.querySelector('.yp-vote-bar-buttons'))).toEqual(['3+', '1+']);
     expect(
       container.querySelector('.yp-voting-item .yp-voting-comments-icon').textContent
     ).toContain('–');
@@ -283,10 +289,14 @@ describe('Voting feature list state branches', () => {
     const down = () =>
       container.querySelector('.yp-voting-item[data-feature-id="feat-1"] [data-vote="-1"]');
 
+    const numbers = () => [up(), down()].map(b => b.querySelector('.yp-vote-num').textContent);
+
     expect(total()).toBe(4);
+    expect(numbers()).toEqual(['3', '1']);
     up().click();
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(total()).toBe(5);
+    expect(numbers()).toEqual(['4', '1']);
     expect(up().classList.contains('active')).toBe(true);
 
     // Clicking the active button again removes the vote.
@@ -300,6 +310,7 @@ describe('Voting feature list state branches', () => {
     down().click();
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(total()).toBe(5);
+    expect(numbers()).toEqual(['3', '2']);
     expect(down().classList.contains('active')).toBe(true);
     expect(up().classList.contains('active')).toBe(false);
 
@@ -591,6 +602,7 @@ describe('Voting feature list state branches', () => {
       if (target.includes('get_feature_requests')) {
         return {
           ok: false,
+          headers: new Map(),
           status: 404,
           json: async () => ({ code: 'PGRST202', message: 'Could not find the function' }),
         };
@@ -610,6 +622,7 @@ describe('Voting feature list state branches', () => {
   test('the feature form reports a missing title, a rejection and a success', async () => {
     let result = {
       ok: false,
+      headers: new Map(),
       status: 400,
       json: async () => ({ message: 'title already exists' }),
     };

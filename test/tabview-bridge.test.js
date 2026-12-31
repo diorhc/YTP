@@ -8,6 +8,13 @@
  * protocol that owns that attribute in the page context.
  */
 
+// The Tabview boot lives at the end of src/basic.js. Marking the basic init as
+// done keeps the settings shell out of the way, so only the Tabview boot runs.
+const requireTabviewBoot = () => {
+  window.__ytpBasicInitDone__ = true;
+  return require('../src/basic.js');
+};
+
 describe('tabview bridge — sandbox API', () => {
   /** @type {any[]} */
   let dispatched;
@@ -30,7 +37,11 @@ describe('tabview bridge — sandbox API', () => {
     Object.defineProperty(window, 'YouTubeUtils', {
       configurable: true,
       writable: true,
-      value: { loadFeatureEnabled: jest.fn(() => true), logger: null },
+      value: {
+        exposeTestHooks: global.ytpExposeTestHooks,
+        loadFeatureEnabled: jest.fn(() => true),
+        logger: null,
+      },
     });
 
     registered = [];
@@ -74,7 +85,7 @@ describe('tabview bridge — sandbox API', () => {
   });
 
   const load = () => {
-    require('../src/main.js');
+    requireTabviewBoot();
     return window.YouTubePlusMain;
   };
 
@@ -99,7 +110,7 @@ describe('tabview bridge — sandbox API', () => {
   });
 
   test('getTabs returns the four tabview tabs', () => {
-    expect(load().getTabs()).toEqual(['#tab-info', '#tab-comments', '#tab-videos', '#tab-list']);
+    expect(load().getTabs()).toEqual(['#tab-info', '#tab-comments', '#tab-videos']);
   });
 
   test('isReady reflects the tabview-loaded attribute', () => {
@@ -161,7 +172,7 @@ describe('tabview bridge — sandbox API', () => {
     off();
     document.dispatchEvent(
       new CustomEvent(`yp-tabview-evt::${key}`, {
-        detail: { evt: 'tabchange', detail: { tab: '#tab-list' } },
+        detail: { evt: 'tabchange', detail: { tab: '#tab-videos' } },
       })
     );
     expect(seen).toHaveLength(1);

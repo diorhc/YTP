@@ -11,9 +11,10 @@ const loadRealDeps = () => {
   require('../src/cleanup-manager.js');
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/safe-dom.js');
   require('../src/feature-registry.js');
-  require('../src/design-system.js');
+  require('../src/styles.js');
 };
 
 const setupTimeDeps = () => {
@@ -119,7 +120,7 @@ describe('Time Module', () => {
       expect(data.vid1.time).toBe(60);
     });
 
-    test('real resume storage handles missing storage gracefully', () => {
+    test('real resume storage handles missing storage', () => {
       const data = JSON.parse(window.localStorage.getItem('nonexistent') || '{}');
       expect(data).toEqual({});
     });
@@ -330,10 +331,11 @@ describe('Time Module — initResume shorts-page regression', () => {
     require('../src/cleanup-manager.js');
     require('../src/utils.js');
     require('../src/settings-store.js');
+    require('../src/migrations.js');
     require('../src/safe-dom.js');
     require('../src/event-delegation.js');
     require('../src/feature-registry.js');
-    require('../src/design-system.js');
+    require('../src/styles.js');
   };
 
   afterEach(() => {
@@ -400,6 +402,15 @@ describe('Loop hotkey handler (real keydown path)', () => {
     });
   });
 
+  afterEach(() => {
+    // The dispatcher lives on `document`; release it so a previous test's loop
+    // registration cannot consume the next test's keystrokes.
+    window.YouTubePlusFeatureRegistry?.FeatureLifecycle?._reset?.();
+    const cm = window.YouTubePlusCleanupManager;
+    cm?.cleanup?.();
+    for (const key of [...(cm?.listeners?.keys?.() || [])]) cm.unregisterListener(key);
+  });
+
   test('setPointA hotkey sets point A, resetPoints hotkey clears it', () => {
     require('../src/time.js');
     const video = document.createElement('video');
@@ -407,6 +418,9 @@ describe('Loop hotkey handler (real keydown path)', () => {
     document.body.appendChild(video);
 
     window.YouTubePlusTimeLoop.registerHotkeys();
+    // A/B and reset are only live while the loop runs.
+    window.YouTubePlusTimeLoop.toggleLoop();
+    expect(window.YouTubePlusTimeLoop.getLoopState().enabled).toBe(true);
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }));
     expect(window.YouTubePlusTimeLoop.getLoopState().pointA).not.toBeNull();
@@ -415,6 +429,43 @@ describe('Loop hotkey handler (real keydown path)', () => {
     const after = window.YouTubePlusTimeLoop.getLoopState();
     expect(after.pointA).toBeNull();
     expect(after.pointB).toBeNull();
+  });
+
+  test('k/l/o stay inert and keep YouTube defaults while the loop is off', () => {
+    require('../src/time.js');
+    const video = document.createElement('video');
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 42, writable: true });
+    document.body.appendChild(video);
+
+    window.YouTubePlusTimeLoop.registerHotkeys();
+
+    for (const key of ['k', 'l', 'o']) {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      document.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+
+    const state = window.YouTubePlusTimeLoop.getLoopState();
+    expect(state.enabled).toBe(false);
+    expect(state.pointA).toBeNull();
+    expect(state.pointB).toBeNull();
+  });
+
+  test('toggleLoop (r) works while off, then A/B keys join once the loop is on', () => {
+    require('../src/time.js');
+    const video = document.createElement('video');
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 11, writable: true });
+    document.body.appendChild(video);
+
+    window.YouTubePlusTimeLoop.registerHotkeys();
+
+    const toggle = new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true });
+    document.dispatchEvent(toggle);
+    expect(toggle.defaultPrevented).toBe(true);
+    expect(window.YouTubePlusTimeLoop.getLoopState().enabled).toBe(true);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }));
+    expect(window.YouTubePlusTimeLoop.getLoopState().pointA).toBe(11);
   });
 
   test('hotkey is ignored when focus is in an editable input', () => {
@@ -428,6 +479,7 @@ describe('Loop hotkey handler (real keydown path)', () => {
     window.YouTubeUtils.isEditableTarget = jest.fn(() => true);
 
     window.YouTubePlusTimeLoop.registerHotkeys();
+    window.YouTubePlusTimeLoop.toggleLoop();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }));
 
     expect(window.YouTubePlusTimeLoop.getLoopState().pointA).toBeNull();
@@ -440,6 +492,7 @@ describe('Loop hotkey handler (real keydown path)', () => {
     document.body.appendChild(video);
 
     window.YouTubePlusTimeLoop.registerHotkeys();
+    window.YouTubePlusTimeLoop.toggleLoop();
     document.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })
     );
@@ -554,6 +607,48 @@ describe('Vision Loop Pill & Dock', () => {
     expect(window.YouTubePlusTimeLoop.getLoopState().enabled).toBe(!initialState);
     loopDesc.command({});
     expect(window.YouTubePlusTimeLoop.getLoopState().enabled).toBe(initialState);
+  });
+
+  test('the loop pill enters with pop on show and exits on hide', () => {
+    const loopDesc = window.YouTubePlusFeatureRegistry.get('loop');
+    const player = document.createElement('div');
+    const dock = document.createElement('div');
+    document.body.appendChild(player);
+    document.body.appendChild(dock);
+
+    /** @type {{ show: () => void, hide: () => void } | null} */
+    let hover = null;
+    window.YouTubePlusEventDelegation.attachHoverPopover = jest.fn((_anchor, _panel, opts) => {
+      hover = opts;
+      return () => {};
+    });
+    const enter = jest.fn();
+    const exit = jest.fn((_el, _name, done) => {
+      done?.();
+      return Promise.resolve();
+    });
+    Object.defineProperty(window, 'YouTubePlusMotion', {
+      configurable: true,
+      writable: true,
+      value: { live: () => true, enter, exit },
+    });
+    try {
+      loopDesc.mountDock(player, dock);
+      const pill = player.querySelector('#yp-vision-loop-pill');
+      expect(pill).not.toBeNull();
+      expect(hover).not.toBeNull();
+
+      hover.show();
+      expect(enter).toHaveBeenCalledWith(pill, 'pop', expect.any(HTMLButtonElement));
+      expect(pill.classList.contains('visible')).toBe(true);
+
+      hover.hide();
+      expect(exit).toHaveBeenCalledWith(pill, 'pop', expect.any(Function));
+      expect(pill.classList.contains('visible')).toBe(false);
+    } finally {
+      delete window.YouTubePlusMotion;
+      delete window.YouTubePlusEventDelegation.attachHoverPopover;
+    }
   });
 
   test('loop dock click survives sweep and re-mount; dispose releases click and state wiring', () => {

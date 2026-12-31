@@ -1,0 +1,10 @@
+/* music-fab $ Music floating action button and panel */
+
+.yp-music-fab {
+  position: fixed;
+  bottom: 100px;
+  right: 20px;
+  z-index: 10000;
+  pointer-events: auto;
+  display:flex
+}

@@ -1,18 +1,8 @@
-/**
- * Modal Download Handlers
- * Download-site and external-downloader settings handlers. Members are
- * re-attached to the window.YouTubePlusModalHandlers facade (tests, the
- * design-system widget bridge, and settings-modal.js expect them there),
- * and also exposed standalone for direct consumption.
- */
+/** Settings handlers of the download sites; also attached to `YouTubePlusModalHandlers`. */
 
 (function () {
-  const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _label = undefined) =>
-    window.YouTubeUtils?.logSuppressed?.(_err, _label || 'ModalDownloadHandlers');
-  /**
-   * Initialize download sites settings
-   * @param {Object} settings - Settings object
-   */
+  const logS = window.YouTubePlusMakeLogS('ModalDownloadHandlers');
+  /** @param {Object} settings */
   const initializeDownloadSites = (/** @type {YoutubePlusSettings} */ settings) => {
     if (!settings.downloadSites) {
       settings.downloadSites = {
@@ -30,10 +20,7 @@
     }
   };
 
-  /**
-   * Toggle download site controls visibility
-   * @param {HTMLInputElement} checkbox - Checkbox element
-   */
+  /** @param {HTMLInputElement} checkbox */
   const toggleDownloadSiteControls = checkbox => {
     try {
       const container = checkbox.closest('.download-site-option');
@@ -53,11 +40,10 @@
     }
   };
   /**
-   * Handle download site checkbox toggle
    * @param {HTMLElement} target - Checkbox element
    * @param {string} key - Site key (y2mate, ytdl, direct)
-   * @param {Object} settings - Settings object
-   * @param {Function} saveSettings - Function to save settings
+   * @param {Object} settings
+   * @param {Function} saveSettings
    */
   const handleDownloadSiteToggle = (
     /** @type {HTMLElement} */ target,
@@ -79,12 +65,12 @@
    * @param {HTMLElement} target - Input element
    * @param {string} site - Site key
    * @param {string} field - Field name (name or url)
-   * @param {Object} settings - Settings object
-   * @param {Function} t - Translation function
+   * @param {Object} settings
+   * @param {Function} t
    */
   /**
    * Initialize download site customization settings
-   * @param {Object} settings - Settings object
+   * @param {Object} settings
    */
   const initializeDownloadCustomization = (/** @type {YoutubePlusSettings} */ settings) => {
     if (!settings.downloadSiteCustomization) {
@@ -110,7 +96,7 @@
 
   /**
    * Initialize specific download site settings
-   * @param {Object} settings - Settings object
+   * @param {Object} settings
    * @param {string} site - Site key
    */
   const initializeDownloadSite = (
@@ -123,9 +109,8 @@
   };
 
   /**
-   * Get fallback name for download site
    * @param {string} site - Site key
-   * @param {Function} t - Translation function
+   * @param {Function} t
    * @returns {string} Fallback name
    */
   const getDownloadSiteFallbackName = (/** @type {string} */ site, t) => {
@@ -135,10 +120,9 @@
   };
 
   /**
-   * Update download site name in UI
    * @param {HTMLElement} target - Input element
    * @param {string} site - Site key
-   * @param {Function} t - Translation function
+   * @param {Function} t
    */
   const updateDownloadSiteName = (
     /** @type {HTMLElement} */ target,
@@ -156,9 +140,6 @@
     }
   };
 
-  /**
-   * Rebuild download dropdown in UI
-   */
   const rebuildDownloadDropdown = () => {
     try {
       const manager = window.YouTubePlusDownloadButton;
@@ -180,12 +161,11 @@
   };
 
   /**
-   * Handle download site input change
    * @param {HTMLElement} target - Input element
    * @param {string} site - Site key (y2mate, ytdl, direct)
    * @param {string} field - Field name (name, url)
-   * @param {Object} settings - Settings object
-   * @param {Function} t - Translation function
+   * @param {Object} settings
+   * @param {Function} t
    */
   const handleDownloadSiteInput = (
     /** @type {HTMLElement} */ target,
@@ -211,14 +191,14 @@
   /**
    * Handle Y2Mate save button
    * @param {HTMLElement} target - Button element
-   * @param {Object} settings - Settings object
-   * @param {Function} saveSettings - Function to save settings
-   * @param {Function} showNotification - Function to show notification
-   * @param {Function} t - Translation function
+   * @param {Object} settings
+   * @param {Function} saveSettings
+   * @param {Function} showNotification
+   * @param {Function} t
    */
   /**
    * Ensure external downloader settings structure exists
-   * @param {Object} settings - Settings object
+   * @param {Object} settings
    */
   const ensureExternalDownloaderStructure = (/** @type {YoutubePlusSettings} */ settings) => {
     if (!settings.downloadSiteCustomization) {
@@ -240,7 +220,7 @@
   /**
    * Read external downloader input values from container
    * @param {HTMLElement} container - Container element
-   * @param {Object} settings - Settings object
+   * @param {Object} settings
    */
   const readExternalDownloaderInputs = (
     /** @type {HTMLElement} */ container,
@@ -259,10 +239,10 @@
   /**
    * Save the external downloader inputs, persist and rebuild the dropdown.
    * @param {HTMLElement} target - Button element
-   * @param {Object} settings - Settings object
-   * @param {Function} saveSettings - Save function
-   * @param {Function} showNotification - Notification function
-   * @param {Function} t - Translation function
+   * @param {Object} settings
+   * @param {Function} saveSettings
+   * @param {Function} showNotification
+   * @param {Function} t
    */
   const handleExternalDownloaderSave = (
     /** @type {HTMLElement} */ target,
@@ -293,7 +273,7 @@
 
   /**
    * Reset external downloader to default values
-   * @param {Object} settings - Settings object
+   * @param {Object} settings
    */
   const resetExternalDownloaderToDefaults = (/** @type {YoutubePlusSettings} */ settings) => {
     ensureExternalDownloaderStructure(settings);
@@ -306,7 +286,7 @@
   /**
    * Update Y2Mate modal inputs
    * @param {HTMLElement} container - Container element
-   * @param {Object} settings - Settings object
+   * @param {Object} settings
    */
   const updateExternalDownloaderModalInputs = (
     /** @type {HTMLElement} */ container,
@@ -329,10 +309,10 @@
   /**
    * Handle Y2Mate reset button
    * @param {HTMLElement} modal - Modal element
-   * @param {Object} settings - Settings object
-   * @param {Function} saveSettings - Function to save settings
-   * @param {Function} showNotification - Function to show notification
-   * @param {Function} t - Translation function
+   * @param {Object} settings
+   * @param {Function} saveSettings
+   * @param {Function} showNotification
+   * @param {Function} t
    */
   const handleExternalDownloaderReset = (
     /** @type {HTMLElement} */ modal,
@@ -365,17 +345,9 @@
     initializeDownloadSites,
     toggleDownloadSiteControls,
     handleDownloadSiteToggle,
-    initializeDownloadCustomization,
-    initializeDownloadSite,
-    getDownloadSiteFallbackName,
-    updateDownloadSiteName,
     rebuildDownloadDropdown,
     handleDownloadSiteInput,
-    ensureExternalDownloaderStructure,
-    readExternalDownloaderInputs,
     handleExternalDownloaderSave,
-    resetExternalDownloaderToDefaults,
-    updateExternalDownloaderModalInputs,
     handleExternalDownloaderReset,
   };
 

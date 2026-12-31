@@ -16,6 +16,7 @@
 describe('Voting owner transport branches', () => {
   const createOkResponse = data => ({
     ok: true,
+    headers: new Map(),
     status: 200,
     json: async () => data,
     text: async () => JSON.stringify(data),
@@ -38,6 +39,7 @@ describe('Voting owner transport branches', () => {
         isSettingsModalOpen: jest.fn(() => false),
         whenRelevant: jest.fn(),
         safeRequestAnimationFrame: jest.fn(cb => cb(0)),
+        migrations: global.ytpMigrations,
         ...overrides,
       },
     });
@@ -164,6 +166,7 @@ describe('Voting owner transport branches', () => {
     setFetch(
       jest.fn(async () => ({
         ok: false,
+        headers: new Map(),
         status: 502,
         // A proxy HTML/error string: not an object, so no reported message.
         json: async () => 'upstream unavailable',

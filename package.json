@@ -1,8 +1,8 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "youtubeplus",
-  "version": "3.0.1",
-  "description": "YouTube enhancement userscript with modular features and shared lifecycle management",
+  "version": "3.1.0",
+  "description": "Userscript that adds tabs, downloads, statistics and player tools to YouTube",
   "private": true,
   "author": "diorhc",
   "license": "MIT",
@@ -49,9 +49,12 @@
     "check:duplication": "jscpd src --max-lines 100000 --min-lines 5 --min-tokens 50 --reporters console",
     "check:supabase": "node scripts/check-supabase-contract.js",
     "check:facade-usage": "node scripts/check-facade-usage.js",
+    "check:legacy-keys": "node scripts/check-legacy-keys.js",
+    "check:tabview": "node scripts/tabview-source.js --check",
+    "check:styles": "node build.js --check-styles",
     "sync:locales": "node scripts/sync-available-languages.js --write && node scripts/sync-locale-metadata.js",
     "version": "npm run sync:locales",
-    "update:badges": "node scripts/update-greasyfork-badges.js https://greasyfork.org/scripts/537017-youtube README.md",
+    "update:badges": "node scripts/update-greasyfork-badges.js",
     "knip": "knip --config knip.json",
     "test": "npm run build:release && npm run test:unit",
     "test:unit": "jest --maxWorkers=2",
@@ -61,8 +64,9 @@
     "test:release-integration": "node scripts/run-release-integration.js",
     "test:source-package-integration": "node scripts/run-source-package-integration.js",
     "budget:startup": "node scripts/run-startup-budget.js",
+    "benchmark:browser": "node scripts/run-browser-benchmark.js",
     "security": "npm audit --audit-level=high",
-    "verify": "npm run typecheck && npm run typecheck:scripts && npm run lint && npm run lint:tools && npm run check:scope && npm run check:security && npm run check:locales && npm run check:slop && npm run check:duplication && npm run check:code-ratchet && npm run check:css-ratchet && npm run check:facade-usage && npm run knip && node scripts/check-version-consistency.js && npm run build:release && npm run test:ci && npm run release:verify",
+    "verify": "npm run typecheck && npm run typecheck:scripts && npm run lint && npm run lint:tools && npm run check:scope && npm run check:security && npm run check:locales && npm run check:slop && npm run check:duplication && npm run check:code-ratchet && npm run check:css-ratchet && npm run check:facade-usage && npm run check:legacy-keys && npm run check:tabview && npm run check:styles && npm run knip && node scripts/check-version-consistency.js && npm run build:release && npm run test:ci && npm run release:verify",
     "ci": "npm run verify"
   },
   "devDependencies": {
@@ -72,6 +76,7 @@
     "@types/node": "^26.6.5",
     "acorn": "^8.19.0",
     "chokidar": "^5.0.0",
+    "css-tree": "^3.2.1",
     "fast-check": "^4.10.2",
     "jest": "^30.4.2",
     "jest-environment-jsdom": "^30.5.2",
@@ -84,6 +89,9 @@
   "overrides": {
     "ws": "^8.20.1",
     "yauzl": "^3.2.1",
-    "argparse": "^2.0.1"
+    "argparse": "^2.0.1",
+    "parse5": "^8.1.1",
+    "glob": "^15.0.14",
+    "minimatch": "^11.0.8"
   }
 }

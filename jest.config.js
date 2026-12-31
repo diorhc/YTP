@@ -1,3 +1,9 @@
+const fs = require("node:fs");
+
+// e2e/ stays on the developer's machine (see scripts/check-push-scope.js), so a
+// clean checkout has no browser spec for this suite to read its thresholds from.
+const hasBrowserSpecs = fs.existsSync(`${__dirname}/e2e/feature-toggle-leaks.spec.js`);
+
 module.exports = {
   testEnvironment: "jsdom",
   testEnvironmentOptions: {
@@ -17,9 +23,14 @@ module.exports = {
     ...(process.env.RUN_RELEASE_INTEGRATION === "1"
       ? []
       : ["/test/release-integration\\.test\\.js$"]),
+    ...(hasBrowserSpecs ? [] : ["/test/feature-toggle-leaks-ratchet\\.test\\.js$"]),
   ],
   // Track runtime modules. Global type definitions live in types/index.d.ts.
-  collectCoverageFrom: ["src/**/*.js", "!src/types.d.ts"],
+  // src/tabview.js is page-realm code delivered as text (build.js inlines
+  // it; the sandbox bundle never compiles or runs it), so it is not part of the
+  // sandbox coverage pool. Its browser-suite coverage has its own floor under
+  // the `e2e` key in coverage-ratchet.json.
+  collectCoverageFrom: ["src/**/*.js", "!src/types.d.ts", "!src/tabview.js"],
   coverageDirectory: "coverage",
   coverageReporters: ["text", "lcov", "html", "json-summary"],
   coveragePathIgnorePatterns: [

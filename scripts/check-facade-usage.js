@@ -197,6 +197,96 @@ function analyzeFacadeUsage(
 }
 
 /**
+ * Extract members exposed via exposeTestHooks across src/ files.
+ * @param {Record<string, string>} srcFiles
+ * @returns {Map<string, Set<string>>} facade -> Set of hook member names
+ */
+function extractExposeTestHooks(srcFiles) {
+  /** @type {Map<string, Set<string>>} */
+  const hooks = new Map();
+  for (const code of Object.values(srcFiles)) {
+    let ast;
+    try {
+      ast = acorn.parse(code, { ecmaVersion: 'latest', sourceType: 'script' });
+    } catch {
+      continue;
+    }
+    walk(ast, n => {
+      if (
+        n.type === 'CallExpression' &&
+        n.callee &&
+        (n.callee.property?.name === 'exposeTestHooks' || n.callee.name === 'exposeTestHooks') &&
+        n.arguments.length >= 2 &&
+        n.arguments[0].type === 'Literal' &&
+        typeof n.arguments[0].value === 'string' &&
+        n.arguments[1].type === 'ObjectExpression'
+      ) {
+        const facade = String(n.arguments[0].value);
+        if (!hooks.has(facade)) hooks.set(facade, new Set());
+        const set = hooks.get(facade);
+        for (const prop of n.arguments[1].properties) {
+          if (prop.type === 'Property' && prop.key) {
+            const keyName = prop.key.name || prop.key.value;
+            if (keyName) set?.add(String(keyName));
+          }
+        }
+      }
+    });
+  }
+  return hooks;
+}
+
+/**
+ * Check if any e2e spec file accesses test-only hooks exposed via exposeTestHooks.
+ * @param {Map<string, Set<string>>} hookMap
+ * @param {string} [e2eDir]
+ * @returns {Array<{ file: string, line: number, facade: string, member: string }>}
+ */
+function checkE2eTestHookUsage(hookMap, e2eDir = path.join(ROOT, 'e2e')) {
+  /** @type {Array<{ file: string, line: number, facade: string, member: string }>} */
+  const violations = [];
+  if (!fs.existsSync(e2eDir)) return violations;
+
+  /** @type {string[]} */
+  const e2eFiles = [];
+  /** @param {string} dir */
+  function scan(dir) {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        scan(full);
+      } else if (ent.isFile() && ent.name.endsWith('.spec.js')) {
+        e2eFiles.push(full);
+      }
+    }
+  }
+  scan(e2eDir);
+
+  for (const fullPath of e2eFiles) {
+    const rel = path.relative(ROOT, fullPath).split(path.sep).join('/');
+    const lines = fs.readFileSync(fullPath, 'utf8').split(/\r?\n/);
+    for (const [facade, members] of hookMap.entries()) {
+      for (const member of members) {
+        const pat = new RegExp(
+          `(?:window\\.)?${facade}(?:\\?\\.|\\.)(?:testHooks(?:\\?\\.|\\.))?${member}\\b`
+        );
+        lines.forEach((lineText, idx) => {
+          if (pat.test(lineText)) {
+            violations.push({
+              file: rel,
+              line: idx + 1,
+              facade,
+              member,
+            });
+          }
+        });
+      }
+    }
+  }
+  return violations;
+}
+
+/**
  * Load baseline configuration.
  * @returns {FacadeBaseline}
  */
@@ -284,14 +374,29 @@ function main() {
     exceeded = true;
   }
 
+  // Check e2e test hook violations
+  const srcFiles = readDirectoryFiles(SRC_DIR);
+  const hookMap = extractExposeTestHooks(srcFiles);
+  const e2eViolations = checkE2eTestHookUsage(hookMap);
+  if (e2eViolations.length > 0) {
+    console.error(`\n✗ E2E test-only hook violation(s) found (${e2eViolations.length}):`);
+    for (const v of e2eViolations) {
+      console.error(
+        `  ${v.file}:${v.line} accesses test-only hook '${v.facade}.${v.member}' (stripped from release bundle)`
+      );
+    }
+    exceeded = true;
+  }
+
   if (exceeded) {
     console.error(
-      '\nFacade check failed. Members used only by tests must be routed through U.exposeTestHooks.'
+      '\nFacade check failed. Members used only by tests must be routed through U.exposeTestHooks, and E2E specs on release bundles must not call test-only hooks.'
     );
     process.exit(1);
   }
 
   console.log(`✓ Facade usage: ${results.total} violation(s) (ceiling: ${baseline.total})`);
+  console.log(`✓ E2E test-hook usage: 0 violations across e2e specs`);
 }
 
 module.exports = {

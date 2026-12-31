@@ -1,0 +1,402 @@
+/* stats-modal $ Video statistics modal */
+
+.stats-modal-overlay{
+  /* <dialog>: the browser owns the top layer, Escape and focus. */
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow: auto;
+}
+
+.stats-modal-overlay[open]{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stats-modal-overlay::backdrop{
+  background: var(--yp-scrim);
+}
+
+.stats-modal-container{
+  max-width: 1100px;
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction:column
+}
+
+.stats-modal-content{
+  position: relative;
+  border-radius: var(--yp-r-lg);
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  
+  }
+
+.stats-modal-body{
+  position: relative;
+  padding: 24px 16px 16px;
+  overflow: visible;
+  flex: 1;
+  display: flex;
+  flex-direction:column
+}
+
+.stats-thumb-title-centered{
+  position: absolute;
+  top: -44px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: block;
+  width: fit-content;
+  max-width: min(90%,760px);
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: 18px;
+  border: 1px solid var(--yp-mat-line);
+  background: var(--yp-mat-bg);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--yp-text-1);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: default;
+  transition: transform var(--yp-dur-3) var(--yp-ease), background-color var(--yp-dur-3) var(--yp-ease), border-color var(--yp-dur-3) var(--yp-ease), color var(--yp-dur-3) var(--yp-ease);
+}
+
+.stats-thumb-row{
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  flex-wrap:wrap
+}
+
+.stats-thumb-img{
+  width: 36vw;
+  max-width: 420px;
+  height: auto;
+  object-fit: cover;
+  border-radius: 8px;
+  flex-shrink: 0;
+  outline: 1px solid var(--yp-mat-line);
+  outline-offset: -1px;
+  max-height: 44vh;
+  border:none
+}
+
+.stats-thumb-row .stats-grid{
+  flex: 1;
+  min-width:0
+}
+
+.stats-side-column{
+  flex: 1;
+  min-width: 280px;
+  display: flex;
+  flex-direction:column
+}
+
+.stats-thumb-left{
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap:8px
+}
+
+.stats-thumb-extras{
+  display: flex;
+  flex-direction: row;
+  gap: 10px;
+  align-items: center;
+  margin-top:8px
+}
+
+.stats-thumb-extras .stats-card{
+  padding:8px 10px
+}
+
+.stats-loader{
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 60px 20px;
+  color:var(--yp-text-2)
+}
+
+.stats-spinner{
+  width: 60px;
+  height: 60px;
+  animation: spin 1s linear infinite;
+  margin-bottom:16px
+}
+
+.stats-spinner circle{
+  stroke-dasharray: 80;
+  stroke-dashoffset: 60;
+  animation:dash 1.5s ease-in-out infinite
+}
+
+.stats-error{
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 60px 20px;
+  color: var(--yp-danger);
+  text-align:center
+}
+
+.stats-error-icon{
+  width: 60px;
+  height: 60px;
+  margin-bottom: 16px;
+  stroke:var(--yp-danger)
+}
+
+.stats-grid{
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(200px,1fr));
+  gap:10px
+}
+
+.stats-card{
+  background: var(--yp-fill-1);
+  border-radius: 4px;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--yp-mat-line);
+  transition: transform var(--yp-dur-2) var(--yp-ease), box-shadow var(--yp-dur-2) var(--yp-ease);
+}
+
+.stats-card:hover{
+  transform: translateY(-2px);
+  box-shadow:var(--yp-shadow-2)
+}
+
+.stats-icon{
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink:0
+}
+
+.stats-icon svg{
+  width: 24px;
+  height:24px
+}
+
+.stats-icon-views{
+  background: var(--yp-fill-2);
+  color:var(--yp-chart-1)
+}
+
+.stats-icon-likes{
+  background: var(--yp-fill-2);
+  color:var(--yp-chart-2)
+}
+
+.stats-icon-dislikes{
+  background: var(--yp-fill-2);
+  color:var(--yp-chart-3)
+}
+
+.stats-icon-comments{
+  background: var(--yp-fill-2);
+  color:var(--yp-chart-4)
+}
+
+.stats-icon-viewers{
+  background: var(--yp-fill-2);
+  color:var(--yp-chart-5)
+}
+
+.stats-icon-subscribers{
+  background: var(--yp-fill-2);
+  color:var(--yp-chart-6)
+}
+
+.stats-icon-videos{
+  background: var(--yp-fill-2);
+  color:var(--yp-chart-7)
+}
+
+.stats-card-pair{
+  display: flex;
+  gap: 8px;
+  align-items:stretch
+}
+
+.stats-card-pair .stats-card{
+  flex: 1;
+  margin:0
+}
+
+@media(max-width:480px){
+  .stats-card-pair{
+    flex-direction:column
+  }
+
+}
+
+.stats-info{
+  flex: 1;
+  min-width:0
+}
+
+.stats-label{
+  font-size: 13px;
+  color: var(--yp-text-2);
+  margin-bottom: 4px;
+  font-weight:500
+}
+
+.stats-value{
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--yp-text-1);
+  line-height: 1.2;
+  margin-bottom: 2px;
+  font-variant-numeric:tabular-nums
+}
+
+.stats-exact{
+  font-size: 13px;
+  color: var(--yp-text-2);
+  font-weight: 400;
+  font-variant-numeric:tabular-nums
+}
+
+@media(max-width:768px){
+  .stats-modal-container{
+    width:95vw
+  }
+
+  /* The action capsule sits beside the content on wide screens. At 768 it
+   * would eat the width the cards need, so it moves under the card and the
+   * thumbnail/counter row becomes one column. */
+  .stats-modal-container .thumbnail-modal-wrapper{
+    width:100%;
+    flex-direction:column;
+    gap:8px
+  }
+
+  .stats-modal-container .thumbnail-modal-actions{
+    flex-direction:row;
+    margin-top:0
+  }
+
+  .stats-modal-container .stats-modal-content{
+    width:100%;
+    max-width:100%;
+    min-width:0;
+    max-height:calc(100vh - 140px);
+    overflow-y:auto
+  }
+
+  .stats-modal-container .stats-thumb-row{
+    flex-direction:column;
+    /* A wrapping column shrinks the left column below its content when the
+     * modal body is height-constrained (a late-loading thumbnail is enough),
+     * and the metadata row then paints over the first stat card. */
+    flex-wrap:nowrap;
+    align-items:stretch;
+    gap:10px
+  }
+
+  .stats-modal-container .stats-thumb-left,
+  .stats-modal-container .stats-side-column{
+    flex:0 0 auto
+  }
+
+  .stats-modal-container .stats-thumb-img{
+    width:100%;
+    max-width:100%;
+    max-height:40vh
+  }
+
+  .stats-modal-container .stats-side-column{
+    min-width:0;
+    width:100%
+  }
+
+  .stats-modal-container .stats-card-pair{
+    flex-wrap:wrap
+  }
+
+  .stats-modal-container .stats-card-pair .stats-card{
+    min-width:0
+  }
+
+  .stats-grid{
+    grid-template-columns:1fr
+  }
+
+  .stats-card{
+    padding:16px
+  }
+
+  .stats-side-column{
+    min-width: 0;
+    width:100%
+  }
+
+}
+
+.stats-author-big{
+  display: block;
+  text-align: center;
+  margin-top: 13px;
+  padding-inline:8px
+}
+
+.stats-author-name-big{
+  display: block;
+  color: var(--yp-text-1);
+  font-weight: 600;
+  font-size:16px
+}
+
+.stats-author-handle-big{
+  display: inline-block;
+  color: var(--yp-text-2);
+  font-weight: 700;
+  font-size: 20px;
+  text-decoration: none;
+  padding: 6px 10px;
+  border-radius:6px
+}
+
+.stats-author-handle-big:hover{
+  color: var(--yp-info);
+  text-decoration:underline
+}
+
+html:not([dark]) .stats-author-handle-big{
+  color:var(--yp-info)
+}
+
+html:not([dark]) .stats-author-handle-big:hover{
+  color:var(--yp-info)
+}
+
+/* Vision mode (default): Classic header hidden */
+.stats-classic-header{
+  display: none;
+}

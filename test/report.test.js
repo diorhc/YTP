@@ -117,20 +117,18 @@ describe('Report module', () => {
         'input[type="text"], input:not([type="checkbox"]):not([type="email"])'
       );
       expect(inputs.length).toBeGreaterThan(0);
-      expect(modal.querySelector('input[type="email"]')).toBeTruthy();
       expect(modal.querySelector('textarea')).toBeTruthy();
       expect(modal.querySelector('input[type="checkbox"]')).toBeTruthy();
     });
 
-    test('should render three action buttons', () => {
+    test('should render two action buttons', () => {
       const modal = requireDiv(document.body.querySelector('div'));
       window.YouTubePlusReport.render(modal);
 
       const buttons = modal.querySelectorAll('button.glass-button');
-      expect(buttons.length).toBe(3);
+      expect(buttons.length).toBe(2);
       expect(buttons[0]).toBeTruthy();
       expect(buttons[1]).toBeTruthy();
-      expect(buttons[2]).toBeTruthy();
     });
 
     test('should render privacy notice', () => {
@@ -144,13 +142,13 @@ describe('Report module', () => {
       }
     });
 
-    test('should handle missing modal gracefully', () => {
+    test('should handle missing modal', () => {
       expect(() => {
         window.YouTubePlusReport.render(null);
       }).not.toThrow();
     });
 
-    test('should handle missing section gracefully', () => {
+    test('should handle missing section', () => {
       const modal = document.createElement('div');
       document.body.appendChild(modal);
       expect(() => {
@@ -195,22 +193,6 @@ describe('Report module', () => {
 
       descInput.value = 'Test description';
       expect(descInput.value.length).toBeGreaterThan(0);
-    });
-
-    test('should validate email format if provided', () => {
-      const modal = requireDiv(document.body.querySelector('div'));
-      const emailInput = requireInput(modal.querySelector('input[type="email"]'));
-
-      emailInput.value = 'invalid-email';
-      expect(emailInput.validity.valid).toBe(false);
-    });
-
-    test('should accept valid email', () => {
-      const modal = requireDiv(document.body.querySelector('div'));
-      const emailInput = requireInput(modal.querySelector('input[type="email"]'));
-
-      emailInput.value = 'test@example.com';
-      expect(emailInput.validity.valid).toBe(true);
     });
   });
 
@@ -291,60 +273,38 @@ describe('Report module', () => {
       delete navigator.clipboard;
     });
 
-    test('should open a prefilled mailto link when email button is clicked', () => {
+    test('copy without clipboard API and without execCommand reports instead of throwing', async () => {
       const titleInput = document.querySelector('input:not([type="email"]):not([type="checkbox"])');
       const descInput = document.querySelector('textarea');
-      titleInput.value = 'Email report title';
+      titleInput.value = 'Legacy copy title';
       descInput.value = 'Description text long enough';
 
-      const clickSpy = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {
-        /* mock */
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: undefined,
       });
-      const emailBtn = document.querySelectorAll('button.glass-button')[2];
-      expect(emailBtn.disabled).toBe(false);
-      emailBtn.click();
+      // A browser that dropped execCommand: the fallback must fail softly.
+      delete document.execCommand;
+      const textareasBefore = document.querySelectorAll('textarea').length;
 
-      expect(clickSpy).toHaveBeenCalledTimes(1);
-      const link = clickSpy.mock.instances[0];
-      expect(link.href).toMatch(/^mailto:\?subject=/);
-      expect(link.href).toContain('Email%20report%20title');
-      expect(emailBtn.disabled).toBe(true);
-      clickSpy.mockRestore();
+      const copyBtn = document.querySelectorAll('button.glass-button')[1];
+      expect(() => copyBtn.click()).not.toThrow();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // The temporary copy textarea never stays in the DOM.
+      expect(document.querySelectorAll('textarea').length).toBe(textareasBefore);
+      delete navigator.clipboard;
     });
 
     test('should disable button during submission', () => {
       const buttons = document.querySelectorAll('button.glass-button');
-      expect(buttons.length).toBe(3);
+      expect(buttons.length).toBe(2);
 
       buttons.forEach(btn => {
         expect(btn.disabled).toBe(false);
       });
-    });
-
-    test('should validate and include email when submitting report', () => {
-      const titleInput = document.querySelector('input:not([type="email"]):not([type="checkbox"])');
-      const emailInput = document.querySelector('input[type="email"]');
-      const descInput = document.querySelector('textarea');
-      const submitBtn = document.querySelectorAll('button.glass-button')[0];
-
-      titleInput.value = 'Test title for email validation';
-      descInput.value = 'Description text long enough for test';
-
-      const openSpy = jest.spyOn(window, 'open').mockImplementation(() => null);
-
-      // 1. Invalid email triggers validation error
-      emailInput.value = 'not-an-email';
-      submitBtn.click();
-      expect(openSpy).not.toHaveBeenCalled();
-
-      // 2. Valid email passes validation and is included in payload
-      emailInput.value = 'valid.user@example.com';
-      submitBtn.click();
-      expect(openSpy).toHaveBeenCalledTimes(1);
-      const calledUrl = openSpy.mock.calls[0][0];
-      expect(calledUrl).toContain('valid.user%40example.com');
-
-      openSpy.mockRestore();
     });
   });
 
@@ -383,10 +343,10 @@ describe('Report module', () => {
       expect(preview.style.display).toBe('none');
     });
 
-    test('handles error in getDebugInfo gracefully and logs suppressed error', () => {
+    test('handles error in getDebugInfo and logs suppressed error', () => {
       const logSuppressed = jest.fn();
       window.YouTubeUtils.logSuppressed = logSuppressed;
-      window.YouTubeUtils.SettingsManager = {
+      window.YouTubePlusSettingsStore = {
         load: () => {
           throw new Error('Simulated settings error');
         },
@@ -400,35 +360,257 @@ describe('Report module', () => {
       checkbox.dispatchEvent(new Event('change'));
 
       expect(logSuppressed).toHaveBeenCalled();
+      delete window.YouTubePlusSettingsStore;
     });
   });
 
-  describe('Sanitizer availability', () => {
-    test('validation refuses input when no sanitizer is available', () => {
+  describe('Plain-text fields', () => {
+    test('markup typed by the user reaches the issue exactly as typed', () => {
       loadReportScript();
-      Object.defineProperty(window, 'YouTubeSafeDOM', {
-        configurable: true,
-        writable: true,
-        value: {},
+      const sanitizeHTML = jest.fn(() => 'parsed as HTML');
+      window.YouTubeSafeDOM = { sanitizeHTML };
+      const openSafe = jest.fn();
+      window.YouTubeUtils.openSafe = openSafe;
+
+      const modal = createModalWithReportSection();
+      window.YouTubePlusReport.render(modal);
+      modal.querySelector('input:not([type="checkbox"])').value = '  <video> stops when a < b  ';
+      modal.querySelector('textarea').value = 'Tom & "Jerry" <img src=x onerror=alert(1)>';
+      modal.querySelectorAll('button.glass-button')[0].click();
+
+      const params = new URL(openSafe.mock.calls[0][0]).searchParams;
+      expect(params.get('title')).toBe('[Bug] <video> stops when a < b');
+      expect(params.get('body')).toContain('Tom & "Jerry" <img src=x onerror=alert(1)>');
+      // The text is never handed to an HTML parser, and none of it becomes markup.
+      expect(sanitizeHTML).not.toHaveBeenCalled();
+      expect(document.querySelector('video, img')).toBeNull();
+    });
+  });
+
+  describe('Failed submissions', () => {
+    /** @param {string} title @param {string} description */
+    function submit(title, description) {
+      const modal = createModalWithReportSection();
+      window.YouTubePlusReport.render(modal);
+      modal.querySelector('input:not([type="checkbox"])').value = title;
+      modal.querySelector('textarea').value = description;
+      const button = modal.querySelectorAll('button.glass-button')[0];
+      button.click();
+      return button;
+    }
+
+    test('too short fields are named to the user and nothing is opened', () => {
+      loadReportScript();
+      const warn = jest.fn();
+      window.YouTubeUtils.logger = { warn };
+      const openSafe = jest.fn();
+      window.YouTubeUtils.openSafe = openSafe;
+
+      const button = submit('abc', 'short');
+
+      expect(warn).toHaveBeenCalledWith('Report', 'Validation errors', ['titleMin', 'descMin']);
+      expect(openSafe).not.toHaveBeenCalled();
+      expect(button.disabled).toBe(false);
+    });
+
+    test('a failure to open GitHub is logged and the button can be used again', () => {
+      loadReportScript();
+      const failure = new Error('blocked');
+      const logError = jest.fn();
+      window.YouTubeUtils.logError = logError;
+      window.YouTubeUtils.openSafe = jest.fn(() => {
+        throw failure;
       });
-      const logSuppressed = jest.fn();
-      window.YouTubeUtils.logSuppressed = logSuppressed;
+
+      const button = submit('A valid title here', 'Description text long enough');
+
+      expect(logError).toHaveBeenCalledWith('Report', 'Failed to open GitHub issue', failure);
+      expect(button.disabled).toBe(false);
+      expect(button.textContent).toBe('openGitHub');
+      expect(button.style.opacity).toBe('1');
+    });
+  });
+
+  describe('Report routing and payload formatting', () => {
+    test('routes feature suggestions to GitHub Discussions via Y.openSafe', () => {
+      loadReportScript();
+      const openSafe = jest.fn();
+      window.YouTubeUtils.openSafe = openSafe;
 
       const modal = createModalWithReportSection();
       window.YouTubePlusReport.render(modal);
 
-      const titleInput = document.querySelector('input:not([type="email"]):not([type="checkbox"])');
-      const descInput = document.querySelector('textarea');
-      titleInput.value = 'A valid title here';
-      descInput.value = 'Description text long enough';
+      const typeSelect = modal.querySelector('select');
+      const titleInput = modal.querySelector('input:not([type="email"]):not([type="checkbox"])');
+      const descInput = modal.querySelector('textarea');
 
-      const submitBtn = document.querySelectorAll('button.glass-button')[0];
-      submitBtn.click();
+      if (typeSelect) {
+        typeSelect.value = 'feature';
+        typeSelect.dispatchEvent(new Event('change'));
+      }
+      titleInput.value = 'New speed preset option';
+      descInput.value = 'Please add 2.5x speed';
 
-      // The sanitizer contract throws instead of silently escaping; the
-      // submit handler reports the failure and resets the button.
-      expect(logSuppressed).toHaveBeenCalled();
-      expect(submitBtn.disabled).toBe(false);
+      const githubBtn = modal.querySelectorAll('button.glass-button')[0];
+      githubBtn.click();
+
+      expect(openSafe).toHaveBeenCalledTimes(1);
+      const url = openSafe.mock.calls[0][0];
+      expect(url).toContain('github.com/diorhc/YTP/discussions/new?category=ideas');
+      expect(url).toContain('title=%5BFeature%5D%20New%20speed%20preset%20option');
+    });
+
+    test('routes other reports with empty description fallback', () => {
+      loadReportScript();
+      const openSpy = jest.spyOn(window, 'open').mockImplementation(() => null);
+
+      const modal = createModalWithReportSection();
+      window.YouTubePlusReport.render(modal);
+
+      const typeSelect = modal.querySelector('select');
+      const titleInput = modal.querySelector('input:not([type="email"]):not([type="checkbox"])');
+      const descInput = modal.querySelector('textarea');
+
+      if (typeSelect) {
+        typeSelect.value = 'other';
+        typeSelect.dispatchEvent(new Event('change'));
+      }
+      titleInput.value = 'General feedback';
+      descInput.value = 'Some general feedback';
+
+      const githubBtn = modal.querySelectorAll('button.glass-button')[0];
+      githubBtn.click();
+
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      const url = openSpy.mock.calls[0][0];
+      expect(url).toContain('github.com/diorhc/YTP/issues/new');
+      expect(url).toContain('%5BReport%5D%20General%20feedback');
+      expect(url).toContain('Some%20general%20feedback');
+      openSpy.mockRestore();
+    });
+
+    test('handles circular references in settings snapshot during issue payload build', () => {
+      loadReportScript();
+      const circularSettings = {};
+      circularSettings.self = circularSettings;
+      window.YouTubeUtils.SettingsManager = {
+        load: () => circularSettings,
+      };
+
+      const openSpy = jest.spyOn(window, 'open').mockImplementation(() => null);
+      const modal = createModalWithReportSection();
+      window.YouTubePlusReport.render(modal);
+
+      const titleInput = modal.querySelector('input:not([type="email"]):not([type="checkbox"])');
+      const descInput = modal.querySelector('textarea');
+      titleInput.value = 'Crash on startup';
+      descInput.value = 'Extension fails to load';
+
+      const githubBtn = modal.querySelectorAll('button.glass-button')[0];
+      githubBtn.click();
+
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      const url = openSpy.mock.calls[0][0];
+      expect(url).toContain('Crash%20on%20startup');
+      openSpy.mockRestore();
+    });
+
+    test('clipboard fallback handles execCommand failure and rejection', async () => {
+      loadReportScript();
+      const modal = createModalWithReportSection();
+      window.YouTubePlusReport.render(modal);
+
+      const titleInput = modal.querySelector('input:not([type="email"]):not([type="checkbox"])');
+      const descInput = modal.querySelector('textarea');
+      titleInput.value = 'Copy fail test';
+      descInput.value = 'Testing clipboard fallback failure';
+
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: undefined,
+      });
+
+      // execCommand returns false (failure)
+      Object.defineProperty(document, 'execCommand', {
+        configurable: true,
+        value: () => false,
+      });
+
+      const copyBtn = modal.querySelectorAll('button.glass-button')[1];
+      copyBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // execCommand throws an error
+      Object.defineProperty(document, 'execCommand', {
+        configurable: true,
+        value: () => {
+          throw new Error('execCommand denied');
+        },
+      });
+
+      copyBtn.disabled = false;
+      copyBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      delete document.execCommand;
+      delete navigator.clipboard;
+    });
+
+    test('debug information contains sanitized settings from SettingsStore and strips query string from url', async () => {
+      loadReportScript();
+      window.YouTubePlusSettingsStore = {
+        getSettings: () => ({
+          screenshot: { shortcut: { key: 's' } },
+          ownerSecret: 'sensitive-owner-secret',
+          voting: { key: 'sensitive-voting-token' },
+        }),
+      };
+
+      try {
+        window.history.pushState({}, '', '/watch?v=dQw4w9WgXcQ&secret=leak123');
+      } catch (_e) {
+        // ignore navigation history error
+      }
+
+      let capturedPayload = '';
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: jest.fn(text => {
+            capturedPayload = text;
+            return Promise.resolve();
+          }),
+        },
+      });
+
+      const modal = createModalWithReportSection();
+      window.YouTubePlusReport.render(modal);
+
+      const titleInput = modal.querySelector('input:not([type="email"]):not([type="checkbox"])');
+      const descInput = modal.querySelector('textarea');
+      titleInput.value = 'Problem title';
+      descInput.value = 'Detailed description';
+
+      const copyBtn = modal.querySelectorAll('button.glass-button')[1];
+      copyBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      const debugMatch = capturedPayload.match(/```json\n([\s\S]*?)\n```/);
+      expect(debugMatch).not.toBeNull();
+      const debugInfo = JSON.parse(debugMatch[1]);
+
+      expect(debugInfo.url).toBe('/watch');
+      expect(debugInfo.url).not.toContain('?');
+
+      expect(debugInfo.settings).toBeDefined();
+      expect(debugInfo.settings?.ownerSecret).toBeUndefined();
+      expect(debugInfo.settings?.voting?.key).toBeUndefined();
+
+      delete window.YouTubePlusSettingsStore;
+      delete navigator.clipboard;
     });
   });
 });

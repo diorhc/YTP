@@ -14,6 +14,7 @@ module.exports = defineConfig({
   use: {
     headless: true,
     ...(process.env.PLAYWRIGHT_CHROME_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHROME_CHANNEL } : {}),
+    browserName: /** @type {any} */ (process.env.PLAYWRIGHT_BROWSER || 'chromium'),
     viewport: { width: 1280, height: 720 },
     actionTimeout: 10_000,
     locale: 'en-US',
@@ -31,6 +32,15 @@ module.exports = defineConfig({
       name: 'functional',
       testMatch: /\.spec\.js/,
       testIgnore: [/smoke\.spec\.js/, /visual-smoke/, /tabview-stress/],
+    },
+    {
+      // Real user flows in Firefox against HTTP fixtures.
+      name: 'functional-firefox',
+      testMatch: /\.spec\.js/,
+      testIgnore: [/smoke\.spec\.js/, /visual-smoke/, /tabview-stress/],
+      use: {
+        browserName: 'firefox',
+      },
     },
     {
       // Screenshot baselines: chromium + Linux only (CI container).

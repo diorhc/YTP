@@ -18,11 +18,12 @@ function loadChain() {
   require('../src/cleanup-manager.js');
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/safe-dom.js');
   require('../src/event-delegation.js');
   require('../src/i18n.js');
   require('../src/feature-registry.js');
-  require('../src/design-system.js');
+  require('../src/styles.js');
 }
 
 function counts() {
@@ -90,6 +91,7 @@ describe('FeatureLifecycle contract', () => {
       id: 'probe',
       settingsKey: 'enableScrollToTopButton',
       start(ctx) {
+        window.__probeCtx = ctx;
         ctx.listen(window, 'scroll', jest.fn());
         ctx.listen(target, 'click', jest.fn());
         ctx.delegate(document, 'click', '.probe', jest.fn());
@@ -120,6 +122,11 @@ describe('FeatureLifecycle contract', () => {
     expect(document.getElementById('probe-node')).toBeNull();
     expect(onTimer).not.toHaveBeenCalled();
     expect(window.YouTubePlusDesignSystem.StyleManager.has('probe-style')).toBe(false);
+    expect(lifecycle().list()).toContain('probe');
+    // A stopped feature's context cannot acquire CSS any more.
+    expect(window.__probeCtx.style('late-style', '.late{color:red}')).toEqual(expect.any(Function));
+    expect(window.YouTubePlusDesignSystem.StyleManager.has('late-style')).toBe(false);
+    delete window.__probeCtx;
   });
 
   test('10 on/off cycles return to the starting counts', () => {
@@ -203,6 +210,14 @@ describe('FeatureLifecycle contract', () => {
     jest.useRealTimers();
     expect(tick).toHaveBeenCalledTimes(2);
     expect(late).not.toHaveBeenCalled();
+  });
+
+  test('onDispose ignores a non-function without throwing', () => {
+    const ctx = lifecycle().createContext('probe');
+    const release = ctx.onDispose(null);
+    expect(typeof release).toBe('function');
+    release();
+    ctx.dispose();
   });
 
   test('without an event delegator, delegate is a safe no-op', () => {
@@ -390,13 +405,13 @@ describe('speed and zoom on the lifecycle contract', () => {
     for (let i = 0; i < 10; i++) {
       store().set('enableZoom', true);
       expect(document.getElementById('yp-zoom-control')).not.toBeNull();
-      expect(window.YouTubePlusDesignSystem.StyleManager.has('yp-zoom-styles')).toBe(true);
+      expect(window.YouTubePlusDesignSystem.StyleManager.has('zoom')).toBe(true);
       store().set('enableZoom', false);
     }
 
     expect(counts()).toEqual(baseline);
     expect(document.getElementById('yp-zoom-control')).toBeNull();
-    expect(window.YouTubePlusDesignSystem.StyleManager.has('yp-zoom-styles')).toBe(false);
+    expect(window.YouTubePlusDesignSystem.StyleManager.has('zoom')).toBe(false);
     const video = /** @type {HTMLVideoElement} */ (document.querySelector('video'));
     expect(video.style.transform).toBe('');
   });

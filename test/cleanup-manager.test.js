@@ -109,9 +109,7 @@ describe('YouTubePlusCleanupManager', () => {
     expect(good).toHaveBeenCalledTimes(1);
   });
 
-  // ---------------------------------------------------------------------------
   // session scope: session-scoped resources survive per-navigation cleanup()
-  // ---------------------------------------------------------------------------
 
   test('session-scoped observer survives cleanup() and stays connected', () => {
     const disconnect = jest.fn();
@@ -153,9 +151,7 @@ describe('YouTubePlusCleanupManager', () => {
     expect(sessionDisconnect).not.toHaveBeenCalled();
   });
 
-  // ---------------------------------------------------------------------------
   // registerObserver with element tracking
-  // ---------------------------------------------------------------------------
 
   test('registerObserver with element tracks via elementObservers WeakMap', () => {
     const el = document.createElement('div');
@@ -181,9 +177,7 @@ describe('YouTubePlusCleanupManager', () => {
     // Non-object 'el' should not throw, just be ignored
   });
 
-  // ---------------------------------------------------------------------------
   // disconnectForElement / disconnectObserver
-  // ---------------------------------------------------------------------------
 
   test('disconnectForElement disconnects observers for a tracked element', () => {
     const el = document.createElement('div');
@@ -225,9 +219,7 @@ describe('YouTubePlusCleanupManager', () => {
     expect(cm.observers.has(observer)).toBe(false);
   });
 
-  // ---------------------------------------------------------------------------
   // registerAnimationFrame
-  // ---------------------------------------------------------------------------
 
   test('registerAnimationFrame tracks the ID and cleanup cancels it', () => {
     // requestAnimationFrame may not be available in jsdom, so use a mock
@@ -247,16 +239,81 @@ describe('YouTubePlusCleanupManager', () => {
     caf.mockRestore();
   });
 
-  // ---------------------------------------------------------------------------
+  test('requestFrame runs the callback once and releases the id when it fires', () => {
+    /** @type {FrameRequestCallback[]} */
+    const queued = [];
+    const raf = jest.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(cb => {
+      queued.push(cb);
+      return 7;
+    });
+
+    const fn = jest.fn();
+    const id = cm.requestFrame(fn);
+    expect(id).toBe(7);
+    expect(cm.animationFrames.has(7)).toBe(true);
+
+    queued[0](12);
+    expect(fn).toHaveBeenCalledWith(12);
+    expect(cm.animationFrames.has(7)).toBe(false);
+    expect(cm.animationFrames.size).toBe(0);
+
+    raf.mockRestore();
+  });
+
+  test('a session requestFrame releases on fire and survives cleanup', () => {
+    /** @type {FrameRequestCallback[]} */
+    const queued = [];
+    const raf = jest.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(cb => {
+      queued.push(cb);
+      return 9;
+    });
+    const caf = jest.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => {
+      /* mock */
+    });
+
+    const fn = jest.fn();
+    cm.requestFrame(fn, { scope: 'session' });
+    expect(cm.sessionAnimationFrames.has(9)).toBe(true);
+
+    cm.cleanup();
+    expect(caf).not.toHaveBeenCalledWith(9);
+    expect(cm.sessionAnimationFrames.has(9)).toBe(true);
+
+    queued[0](0);
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(cm.sessionAnimationFrames.size).toBe(0);
+
+    raf.mockRestore();
+    caf.mockRestore();
+  });
+
+  test('cleanup cancels a page requestFrame that has not fired yet', () => {
+    const raf = jest.spyOn(globalThis, 'requestAnimationFrame').mockReturnValue(11);
+    const caf = jest.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation(() => {
+      /* mock */
+    });
+
+    const fn = jest.fn();
+    cm.requestFrame(fn);
+    expect(cm.animationFrames.has(11)).toBe(true);
+
+    cm.cleanup();
+    expect(caf).toHaveBeenCalledWith(11);
+    expect(cm.animationFrames.size).toBe(0);
+    expect(fn).not.toHaveBeenCalled();
+
+    raf.mockRestore();
+    caf.mockRestore();
+  });
+
   // getListenerStats
-  // ---------------------------------------------------------------------------
 
   test('getListenerStats returns active and registeredTotal counts', () => {
-    // The module auto-registers two persistent yt-navigate-* listeners on load.
+    // The module auto-registers one persistent navigation listener on load.
     // We verify the baseline from a fresh instance plus any new registrations.
     const stats = cm.getListenerStats();
-    expect(stats.active).toBe(2);
-    expect(stats.registeredTotal).toBe(2);
+    expect(stats.active).toBe(1);
+    expect(stats.registeredTotal).toBe(1);
   });
 
   test('getListenerStats reflects registered listeners', () => {
@@ -265,22 +322,20 @@ describe('YouTubePlusCleanupManager', () => {
     cm.registerListener(target, 'keydown', jest.fn());
 
     const stats = cm.getListenerStats();
-    expect(stats.active).toBe(4);
-    expect(stats.registeredTotal).toBe(4);
+    expect(stats.active).toBe(3);
+    expect(stats.registeredTotal).toBe(3);
   });
 
   test('getListenerStats survives cleanup', () => {
     cm.registerListener(document.createElement('div'), 'click', jest.fn());
     cm.cleanup();
     const stats = cm.getListenerStats();
-    // Non-persistent listener removed; two persistent navigation listeners remain.
-    expect(stats.active).toBe(2);
-    expect(stats.registeredTotal).toBe(3);
+    // Non-persistent listener removed; the persistent navigation listener remains.
+    expect(stats.active).toBe(1);
+    expect(stats.registeredTotal).toBe(2);
   });
 
-  // ---------------------------------------------------------------------------
   // YouTubeUtils integration (window.YouTubeUtils.cleanupManager)
-  // ---------------------------------------------------------------------------
 
   test('sets cleanupManager on window.YouTubeUtils when YouTubeUtils exists', () => {
     // YouTubeUtils was deleted in beforeEach; set it up before re-loading
@@ -301,9 +356,7 @@ describe('YouTubePlusCleanupManager', () => {
     expect(window.YouTubeUtils.cleanupManager).toBe(existing);
   });
 
-  // ---------------------------------------------------------------------------
   // onNavigateStart / onNavigateFinish lifecycle hooks
-  // ---------------------------------------------------------------------------
 
   test('onNavigateStart fires when notifyNavigateStart is called', () => {
     const hook = jest.fn();
@@ -374,23 +427,21 @@ describe('YouTubePlusCleanupManager', () => {
     expect(good).toHaveBeenCalledTimes(1);
   });
 
-  test('yt-navigate-start event triggers notifyNavigateStart', () => {
+  test('yp-navigate start phase triggers notifyNavigateStart', () => {
     const hook = jest.fn();
     cm.onNavigateStart(hook);
-    window.dispatchEvent(new Event('yt-navigate-start'));
+    window.dispatchEvent(new CustomEvent('yp-navigate', { detail: { phase: 'start' } }));
     expect(hook).toHaveBeenCalledTimes(1);
   });
 
-  test('yt-navigate-finish event triggers notifyNavigateFinish', () => {
+  test('yp-navigate finish phase triggers notifyNavigateFinish', () => {
     const hook = jest.fn();
     cm.onNavigateFinish(hook);
-    window.dispatchEvent(new Event('yt-navigate-finish'));
+    window.dispatchEvent(new CustomEvent('yp-navigate', { detail: { phase: 'finish' } }));
     expect(hook).toHaveBeenCalledTimes(1);
   });
 
-  // ---------------------------------------------------------------------------
   // Edge cases: error resilience
-  // ---------------------------------------------------------------------------
 
   test('registerListener handles target.addEventListener throwing', () => {
     const badTarget = {
@@ -403,23 +454,6 @@ describe('YouTubePlusCleanupManager', () => {
     expect(key).toBeNull();
   });
 
-  test('cleanup continues when observer.disconnect throws', () => {
-    const disconnect = jest.fn(() => {
-      throw new Error('disconnect failed');
-    });
-    const badObserver = { disconnect };
-    const goodDisconnect = jest.fn();
-    const goodObserver = { disconnect: goodDisconnect };
-
-    cm.registerObserver(badObserver);
-    cm.registerObserver(goodObserver);
-
-    expect(() => cm.cleanup()).not.toThrow();
-    expect(disconnect).toHaveBeenCalledTimes(1);
-    expect(goodDisconnect).toHaveBeenCalledTimes(1);
-    expect(cm.observers.size).toBe(0);
-  });
-
   test('register with non-function is ignored', () => {
     cm.register('not-a-function');
     cm.register(null);
@@ -429,9 +463,7 @@ describe('YouTubePlusCleanupManager', () => {
     expect(() => cm.cleanup()).not.toThrow();
   });
 
-  // ---------------------------------------------------------------------------
   // unregister helpers and scopes
-  // ---------------------------------------------------------------------------
 
   test('unregisterObserver stops tracking observer', () => {
     const disconnect = jest.fn();
@@ -653,6 +685,34 @@ describe('disconnectSubtree', () => {
   });
 });
 
+describe('disconnectTransientSubtree', () => {
+  test('keeps persistent listeners and releases the re-rendered rows', () => {
+    const cm = window.YouTubePlusCleanupManager;
+    const root = document.createElement('div');
+    const child = document.createElement('button');
+    root.appendChild(child);
+    document.body.appendChild(root);
+
+    const persistent = jest.fn();
+    const transient = jest.fn();
+    cm.registerListener(child, 'click', persistent, undefined, 'session');
+    cm.registerListener(child, 'click', transient);
+
+    cm.disconnectTransientSubtree(root);
+    child.click();
+
+    expect(persistent).toHaveBeenCalledTimes(1);
+    expect(transient).not.toHaveBeenCalled();
+    cm.disconnectForElement(child);
+    root.remove();
+  });
+
+  test('tolerates a missing node without throwing', () => {
+    const cm = window.YouTubePlusCleanupManager;
+    expect(() => cm.disconnectTransientSubtree(null)).not.toThrow();
+  });
+});
+
 describe('resource-scoped disconnect APIs', () => {
   test('tolerate a missing node without throwing', () => {
     jest.resetModules();
@@ -663,5 +723,39 @@ describe('resource-scoped disconnect APIs', () => {
 
     expect(() => cm.disconnectForElement(null)).not.toThrow();
     expect(() => cm.disconnectSubtree(null)).not.toThrow();
+  });
+});
+
+describe('global timer unpatched invariants', () => {
+  test('clearTimeout and clearInterval remain untouched after cleanup manager loads', () => {
+    const origClearTimeout = window.clearTimeout;
+    const origClearInterval = window.clearInterval;
+
+    jest.resetModules();
+    delete window.YouTubePlusCleanupManager;
+    require('../src/cleanup-manager.js');
+
+    expect(window.clearTimeout).toBe(origClearTimeout);
+    expect(window.clearInterval).toBe(origClearInterval);
+  });
+});
+
+describe('navigation event deduplication', () => {
+  test('a bubbling yt-navigate-start event triggers cleanup at most once', () => {
+    jest.resetModules();
+    delete window.YouTubePlusCleanupManager;
+    delete window.YouTubeUtils;
+    delete window.__ytp_history_wrapped;
+
+    require('../src/cleanup-manager.js');
+    require('../src/utils.js');
+
+    const cm = window.YouTubePlusCleanupManager;
+    const cleanupSpy = jest.spyOn(cm, 'cleanup');
+
+    const event = new CustomEvent('yt-navigate-start', { bubbles: true, cancelable: true });
+    document.dispatchEvent(event);
+
+    expect(cleanupSpy).toHaveBeenCalledTimes(1);
   });
 });

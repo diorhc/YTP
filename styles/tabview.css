@@ -1,0 +1,969 @@
+/* tabview $ Tabview layout and tabs */
+
+@keyframes relatedElementProvided {
+  0% {
+    background-position-x:3px
+  }
+
+  100% {
+    background-position-x:4px
+  }
+
+}
+
+html[tabview-loaded="icp"] #related.ytd-watch-flexy{
+  animation:relatedElementProvided 1ms linear 0s 1 normal forwards
+}
+
+html[tabview-loaded="icp"] #right-tabs #related.ytd-watch-flexy,
+html[tabview-loaded="icp"] [hidden] #related.ytd-watch-flexy{
+  animation:initial
+}
+
+/* A panel re-shown from display:none would restart the feed card entrance under the
+   tab swap's own wave; the swap is the one entrance inside the tabs. */
+#right-tabs :where(yt-lockup-view-model,ytd-compact-video-renderer,ytd-comment-thread-renderer,ytd-playlist-panel-video-renderer){
+  animation-name:none
+}
+
+html[tabview-loaded="icp"] #right-tabs ytd-expander#expander,
+html[tabview-loaded="icp"] [hidden] ytd-expander#expander,
+html[tabview-loaded="icp"] ytd-comments ytd-expander#expander{
+  animation:initial
+}
+
+#secondary.ytd-watch-flexy{
+  position:relative
+}
+
+#secondary-inner.style-scope.ytd-watch-flexy{
+  height:100%
+}
+
+ytd-watch-flexy #secondary{
+  --tyt-secondary-mt: var(--ytd-margin-6x);
+  --tyt-secondary-mb: var(--ytd-margin-6x);
+  --tyt-secondary-mr:var(--ytd-margin-6x)
+}
+
+ytd-watch-flexy[reduced-top-margin] #secondary{
+  --tyt-secondary-mt: var(--ytd-margin-3x);
+  --tyt-secondary-mb:var(--ytd-margin-3x)
+}
+
+secondary-wrapper{
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  box-sizing: border-box;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  height: 100%;
+  max-height: calc(100vh - var(--ytd-toolbar-height,56px));
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  contain: size style;
+  padding-top: var(--tyt-secondary-mt);
+  padding-right: var(--tyt-secondary-mr);
+  padding-bottom:var(--tyt-secondary-mb)
+}
+
+#right-tabs{
+  position: relative;
+  display: flex;
+  padding: 0;
+  margin: 0;
+  flex-grow: 1;
+  flex-direction:column
+}
+
+[tyt-tab=""] #right-tabs{
+  flex: 0 0 auto;
+  min-height:48px
+}
+
+[tyt-tab=""] #right-tabs .tab-content{
+  display: none;
+  border:0
+}
+
+#right-tabs > header{
+  flex:0 0 auto
+}
+
+#right-tabs .tab-content{
+  flex-grow:1
+}
+
+ytd-watch-flexy[hide-default-text-inline-expander] #primary.style-scope.ytd-watch-flexy ytd-text-inline-expander{
+  display:none
+}
+
+ytd-watch-flexy:not([keep-comments-scroller]) #tab-comments.tab-content-hidden{
+  --comment-pre-load-sizing: 90px;
+  visibility: collapse;
+  z-index: -1;
+  position: fixed;
+  left: 2px;
+  top: 2px;
+  width: var(--comment-pre-load-sizing);
+  height: var(--comment-pre-load-sizing);
+  display: block;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+  border: 0;
+  margin: 0;
+  padding:0
+}
+
+ytd-watch-flexy:not([keep-comments-scroller]) #tab-comments.tab-content-hidden ytd-comments#comments > ytd-item-section-renderer#sections{
+  display: block!important;
+  overflow: hidden;
+  height: var(--comment-pre-load-sizing);
+  width: var(--comment-pre-load-sizing);
+  contain: strict;
+  border: 0;
+  margin: 0;
+  padding:0
+}
+
+ytd-watch-flexy:not([keep-comments-scroller]) #tab-comments.tab-content-hidden ytd-comments#comments > ytd-item-section-renderer#sections > #contents{
+  display: flex!important;
+  flex-direction: row;
+  gap: 60px;
+  overflow: hidden;
+  height: var(--comment-pre-load-sizing);
+  width: var(--comment-pre-load-sizing);
+  contain: strict;
+  border: 0;
+  margin: 0;
+  padding:0
+}
+
+ytd-watch-flexy:not([keep-comments-scroller]) #tab-comments.tab-content-hidden ytd-comments#comments #contents{
+  --comment-pre-load-display:none
+}
+
+ytd-watch-flexy:not([keep-comments-scroller]) #tab-comments.tab-content-hidden ytd-comments#comments #contents > :only-of-type,
+ytd-watch-flexy:not([keep-comments-scroller]) #tab-comments.tab-content-hidden ytd-comments#comments #contents > :last-child{
+  --comment-pre-load-display:block
+}
+
+ytd-watch-flexy:not([keep-comments-scroller]) #tab-comments.tab-content-hidden ytd-comments#comments #contents > *{
+  display:var(--comment-pre-load-display)!important
+}
+
+#right-tabs #material-tabs{
+  position: relative;
+  display: flex;
+  padding: 0;
+  border: 1px solid var(--ytd-searchbox-legacy-border-color);
+  overflow:hidden
+}
+
+[tyt-tab] #right-tabs #material-tabs{
+  border-radius:var(--tyt-rounded-a1) var(--tyt-rounded-a1) var(--tyt-rounded-a1) var(--tyt-rounded-a1)
+}
+
+[tyt-tab^="#"] #right-tabs #material-tabs{
+  border-radius:var(--tyt-rounded-a1) var(--tyt-rounded-a1) 0 0
+}
+
+ytd-watch-flexy:not([is-two-columns_]) #right-tabs #material-tabs{
+  outline:0
+}
+
+#right-tabs #material-tabs a.tab-btn[tyt-tab-content] > *{
+  pointer-events:none
+}
+
+#right-tabs #material-tabs a.tab-btn[tyt-tab-content] > .font-size-right{
+  pointer-events: initial;
+  display:none
+}
+
+ytd-watch-flexy #right-tabs .tab-content{
+  padding: 0;
+  box-sizing: border-box;
+  display: block;
+  border: 1px solid var(--ytd-searchbox-legacy-border-color);
+  border-top: 0;
+  position: relative;
+  top: 0;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+  border-radius:0 0 var(--tyt-rounded-a1) var(--tyt-rounded-a1)
+}
+
+ytd-watch-flexy:not([is-two-columns_]) #right-tabs .tab-content{
+  height:100%
+}
+
+ytd-watch-flexy #right-tabs .tab-content-cld{
+  box-sizing: border-box;
+  position: relative;
+  display: block;
+  width: 100%;
+  overflow: auto;
+  --tab-content-padding: var(--ytd-margin-4x);
+  padding: var(--tab-content-padding);
+  contain:layout paint
+}
+
+.tab-content-cld,
+#right-tabs,
+.tab-content{
+  transition: none;
+  animation:none
+}
+
+#right-tabs #emojis.ytd-commentbox{
+  inset: auto 0 auto 0;
+  width:auto
+}
+
+ytd-watch-flexy[is-two-columns_] #right-tabs .tab-content-cld{
+  height: 100%;
+  width: 100%;
+  contain: size style;
+  position:absolute
+}
+
+ytd-watch-flexy #right-tabs .tab-content-cld.tab-content-hidden{
+  display: none;
+  width: 100%;
+  contain:size layout paint style
+}
+
+@supports (color: var(--tabview-tab-btn-define)){
+  html{
+    --tyt-tab-btn-flex-grow: 1;
+    --tyt-tab-btn-flex-basis: 0;
+    --tyt-tab-bar-color-2-def: var(--yt-sys-color-baseline--genai-4,var(--yt-sys-color-baseline--static-brand-red,var(--accent-color,var(--yt-brand-light-red))));
+    --tyt-tab-bar-color-2: var(--main-color,var(--tyt-tab-bar-color-2-def));
+    --tyt-tab-text-primary: var(--yt-sys-color-baseline--text-primary,var(--yp-text-1));
+    --tyt-tab-text-secondary:var(--yt-sys-color-baseline--text-secondary,var(--yp-text-2))
+  }
+
+  ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content]{
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: 0;
+    flex-grow: var(--tyt-tab-btn-flex-grow);
+    flex-basis: var(--tyt-tab-btn-flex-basis);
+    position: relative;
+    display: inline-block;
+    text-decoration: none;
+    text-transform: uppercase;
+    --tyt-tab-btn-color: var(--tyt-tab-text-secondary);
+    color: var(--tyt-tab-btn-color);
+    text-align: center;
+    padding: 14px 8px 10px;
+    border: 0;
+    border-bottom: 4px solid transparent;
+    font-weight: 500;
+    font-size: 12px;
+    line-height: 18px;
+    cursor: pointer;
+    background-color: var(--ytd-searchbox-legacy-button-color);
+    text-transform: var(--yt-button-text-transform,inherit);
+    user-select: none;
+    isolation: isolate;
+    overflow: clip;
+    overflow-clip-margin: 4px;
+    white-space: nowrap;
+    text-overflow:clip;
+    transition: background-color var(--yp-dur-2) var(--yp-ease), color var(--yp-dur-2) var(--yp-ease), border-color var(--yp-dur-3) var(--yp-ease);
+  }
+
+  ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content]>svg{
+    height: 18px;
+    padding-right: 0;
+    vertical-align: bottom;
+    opacity: .5;
+    margin-right: 0;
+    color: var(--yt-button-color,inherit);
+    fill: var(--iron-icon-fill-color,currentcolor);
+    stroke:var(--iron-icon-stroke-color,none)
+  }
+
+  ytd-watch-flexy #right-tabs .tab-btn .yp-tab-line{
+    display:none
+  }
+
+  ytd-watch-flexy #right-tabs .tab-btn{
+    --tabview-btn-txt-ml:8px
+  }
+
+  ytd-watch-flexy[tyt-comment-disabled] #right-tabs .tab-btn[tyt-tab-content="#tab-comments"]{
+    --tabview-btn-txt-ml:0
+  }
+
+  ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content]>svg+span{
+    margin-left:var(--tabview-btn-txt-ml)
+  }
+
+  ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content] svg{
+    pointer-events:none
+  }
+
+  ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content].active{
+    font-weight: 500;
+    outline: 0;
+    --tyt-tab-btn-color: var(--tyt-tab-text-primary)
+  }
+
+  /* The active tab draws its indicator on the pill, so it can morph to
+     another tab. The fill and the underline are variant-specific. */
+
+  ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content].active svg{
+    opacity:.9
+  }
+
+  ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content]:not(.active):hover{
+    background-color: var(--ytd-searchbox-legacy-button-hover-color);
+    --tyt-tab-btn-color:var(--tyt-tab-text-primary)
+  }
+
+  ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content]:not(.active):hover svg{
+    opacity:.9
+  }
+
+  ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content]{
+    user-select:none
+  }
+
+  ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content].tab-btn-hidden{
+    display:none
+  }
+
+  ytd-watch-flexy[tyt-comment-disabled] #right-tabs .tab-btn[tyt-tab-content="#tab-comments"],
+ytd-watch-flexy[tyt-comment-disabled] #right-tabs .tab-btn[tyt-tab-content="#tab-comments"]:hover{
+    --tyt-tab-btn-color:var(--yt-sys-color-baseline--text-disabled,var(--yp-text-3))
+  }
+
+  ytd-watch-flexy[tyt-comment-disabled] #right-tabs .tab-btn[tyt-tab-content="#tab-comments"] span#tyt-cm-count:empty{
+    display:none
+  }
+
+}
+
+@supports (color: var(--tyt-cm-count-define)){
+  html{
+    --tabview-text-loading: "Loading";
+    --tabview-text-fetching: "Fetching"
+  }
+
+}
+
+@supports (color: var(--tabview-font-size-btn-define)){
+  .font-size-right{
+    display: inline-flex;
+    flex-direction: column;
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: 16px;
+    padding: 4px 0;
+    justify-content: space-evenly;
+    align-content: space-evenly;
+    pointer-events:none
+  }
+
+  html body ytd-watch-flexy.style-scope .font-size-btn{
+    user-select:none
+  }
+
+  .font-size-btn{
+    --tyt-font-size-btn-display: none;
+    display: var(--tyt-font-size-btn-display,none);
+    width: 12px;
+    height: 12px;
+    color: var(--tyt-tab-text-secondary);
+    background-color: var(--yt-sys-color-baseline--additive-background,var(--yp-fill-1));
+    box-sizing: border-box;
+    cursor: pointer;
+    transform-origin: left top;
+    margin: 0;
+    padding: 0;
+    position: relative;
+    font-family: 'Menlo','Lucida Console','Monaco','Consolas',monospace;
+    line-height: 100%;
+    font-weight: 900;
+    pointer-events:all;
+    transition: background-color var(--yp-dur-1) var(--yp-ease), color var(--yp-dur-1) var(--yp-ease);
+  }
+
+  .font-size-btn:hover{
+    background-color: var(--tyt-tab-text-primary);
+    color:var(--yt-sys-color-baseline--base-background)
+  }
+
+  @supports (zoom: 0.5){
+    .tab-btn .font-size-btn{
+      --tyt-font-size-btn-display:none
+    }
+
+    .tab-btn.active:hover .font-size-btn{
+      --tyt-font-size-btn-display:inline-block
+    }
+
+  }
+
+}
+
+body ytd-watch-flexy:not([is-two-columns_]) #columns.ytd-watch-flexy{
+  flex-direction:column
+}
+
+body ytd-watch-flexy:not([is-two-columns_]) #secondary.ytd-watch-flexy{
+  display: block;
+  width: 100%;
+  box-sizing:border-box
+}
+
+body ytd-watch-flexy:not([is-two-columns_]) #secondary.ytd-watch-flexy secondary-wrapper{
+  padding-left: var(--ytd-margin-6x);
+  contain: content;
+  height:initial
+}
+
+body ytd-watch-flexy:not([is-two-columns_]) #secondary.ytd-watch-flexy secondary-wrapper #right-tabs{
+  overflow:auto
+}
+
+[tyt-chat="+"]{
+  --tyt-chat-grow:1
+}
+
+[tyt-chat="+"] secondary-wrapper > [tyt-chat-container]{
+  flex-grow: var(--tyt-chat-grow);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction:column
+}
+
+[tyt-chat="+"] secondary-wrapper > [tyt-chat-container] > #chat{
+  flex-grow:var(--tyt-chat-grow)
+}
+
+ytd-watch-flexy[is-two-columns_]:not([theater]) #columns.style-scope.ytd-watch-flexy{
+  min-height:calc(100vh - var(--ytd-toolbar-height,56px))
+}
+
+ytd-watch-flexy[is-two-columns_]:not([full-bleed-player]) ytd-live-chat-frame#chat{
+  min-height: initial!important;
+  height:initial!important
+}
+
+ytd-watch-flexy[tyt-tab^="#"]:not([is-two-columns_]):not([tyt-chat="+"]) #right-tabs{
+  min-height:var(--ytd-watch-flexy-chat-max-height)
+}
+
+body ytd-watch-flexy:not([is-two-columns_]) #chat.ytd-watch-flexy{
+  margin-top:0
+}
+
+body ytd-watch-flexy:not([is-two-columns_]) ytd-watch-metadata.ytd-watch-flexy{
+  margin-bottom:0
+}
+
+ytd-watch-metadata.ytd-watch-flexy ytd-metadata-row-container-renderer{
+  display:none
+}
+
+#tab-info [show-expand-button] #expand-sizer.ytd-text-inline-expander{
+  visibility:initial
+}
+
+#tab-info #collapse.button.ytd-text-inline-expander{
+  display:none
+}
+
+#tab-info #social-links.style-scope.ytd-video-description-infocards-section-renderer > #left-arrow-container.ytd-video-description-infocards-section-renderer > #left-arrow{
+  border: 6px solid transparent;
+  opacity:.65
+}
+
+#tab-info #social-links.style-scope.ytd-video-description-infocards-section-renderer > #right-arrow-container.ytd-video-description-infocards-section-renderer >#right-arrow{
+  border: 6px solid transparent;
+  opacity:.65
+}
+
+#tab-info #social-links.style-scope.ytd-video-description-infocards-section-renderer > #left-arrow-container.ytd-video-description-infocards-section-renderer > #left-arrow:hover{
+  opacity:1
+}
+
+#tab-info #social-links.style-scope.ytd-video-description-infocards-section-renderer > #right-arrow-container.ytd-video-description-infocards-section-renderer >#right-arrow:hover{
+  opacity:1
+}
+
+#tab-info #social-links.style-scope.ytd-video-description-infocards-section-renderer > div#left-arrow-container::before{
+  content: '';
+  background: transparent;
+  width: 40px;
+  display: block;
+  height: 40px;
+  position: absolute;
+  left: -20px;
+  top: 0;
+  z-index:-1
+}
+
+#tab-info #social-links.style-scope.ytd-video-description-infocards-section-renderer > div#right-arrow-container::before{
+  content: '';
+  background: transparent;
+  width: 40px;
+  display: block;
+  height: 40px;
+  position: absolute;
+  right: -20px;
+  top: 0;
+  z-index:-1
+}
+
+body ytd-watch-flexy[is-two-columns_][tyt-egm-panel_] #columns.style-scope.ytd-watch-flexy #panels.style-scope.ytd-watch-flexy{
+  flex-grow: 1;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction:column
+}
+
+body ytd-watch-flexy[is-two-columns_][tyt-egm-panel_] #columns.style-scope.ytd-watch-flexy #panels.style-scope.ytd-watch-flexy ytd-engagement-panel-section-list-renderer[target-id][visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]{
+  height: 0;
+  max-height: initial;
+  min-height: initial;
+  flex-grow: 1;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction:column
+}
+
+secondary-wrapper [visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"] ytd-transcript-renderer:not(:empty),
+secondary-wrapper [visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"] #body.ytd-transcript-renderer:not(:empty),
+secondary-wrapper [visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"] #content.ytd-transcript-renderer:not(:empty){
+  flex-grow: 1;
+  height: initial;
+  max-height: initial;
+  min-height:initial
+}
+
+secondary-wrapper #content.ytd-engagement-panel-section-list-renderer{
+  position:relative
+}
+
+secondary-wrapper #content.ytd-engagement-panel-section-list-renderer > [panel-target-id]:only-child{
+  contain:style size
+}
+
+secondary-wrapper #content.ytd-engagement-panel-section-list-renderer ytd-transcript-segment-list-renderer.ytd-transcript-search-panel-renderer{
+  flex-grow: 1;
+  contain:strict
+}
+
+secondary-wrapper #content.ytd-engagement-panel-section-list-renderer ytd-transcript-segment-renderer.style-scope.ytd-transcript-segment-list-renderer{
+  contain:layout paint style
+}
+
+secondary-wrapper #content.ytd-engagement-panel-section-list-renderer ytd-transcript-segment-renderer.style-scope.ytd-transcript-segment-list-renderer > .segment{
+  contain:layout paint style
+}
+
+body ytd-watch-flexy[theater] #secondary.ytd-watch-flexy{
+  margin-top: var(--ytd-margin-3x);
+  padding-top:0
+}
+
+body ytd-watch-flexy[theater] secondary-wrapper{
+  margin-top: 0;
+  padding-top:0
+}
+
+body ytd-watch-flexy[theater] #chat.ytd-watch-flexy{
+  margin-bottom:var(--ytd-margin-2x)
+}
+
+#tab-comments ytd-comments#comments [field-of-cm-count]{
+  margin-top:0
+}
+
+#tab-info > ytd-expandable-video-description-body-renderer{
+  margin-bottom:var(--ytd-margin-3x)
+}
+
+#tab-info > :last-child:not(:empty){
+  margin-bottom: 0;
+  padding-bottom:0
+}
+
+#tab-info ytd-rich-metadata-row-renderer ytd-rich-metadata-renderer{
+  max-width:initial
+}
+
+ytd-watch-flexy[is-two-columns_] secondary-wrapper #chat.ytd-watch-flexy{
+  margin-bottom:var(--ytd-margin-3x)
+}
+
+ytd-watch-flexy[tyt-tab] tp-yt-paper-tooltip{
+  white-space: nowrap;
+  contain:content
+}
+
+ytd-watch-info-text tp-yt-paper-tooltip.style-scope.ytd-watch-info-text{
+  margin-bottom: -300px;
+  margin-top:-96px
+}
+
+[hide-default-text-inline-expander] #bottom-row #description.ytd-watch-metadata{
+  font-size: 1.2rem;
+  line-height:1.8rem
+}
+
+[hide-default-text-inline-expander] #bottom-row #description.ytd-watch-metadata yt-animated-rolling-number{
+  font-size:inherit
+}
+
+[hide-default-text-inline-expander] #bottom-row #description.ytd-watch-metadata #info-container.style-scope.ytd-watch-info-text{
+  align-items:center
+}
+
+ytd-watch-flexy[hide-default-text-inline-expander]{
+  --tyt-bottom-watch-metadata-margin:6px
+}
+
+[hide-default-text-inline-expander] #bottom-row #description.ytd-watch-metadata > #description-inner.ytd-watch-metadata{
+  margin:6px 12px
+}
+
+[hide-default-text-inline-expander] ytd-watch-metadata[title-headline-xs] h1.ytd-watch-metadata{
+  font-size:1.8rem
+}
+
+ytd-watch-flexy[is-two-columns_][hide-default-text-inline-expander] #below.style-scope.ytd-watch-flexy ytd-merch-shelf-renderer{
+  padding: 0;
+  border: 0;
+  margin:0
+}
+
+ytd-watch-flexy[is-two-columns_][hide-default-text-inline-expander] #below.style-scope.ytd-watch-flexy ytd-watch-metadata.ytd-watch-flexy{
+  margin-bottom:6px
+}
+
+#tab-info yt-video-attribute-view-model .yt-video-attribute-view-model--horizontal .yt-video-attribute-view-model__link-container .yt-video-attribute-view-model__hero-section{
+  flex-shrink:0
+}
+
+#tab-info yt-video-attribute-view-model .yt-video-attribute-view-model__overflow-menu{
+  background: var(--yt-emoji-picker-category-background-color);
+  border-radius:99px
+}
+
+#tab-info yt-video-attribute-view-model .yt-video-attribute-view-model--image-square.yt-video-attribute-view-model--image-large .yt-video-attribute-view-model__hero-section{
+  max-height:128px
+}
+
+#tab-info yt-video-attribute-view-model .yt-video-attribute-view-model--image-large .yt-video-attribute-view-model__hero-section{
+  max-width:128px
+}
+
+#tab-info ytd-reel-shelf-renderer #items.yt-horizontal-list-renderer ytd-reel-item-renderer.yt-horizontal-list-renderer{
+  max-width:142px
+}
+
+ytd-watch-info-text#ytd-watch-info-text.style-scope.ytd-watch-metadata #view-count.style-scope.ytd-watch-info-text{
+  align-items:center
+}
+
+ytd-watch-info-text#ytd-watch-info-text.style-scope.ytd-watch-metadata #date-text.style-scope.ytd-watch-info-text{
+  align-items:center
+}
+
+ytd-watch-info-text:not([detailed]) #info.ytd-watch-info-text a.yt-simple-endpoint.yt-formatted-string{
+  pointer-events:none
+}
+
+body ytd-app > ytd-popup-container > tp-yt-iron-dropdown > #contentWrapper > [slot="dropdown-content"]{
+  }
+
+#tab-info [tyt-clone-refresh-count]{
+  overflow:visible
+}
+
+#tab-info #items.ytd-horizontal-card-list-renderer yt-video-attribute-view-model.ytd-horizontal-card-list-renderer{
+  contain:layout
+}
+
+#tab-info #thumbnail-container.ytd-structured-description-channel-lockup-renderer{
+  flex-shrink:0
+}
+
+#tab-info ytd-media-lockup-renderer[is-compact] #thumbnail-container.ytd-media-lockup-renderer{
+  flex-shrink:0
+}
+
+secondary-wrapper ytd-donation-unavailable-renderer{
+  --ytd-margin-6x: var(--ytd-margin-2x);
+  --ytd-margin-5x: var(--ytd-margin-2x);
+  --ytd-margin-4x: var(--ytd-margin-2x);
+  --ytd-margin-3x:var(--ytd-margin-2x)
+}
+
+[tyt-no-less-btn] #less{
+  display:none
+}
+
+.tyt-metadata-hover-resized #purchase-button,
+.tyt-metadata-hover-resized #sponsor-button,
+.tyt-metadata-hover-resized #analytics-button,
+.tyt-metadata-hover-resized #subscribe-button{
+  display: none !important
+}
+
+.tyt-metadata-hover #upload-info{
+  max-width: max-content;
+  min-width: max-content;
+  flex-basis: 100vw;
+  flex-shrink:0
+}
+
+#tab-info ytd-structured-description-playlist-lockup-renderer[collections] #playlist-thumbnail.style-scope.ytd-structured-description-playlist-lockup-renderer{
+  max-width:100%
+}
+
+#tab-info ytd-structured-description-playlist-lockup-renderer[collections] #lockup-container.ytd-structured-description-playlist-lockup-renderer{
+  padding:1px
+}
+
+#tab-info ytd-structured-description-playlist-lockup-renderer[collections] #thumbnail.ytd-structured-description-playlist-lockup-renderer{
+  outline:1px solid rgba(127,127,127,0.5)
+}
+
+ytd-live-chat-frame#chat[collapsed] ytd-message-renderer ~ #show-hide-button.ytd-live-chat-frame>ytd-toggle-button-renderer.ytd-live-chat-frame{
+  padding:0
+}
+
+.tyt-info-invisible{
+  display:none
+}
+
+[tyt-playlist-expanded] secondary-wrapper > ytd-playlist-panel-renderer#playlist{
+  overflow: auto;
+  flex-shrink: 1;
+  flex-grow: 1;
+  min-height: 0;
+  max-height:unset!important
+}
+
+[tyt-playlist-expanded] secondary-wrapper > ytd-playlist-panel-renderer#playlist > #container{
+  max-height:unset!important
+}
+
+secondary-wrapper ytd-playlist-panel-renderer{
+  --ytd-margin-6x:var(--ytd-margin-3x)
+}
+
+ytd-watch-flexy[theater] ytd-playlist-panel-renderer[collapsible][collapsed] .header.ytd-playlist-panel-renderer{
+  padding:6px 8px
+}
+
+ytd-watch-flexy[theater] #playlist.ytd-watch-flexy{
+  margin-bottom:var(--ytd-margin-2x)
+}
+
+ytd-watch-flexy[theater] #right-tabs .tab-btn[tyt-tab-content]{
+  padding: 8px 4px 6px;
+  border-bottom:0 solid transparent
+}
+
+ytd-watch-flexy{
+  --tyt-bottom-watch-metadata-margin:12px
+}
+
+ytd-watch-flexy{
+  --tyt-rounded-a1:12px
+}
+
+ytd-watch-flexy[rounded-info-panel],
+ytd-watch-flexy[rounded-player-large]{
+  --tyt-rounded-a1:12px
+}
+
+#bottom-row.style-scope.ytd-watch-metadata .item.ytd-watch-metadata{
+  margin-right: var(--tyt-bottom-watch-metadata-margin,12px);
+  margin-top:var(--tyt-bottom-watch-metadata-margin,12px)
+}
+
+#cinematics{
+  contain:layout style size
+}
+
+body[data-ytlstm-theater-mode] #secondary-inner:nth-child(n) > secondary-wrapper:nth-child(n):not(#chat-container):not(#chat){
+  display:flex!important
+}
+
+body[data-ytlstm-theater-mode] secondary-wrapper{
+  all: unset;
+  height:100vh
+}
+
+body[data-ytlstm-theater-mode] #right-tabs{
+  display:none
+}
+
+body[data-ytlstm-theater-mode] [data-ytlstm-chat-over-video] [tyt-chat="+"]{
+  --tyt-chat-grow:unset
+}
+
+body[data-ytlstm-theater-mode] [data-ytlstm-chat-over-video] #columns.style-scope.ytd-watch-flexy,
+body[data-ytlstm-theater-mode] [data-ytlstm-chat-over-video] #secondary.style-scope.ytd-watch-flexy,
+body[data-ytlstm-theater-mode] [data-ytlstm-chat-over-video] #secondary-inner.style-scope.ytd-watch-flexy,
+body[data-ytlstm-theater-mode] [data-ytlstm-chat-over-video] secondary-wrapper,
+body[data-ytlstm-theater-mode] [data-ytlstm-chat-over-video] #chat-container.style-scope,
+body[data-ytlstm-theater-mode] [data-ytlstm-chat-over-video] [tyt-chat-container].style-scope{
+  pointer-events:none
+}
+
+body[data-ytlstm-theater-mode] [data-ytlstm-chat-over-video] #chat:nth-child(n){
+  pointer-events:auto
+}
+
+/* Side tabs: the chat, the playlist and YouTube's panels (transcript, chapters)
+   open under the shared tab bar as one box with it. The bar stays on top, and a
+   closed block leaves only its tab. Theater mode and fullscreen place these
+   blocks themselves. */
+ytd-watch-flexy:not([theater],[fullscreen]) secondary-wrapper > #right-tabs{
+  order:-1
+}
+
+ytd-watch-flexy:not([theater],[fullscreen]) secondary-wrapper :is(#chat[collapsed],#playlist[collapsed]){
+  display:none!important
+}
+
+ytd-watch-flexy[tyt-tab=""] secondary-wrapper[data-yp-side] > #right-tabs{
+  min-height:0
+}
+
+:root ytd-watch-flexy[tyt-tab=""]:not([theater],[fullscreen]) secondary-wrapper[data-yp-side] > #right-tabs #material-tabs{
+  border-bottom-left-radius:0;
+  border-bottom-right-radius:0;
+  border-bottom:0
+}
+
+ytd-watch-flexy[tyt-tab=""]:not([theater],[fullscreen]) secondary-wrapper[data-yp-side] :is(#chat,#playlist,#playlist > #container,#panels > ytd-engagement-panel-section-list-renderer){
+  margin-bottom:0!important;
+  border-top-left-radius:0!important;
+  border-top-right-radius:0!important
+}
+
+/* One surface for every tab: no line under the bar and no fill of its own,
+   like the tabs that live inside the box. */
+ytd-watch-flexy[tyt-tab=""]:not([theater],[fullscreen]) secondary-wrapper[data-yp-side] :is(#chat,#playlist > #container,#panels > ytd-engagement-panel-section-list-renderer){
+  border-top:0!important;
+  background:transparent
+}
+
+ytd-watch-flexy:not([theater],[fullscreen]) secondary-wrapper[data-yp-side] :is(#playlist .header.ytd-playlist-panel-renderer,#playlist .playlist-items.ytd-playlist-panel-renderer,#playlist .yp-playlist-search,#panels #header.ytd-engagement-panel-section-list-renderer,#panels #header.ytd-engagement-panel-title-header-renderer,#panels #content.ytd-engagement-panel-section-list-renderer){
+  background:transparent;
+  backdrop-filter:none;
+  border-bottom:0
+}
+
+/* Playlist rows are the cards of the videos tab: the same left edge and a large
+   thumbnail, with the number (or the drag handle) as a badge on it. */
+ytd-watch-flexy:not([theater],[fullscreen]) secondary-wrapper[data-yp-side="playlist"] #playlist ytd-playlist-panel-video-renderer.ytd-playlist-panel-renderer{
+  padding:0 8px 8px 16px
+}
+
+ytd-watch-flexy:not([theater],[fullscreen]) secondary-wrapper[data-yp-side="playlist"] ytd-playlist-panel-video-renderer #container.ytd-playlist-panel-video-renderer{
+  position:relative
+}
+
+ytd-watch-flexy:not([theater],[fullscreen]) secondary-wrapper[data-yp-side="playlist"] ytd-playlist-panel-video-renderer #thumbnail-container.ytd-playlist-panel-video-renderer{
+  flex:none;
+  width:168px;
+  height:94px
+}
+
+ytd-watch-flexy:not([theater],[fullscreen]) secondary-wrapper[data-yp-side="playlist"] ytd-playlist-panel-video-renderer :is(ytd-thumbnail,a#thumbnail,a#thumbnail > yt-image,a#thumbnail > yt-image > img){
+  display:block;
+  width:100%;
+  height:100%;
+  object-fit:cover
+}
+
+/* The row's own side padding, for what the script lays over the thumbnail. */
+ytd-watch-flexy:not([theater],[fullscreen]) secondary-wrapper[data-yp-side="playlist"] ytd-playlist-panel-video-renderer{
+  --yp-row-inset:16px
+}
+
+ytd-watch-flexy:not([theater],[fullscreen]) secondary-wrapper[data-yp-side="playlist"] ytd-playlist-panel-video-renderer #index-container.ytd-playlist-panel-video-renderer{
+  position:absolute;
+  z-index:1;
+  top:4px;
+  left:4px;
+  width:auto
+}
+
+/* The rows of a mix have no number, so only what is shown gets the badge. */
+ytd-watch-flexy:not([theater],[fullscreen]) secondary-wrapper[data-yp-side="playlist"] ytd-playlist-panel-video-renderer #index-container.ytd-playlist-panel-video-renderer > :not(:empty,[hidden]){
+  box-sizing:border-box;
+  min-width:24px;
+  height:20px;
+  border-radius:4px;
+  background:var(--yt-sys-color-baseline--overlay-background-heavy,var(--yp-scrim))
+}
+
+ytd-watch-flexy:not([theater],[fullscreen]) secondary-wrapper[data-yp-side="playlist"] ytd-playlist-panel-video-renderer #index.ytd-playlist-panel-video-renderer{
+  color:var(--yt-sys-color-baseline--overlay-text-primary)
+}
+
+ytd-watch-flexy:not([theater],[fullscreen]) secondary-wrapper[data-yp-side="playlist"] .yp-playlist-search-input{
+  background:var(--yp-well,var(--yp-fill-1))
+}
+
+ytd-watch-flexy[is-two-columns_][tyt-playlist-expanded]:not([theater],[fullscreen]) secondary-wrapper > #playlist{
+  display:flex;
+  flex-direction:column;
+  flex-basis:0
+}
+
+ytd-watch-flexy[is-two-columns_][tyt-playlist-expanded]:not([theater],[fullscreen]) secondary-wrapper > #playlist > #container{
+  flex:1 1 0;
+  min-height:0
+}
+
+/* Four tabs or more: only the active one keeps its label. A shown tab with
+   three shown ones after it, and every tab behind it, means at least four. The
+   same count through :has() made Chrome restyle the page on every insertion. */
+#right-tabs #material-tabs :is(.tab-btn:nth-last-child(n + 4 of .tab-btn:not(.tab-btn-hidden)), .tab-btn:nth-last-child(n + 4 of .tab-btn:not(.tab-btn-hidden)) ~ .tab-btn):not(.active) > svg + span{
+  display:none
+}
+
+#right-tabs #material-tabs :is(.tab-btn:nth-last-child(n + 4 of .tab-btn:not(.tab-btn-hidden)), .tab-btn:nth-last-child(n + 4 of .tab-btn:not(.tab-btn-hidden)) ~ .tab-btn).active{
+  flex:0 1 auto;
+  max-width:55%;
+  text-overflow:ellipsis
+}
+
+@supports (color: var(--tyt-fix-20251124)){
+  #below ytd-watch-metadata .ytTextCarouselItemViewModelImageType{
+    height: 16px;
+    width:16px
+  }
+
+  #below ytd-watch-metadata yt-text-carousel-item-view-model{
+    column-gap:6px
+  }
+
+  #below ytd-watch-metadata ytd-watch-info-text#ytd-watch-info-text{
+    font-size: inherit;
+    line-height:inherit
+  }
+
+}

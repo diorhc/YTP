@@ -78,6 +78,9 @@ function installDeps(opts = {}) {
   delete window._enhancedInitialized;
   delete window.YouTubePlusEnhanced;
   delete window.YouTubePlusStats;
+  delete window.__ytp_history_wrapped;
+  require('../src/cleanup-manager.js');
+  require('../src/utils.js');
 
   mockLocation({
     hostname: 'www.youtube.com',
@@ -163,6 +166,7 @@ function installDeps(opts = {}) {
     value: {
       $: jest.fn(sel => document.querySelector(sel)),
       byId: jest.fn(id => document.getElementById(id)),
+      getShortsReel: () => document.querySelector('ytd-reel-video-renderer'),
       t: jest.fn(key => key || ''),
       createWithErrorBoundary: _name => fn => fn,
       setSafeHTML: jest.fn((el, html) => {
@@ -210,8 +214,8 @@ function installDeps(opts = {}) {
       onDomReady: jest.fn(cb => {
         if (typeof cb === 'function') cb();
       }),
-      ObserverRegistry: { track: jest.fn(), untrack: jest.fn() },
       cleanupManager,
+      onNavigate: globalThis.ytpOnNavigate,
     },
   });
 
@@ -550,7 +554,7 @@ describe('Enhanced Return YouTube Dislike', () => {
   test('never observes the custom Shorts wrapper', async () => {
     const likeBtn = document.createElement('button');
     likeBtn.setAttribute('aria-label', 'Like this video');
-    document.body.appendChild(likeBtn);
+    document.body.appendChild(document.createElement('ytd-reel-video-renderer')).append(likeBtn);
 
     await navigateTo({
       pathname: '/shorts/shortVid',
@@ -919,7 +923,7 @@ describe('Enhanced dislike rendering helpers', () => {
     const dislike = document.createElement('dislike-button-view-model');
     const button = document.createElement('button');
     const icon = document.createElement('span');
-    icon.className = 'yt-spec-button-shape-next__icon';
+    icon.className = 'ytSpecButtonShapeNextIcon';
     button.appendChild(icon);
     dislike.appendChild(button);
     document.body.appendChild(dislike);
@@ -996,5 +1000,192 @@ describe('Enhanced dislike rendering helpers', () => {
 
     expect(shadow.querySelector('#yp-dislike-text')).toBeNull();
     expect(shadowButton.hasAttribute('data-yp-video-id')).toBe(false);
+  });
+});
+
+describe('Enhanced like/dislike votes', () => {
+  /** jsdom has no innerText; the module writes and reads the rendered text. */
+  const innerText = {
+    configurable: true,
+    get() {
+      return this.textContent;
+    },
+    set(value) {
+      this.textContent = value;
+    },
+  };
+  let counts;
+  let settings;
+
+  /** The live watch-page pair: both view models inside one segmented host. */
+  function buildPair() {
+    const dislike = buildWatchDislikeButton();
+    const pair = document.createElement('segmented-like-dislike-button-view-model');
+    const like = document.createElement('like-button-view-model');
+    like.appendChild(document.createElement('button'));
+    dislike.parentElement.appendChild(pair);
+    pair.append(like, dislike);
+    const press = (host, on) =>
+      host.querySelector('button').setAttribute('aria-pressed', String(on));
+    press(like, false);
+    press(dislike, false);
+    return { pair, like, dislike, press };
+  }
+
+  const vote = async (ui, host, on) => {
+    host.querySelector('button').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    ui.press(host, on);
+    await flush();
+  };
+  const watch = vid =>
+    navigateTo({
+      pathname: '/watch',
+      search: `?v=${vid}`,
+      href: `https://www.youtube.com/watch?v=${vid}`,
+    });
+  const count = ui => ui.dislike.querySelector('#yp-dislike-text').textContent;
+  const share = ui => ui.pair.style.getPropertyValue('--yp-like-share');
+
+  beforeEach(async () => {
+    Object.defineProperty(HTMLElement.prototype, 'innerText', innerText);
+    counts = { likes: 90, dislikes: 9 };
+    settings = { enableDislikes: true, likeShareStyle: 'fill' };
+    jest.useFakeTimers();
+    jest.resetModules();
+    installDeps({ dislikes: () => counts });
+    window.YouTubeUtils.loadFeatureEnabled.mockImplementation((name, def = true) =>
+      name in settings ? settings[name] : def
+    );
+    window.YouTubePlusSettingsStore = { get: jest.fn((name, def) => settings[name] ?? def) };
+    window.YouTubePlusMotion = { play: jest.fn() };
+    require('../src/enhanced.js');
+    await settle(20000);
+  });
+
+  afterEach(() => {
+    delete HTMLElement.prototype.innerText;
+    delete window.YouTubePlusMotion;
+    delete window.YouTubePlusSettingsStore;
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  test('a dislike adds one, rolls the changed digits and undoing it takes one away', async () => {
+    const ui = buildPair();
+    await watch('vote1');
+    expect(count(ui)).toBe('9');
+
+    await vote(ui, ui.dislike, true);
+    expect(count(ui)).toBe('10');
+    const cells = [...ui.dislike.querySelectorAll('.yp-roll')];
+    expect(cells.map(c => [c.textContent, c.dataset.prev, c.dataset.roll])).toEqual([
+      ['1', '', 'up'],
+      ['0', '9', 'up'],
+    ]);
+    expect(window.YouTubePlusMotion.play).toHaveBeenCalledTimes(2);
+
+    await vote(ui, ui.dislike, false);
+    expect(count(ui)).toBe('9');
+    expect(ui.dislike.querySelector('.yp-roll').dataset.roll).toBe('down');
+  });
+
+  test('switching from dislike to like moves both counts and the fill', async () => {
+    counts = { likes: 5, dislikes: 5 };
+    const ui = buildPair();
+    await watch('vote2');
+    expect(share(ui)).toBe('50.00%');
+
+    await vote(ui, ui.dislike, true);
+    expect(share(ui)).toBe('45.45%');
+
+    ui.press(ui.dislike, false);
+    await vote(ui, ui.like, true);
+    expect(count(ui)).toBe('5');
+    expect(share(ui)).toBe('54.55%');
+  });
+
+  test('a click YouTube does not accept leaves the count alone', async () => {
+    const ui = buildPair();
+    await watch('vote3');
+    ui.dislike.querySelector('button').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await flush();
+    expect(count(ui)).toBe('9');
+  });
+
+  test('an earlier vote that the page shows late is not counted again', async () => {
+    const ui = buildPair();
+    await watch('vote4');
+    ui.press(ui.dislike, true);
+    await flush();
+    expect(count(ui)).toBe('9');
+
+    await vote(ui, ui.dislike, false);
+    expect(count(ui)).toBe('8');
+  });
+
+  test('returning to a video keeps the vote made in this session', async () => {
+    const ui = buildPair();
+    await watch('vote5');
+    await vote(ui, ui.dislike, true);
+    ui.press(ui.dislike, false);
+    await watch('other');
+    expect(count(ui)).toBe('9');
+
+    ui.press(ui.dislike, true);
+    await watch('vote5');
+    expect(count(ui)).toBe('10');
+  });
+
+  const change = async patch => {
+    Object.assign(settings, patch);
+    window.dispatchEvent(new CustomEvent('youtube-plus-settings-updated'));
+    await settle(400);
+  };
+  const look = ui => ui.pair.getAttribute('data-yp-like-share');
+
+  test('the share follows the chosen style and needs known counts', async () => {
+    const ui = buildPair();
+    await watch('vote6');
+    expect(look(ui)).toBe('fill');
+
+    await change({ likeShareStyle: 'line' });
+    expect(look(ui)).toBe('line');
+    expect(share(ui)).toBe('90.91%');
+
+    await change({ likeShareStyle: 'none' });
+    expect(look(ui)).toBeNull();
+    expect(share(ui)).toBe('');
+    expect(count(ui)).toBe('9');
+
+    await change({ likeShareStyle: 'fill' });
+    counts = { dislikes: 4 };
+    await watch('vote7');
+    expect(count(ui)).toBe('4');
+    expect(look(ui)).toBeNull();
+  });
+
+  test('switching dislikes off restores the button and switching on brings them back', async () => {
+    const ui = buildPair();
+    await watch('vote9');
+    await change({ enableDislikes: false });
+    expect(ui.dislike.querySelector('#yp-dislike-text')).toBeNull();
+    expect(look(ui)).toBeNull();
+    expect(env.coordinator._has('enhanced::dislikeRemount')).toBe(false);
+
+    window.YouTubePlusStats.getDislikesData.mockClear();
+    await watch('vote10');
+    expect(window.YouTubePlusStats.getDislikesData).not.toHaveBeenCalled();
+    expect(ui.dislike.querySelector('#yp-dislike-text')).toBeNull();
+
+    await change({ enableDislikes: true });
+    expect(count(ui)).toBe('9');
+    expect(look(ui)).toBe('fill');
+  });
+
+  test('leaving the watch page removes the share', async () => {
+    const ui = buildPair();
+    await watch('vote8');
+    await navigateTo({ pathname: '/', href: 'https://www.youtube.com/' });
+    expect(look(ui)).toBeNull();
   });
 });

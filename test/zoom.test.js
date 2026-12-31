@@ -9,8 +9,11 @@
 
 // Mirrors the utils.js test-hook gate: the mock YouTubeUtils object below
 // stands in for the real surface, so it carries the same gated exposure.
-const exposeTestHooks = (facade, hooks) => {
-  if (window.__YTP_TEST_HOOKS__ === true) facade.testHooks = hooks;
+const exposeTestHooks = (facadeName, hooks) => {
+  if (window.__YTP_TEST_HOOKS__ !== true) return;
+  const facade = (window[facadeName] ||= {});
+  facade.testHooks = hooks;
+  Object.assign(facade, hooks);
 };
 
 describe('Zoom Module', () => {
@@ -20,6 +23,9 @@ describe('Zoom Module', () => {
   const setupZoomDeps = () => {
     document.body.innerHTML = '';
     document.head.innerHTML = '';
+    delete window.__ytp_history_wrapped;
+    require('../src/cleanup-manager.js');
+    require('../src/utils.js');
 
     // jsdom lacks ResizeObserver; createZoomUI's positioning helper needs it.
     if (typeof global.ResizeObserver !== 'function') {
@@ -63,6 +69,7 @@ describe('Zoom Module', () => {
           el.innerHTML = html;
         }),
         cleanupManager,
+        onNavigate: globalThis.ytpOnNavigate,
         StyleManager: { add: jest.fn(), remove: jest.fn(), clear: jest.fn() },
         loadFeatureEnabled: jest.fn(() => true),
         getRoute: jest.fn(() => 'watch'),
@@ -179,6 +186,26 @@ describe('Zoom Module', () => {
     expect(typeof window.YouTubePlusZoom.logRestoreEvent).toBe('function');
   });
 
+  test('a theme variant change remounts the UI while running, and nothing once stopped', () => {
+    const rebuild = jest.fn();
+    window.YouTubePlusZoom.rebuildUI = rebuild;
+
+    document.dispatchEvent(
+      new CustomEvent('yp-theme-variant-changed', {
+        detail: { variant: 'classic', style: 'glass' },
+      })
+    );
+    expect(rebuild).toHaveBeenCalledTimes(1);
+
+    // Stopping the feature releases its context listener; a disabled function
+    // must do nothing on a variant switch.
+    window.YouTubePlusFeatureRegistry.FeatureLifecycle._reset();
+    document.dispatchEvent(
+      new CustomEvent('yp-theme-variant-changed', { detail: { variant: 'vision', style: 'glass' } })
+    );
+    expect(rebuild).toHaveBeenCalledTimes(1);
+  });
+
   describe('applyZoomToVideo', () => {
     test('applies scale and translate transforms to real video element', () => {
       const container = document.createElement('div');
@@ -196,7 +223,7 @@ describe('Zoom Module', () => {
       expect(container.style.position).toBe('relative');
     });
 
-    test('handles null/undefined video gracefully without errors', () => {
+    test('handles null/undefined video without errors', () => {
       expect(() => {
         window.YouTubePlusZoom.testHooks.applyZoomToVideo(null, 1.5, 0, 0);
       }).not.toThrow();
@@ -275,13 +302,13 @@ describe('Zoom Module', () => {
       document.body.appendChild(uiControl);
 
       const uiStyles = document.createElement('style');
-      uiStyles.id = 'yp-zoom-styles';
+      uiStyles.id = 'zoom';
       document.body.appendChild(uiStyles);
 
       window.YouTubePlusZoom.testHooks.setFeatureEnabled(false);
 
       expect(document.getElementById('yp-zoom-control')).toBeNull();
-      expect(document.getElementById('yp-zoom-styles')).toBeNull();
+      expect(document.getElementById('zoom')).toBeNull();
       expect(video.style.transform).toBe('');
       expect(video.style.cursor).toBe('');
     });
@@ -340,7 +367,7 @@ describe('Zoom Module', () => {
       const cm = window.YouTubePlusCleanupManager;
       try {
         window.YouTubeUtils.getRoute = jest.fn(() => 'home');
-        window.dispatchEvent(new Event('yp-history-navigate'));
+        window.dispatchEvent(new CustomEvent('yp-navigate', { detail: { phase: 'finish' } }));
         expect(window.YouTubePlusFeatureRegistry.FeatureLifecycle.isRunning('zoom')).toBe(false);
         const before = cm.timeouts.size;
         window.dispatchEvent(new Event('yt-navigate-finish'));
@@ -398,6 +425,45 @@ describe('Zoom Module', () => {
   // mount → handlers → observers → fullscreen → swap → cleanup, all through
   // the public createZoomUI()/clearZoomUI() path (real addEventListener).
   describe('extracted zoom UI helpers', () => {
+    test('the zoom popover enters and exits with pop', () => {
+      document.body.innerHTML =
+        '<div id="movie_player"><video class="video-stream html5-main-video"></video></div>';
+      const enter = jest.fn();
+      const exit = jest.fn((_el, _name, done) => {
+        done?.();
+        return Promise.resolve();
+      });
+      Object.defineProperty(window, 'YouTubePlusMotion', {
+        configurable: true,
+        writable: true,
+        value: {
+          live: () => true,
+          enter,
+          exit,
+          highlight: jest.fn(() => ({ destroy: jest.fn() })),
+        },
+      });
+      try {
+        const wrap = window.YouTubePlusZoom.createZoomUI();
+        expect(wrap).toBeTruthy();
+
+        window.YouTubePlusZoom.DESCRIPTOR.command({});
+        expect(enter).toHaveBeenCalledWith(
+          wrap,
+          'pop',
+          document.getElementById('yp-vision-zoom-btn')
+        );
+        expect(wrap.classList.contains('visible')).toBe(true);
+
+        window.YouTubePlusZoom.DESCRIPTOR.command({});
+        expect(exit).toHaveBeenCalledWith(wrap, 'pop', expect.any(Function));
+        expect(wrap.classList.contains('visible')).toBe(false);
+      } finally {
+        window.YouTubePlusZoom.clearZoomUI();
+        delete window.YouTubePlusMotion;
+      }
+    });
+
     test('createZoomUI mounts the control, wires slider/reset, and cleanup releases state', () => {
       jest.useFakeTimers();
       try {

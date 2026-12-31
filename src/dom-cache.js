@@ -1,35 +1,5 @@
-// DOM Query Cache: DOM query / wait / cache service.
-//
-// Responsibility: own the single source of truth for
-// `querySelector` / `querySelectorAll` / `getElementById` /
-// `waitForElement` so that the rest of the codebase does not
-// touch the DOM through ad-hoc caches, ad-hoc intervals, or
-// per-module MutationObservers.
-//
-// This module is *not* a feature lifecycle module and does not
-// own feature-specific logic. It exposes a small, stable
-// surface and defers everything else to mutation-coordinator
-// (for shared observers) and the shared retry scheduler (for
-// scoped-context waiting).
-//
-// Public API on `window.YouTubePlusDOMCache`:
-//   - query(selector, ctx?)
-//   - queryAll(selector, ctx?)
-//   - byId(id)
-//   - querySelector(selector, ctx?, skipCache?)
-//   - querySelectorAll(selector, ctx?, skipCache?)
-//   - getElementById(id)
-//   - get(selector)                       // alias of querySelector
-//   - getAll(selector)                    // alias of querySelectorAll
-//   - waitForElement(selector, timeout?)
-//   - invalidate(selector?)
-//   - clear()
-//   - getStats()
-//   - destroy()
-//
-// Also exposed as `window.waitForElement` and on `window.YouTubeUtils`
-// (`.domCache`, `.waitForElement`) for back-compat with modules
-// that captured a reference before this module loaded.
+// Cached DOM queries and `waitForElement`, so modules need no caches, intervals
+// or observers of their own.
 
 (function () {
   const U = window.YouTubeUtils;
@@ -37,7 +7,7 @@
    * @param {unknown} err
    * @param {string} [label]
    */
-  const logS = (err, label = undefined) => U?.logSuppressed?.(err, label || 'DOMCache');
+  const logS = window.YouTubePlusMakeLogS('DOMCache');
   /**
    * DOM query service with single-element caching.
    *
@@ -49,46 +19,55 @@
    * insertions all leave first/last intact) and its benefit was
    * never measured.
    */
+  /** @type {WeakMap<DOMCache, Set<() => boolean>>} */
+  const observerCallbacksByCache = new WeakMap();
+
+  /**
+   * @param {DOMCache} cache
+   * @returns {Set<() => boolean>}
+   */
+  const observerCallbacksOf = cache => {
+    let set = observerCallbacksByCache.get(cache);
+    if (!set) {
+      set = new Set();
+      observerCallbacksByCache.set(cache, set);
+    }
+    return set;
+  };
+
   class DOMCache {
+    #contextUids = new WeakMap();
+    #uidCounter = 0;
+    /** @type {string | null} */
+    #sharedObserverSubId = null;
+    #sharedObserverPending = false;
+
     constructor() {
       /** @type {Map<string, {element: Element|null, selector?: string, context?: Element|Document|ShadowRoot, timestamp: number}>} */
       this.cache = new Map();
       this.maxAge = 5000; // Cache TTL for found elements: 5 s.
       this.nullMaxAge = 1000; // Cache TTL for null/empty results: 1 s.
-      // Most modules react to DOM changes via MutationObserver or
-      // yt-navigate-finish, so a 1-second stale window for "not
-      // found" entries is safe and cuts repeated querySelector
-      // calls by ~75 % for elements absent from the page.
+      // Most modules react to DOM changes via MutationObserver or the shared
+      // navigation event, so a 1-second stale window for "not found" entries is
+      // safe and cuts repeated querySelector calls by ~75 % for elements absent
+      // from the page.
       this.maxSize = 500; // Hard cap on cache entries (LRU eviction).
-      this.cleanupSubId = null;
-      this.cleanupPending = false;
       this.enabled = true;
 
       // Statistics
       this.stats = { hits: 0, misses: 0, evictions: 0 };
-
-      this.contextUids = new WeakMap();
-      this.uidCounter = 0;
-
-      // Shared coordinator subscription for waitForElement.
-      this.observerCallbacks = new Set();
-      this.sharedObserverSubId = null;
-      this.sharedObserverPending = false;
 
       // AbortControllers for in-flight waitForElement calls.
       // Cleared on SPA navigation so pending promises resolve early
       // and the garbage collector can reclaim their closures.
       /** @type {Set<AbortController>} */
       this.pendingWaits = new Set();
-
-      // Start coordinator-coalesced cleanup.
-      this.startCleanup();
     }
 
     /**
-     * Remove all cached "not found" entries. Called aggressively on
-     * `yt-navigate-start` so lookups on the freshly rendered page
-     * are not blocked by stale null results.
+     * Remove all cached "not found" entries. Called aggressively on the 'start'
+     * navigation phase so lookups on the freshly rendered page are not blocked
+     * by stale null results.
      */
     clearNull() {
       for (const [key, value] of this.cache.entries()) {
@@ -118,10 +97,10 @@
      */
     getContextUid(ctx) {
       if (ctx === document) return 'doc';
-      let uid = this.contextUids.get(ctx);
+      let uid = this.#contextUids.get(ctx);
       if (!uid) {
-        uid = ++this.uidCounter;
-        this.contextUids.set(ctx, uid);
+        uid = ++this.#uidCounter;
+        this.#contextUids.set(ctx, uid);
       }
       return uid;
     }
@@ -155,10 +134,8 @@
      * whether the element still satisfies `verify`, and whether it is still
      * inside the context it was queried for. A node
      * moved to another container must never be served for its prior context.
-     * Policy note: between mutation batches a hit can lag behind a NEW
-     * earlier match; the sweep revalidates first-match semantics per
-     * entry (see `revalidate`), so the window is bounded by the idle
-     * sweep, not by the 5s TTL.
+     * A stale entry is evicted here: freshness is enforced when the value is
+     * read, without a page-wide attribute observer.
      * Increments stats.hits on successful hit. Returns { hit: true, value: Element|null }
      * if the cache entry is valid, or { hit: false } if invalid or missing.
      * @param {string} cacheKey
@@ -169,13 +146,23 @@
       const cached = this.cache.get(cacheKey);
       if (!cached) return { hit: false };
       const ttl = cached.element ? this.maxAge : this.nullMaxAge;
-      if (Date.now() - cached.timestamp >= ttl) return { hit: false };
+      if (Date.now() - cached.timestamp >= ttl) {
+        this.cache.delete(cacheKey);
+        return { hit: false };
+      }
       if (cached.element) {
-        if (!this.isElementInDOM(cached.element)) return { hit: false };
-        if (cached.context && !this._isInContext(cached.element, cached.context)) {
+        if (!this.isElementInDOM(cached.element)) {
+          this.cache.delete(cacheKey);
           return { hit: false };
         }
-        if (verify && !verify(cached.element)) return { hit: false };
+        if (cached.context && !this._isInContext(cached.element, cached.context)) {
+          this.cache.delete(cacheKey);
+          return { hit: false };
+        }
+        if (verify && !verify(cached.element)) {
+          this.cache.delete(cacheKey);
+          return { hit: false };
+        }
       }
       this.stats.hits++;
       return { hit: true, value: cached.element ?? null };
@@ -189,7 +176,6 @@
      * @returns {Element|null}
      */
     querySelector(selector, context = document, skipCache = false) {
-      this.startCleanup(); // Self-heals the coordinator subscription if the cache was built before the coordinator loaded.
       if (!this.enabled || skipCache) {
         return context.querySelector(selector);
       }
@@ -208,8 +194,8 @@
       }
 
       const element = context.querySelector(selector);
-      // remember WHAT was queried and WHERE so the sweep can verify
-      // the entry still answers the same (selector, context) question.
+      // Remember what was queried and where so a later read can validate the
+      // entry against the same question.
       this.cache.set(cacheKey, {
         element,
         selector,
@@ -233,17 +219,14 @@
       // lists; the cache's benefit was never measured, so a fresh
       // query is the correct and simplest behavior.
       void skipCache;
-      this.startCleanup();
       return Array.from(context.querySelectorAll(selector));
     }
 
     /**
-     * Get element by ID with caching.
      * @param {string} id
      * @returns {Element|null}
      */
     getElementById(id) {
-      this.startCleanup();
       if (!this.enabled) {
         return /** @type {Element|null} */ (document.getElementById(id));
       }
@@ -269,11 +252,9 @@
       return element;
     }
 
-    // -------------------------------------------------------------------------
     // Aliases: same behavior, shorter or alternative names.
     // These are real methods on the class so the runtime instance
     // and the typed `YouTubePlusDOMCacheAPI` surface stay in lockstep.
-    // -------------------------------------------------------------------------
 
     /**
      * Alias of `querySelector`.
@@ -305,9 +286,7 @@
     }
 
     /**
-     * Legacy alias of `querySelector` with no context. Kept for
-     * the 6+ test mocks and the few legacy callers that still
-     * use the short name.
+     * Short alias of `querySelector` with no context.
      * @param {string} selector
      * @returns {Element|null}
      */
@@ -364,60 +343,6 @@
     }
 
     /**
-     * Freshness sweep. Revalidates every cached entry against its
-     * recorded (selector, context) pair and drops entries that do not
-     * answer it (see `_isEntryFresh` for the exact rules). Called on every
-     * mutation batch (idle-coalesced by the coordinator subscription) and
-     * available synchronously for tests/diagnostics.
-     */
-    revalidate() {
-      for (const [key, entry] of this.cache.entries()) {
-        if (!this._isEntryFresh(entry)) this.cache.delete(key);
-      }
-    }
-
-    /**
-     * Freshness rules for ONE cache entry:
-     *   - TTL expired → stale;
-     *   - cached NULL → stale when the lookup now succeeds;
-     *   - element detached, moved out of its context, or not the
-     *     first match in that context (a new earlier match shadows it).
-     * @param {{element: Element|null, selector?: string, context?: Element|Document|ShadowRoot, timestamp: number}} entry
-     * @returns {boolean} true when the entry may stay cached
-     */
-    _isEntryFresh(entry) {
-      const ttl = entry.element ? this.maxAge : this.nullMaxAge;
-      if (Date.now() - entry.timestamp >= ttl) return false;
-      if (!entry.element) {
-        // A cached null: drop it if the lookup now succeeds.
-        if (entry.selector && this._queryFirst(entry) != null) return false;
-        return true;
-      }
-      if (!this.isElementInDOM(entry.element)) return false;
-      if (entry.context && !this._isInContext(entry.element, entry.context)) return false;
-      // First-match revalidation: a new earlier match inside the context
-      // must shadow the cached node.
-      if (entry.selector && this._queryFirst(entry) !== entry.element) return false;
-      return true;
-    }
-
-    /**
-     * Re-run the native lookup recorded with an entry.
-     * @param {{selector?: string, context?: Element|Document|ShadowRoot}} entry
-     * @returns {Element|null}
-     */
-    _queryFirst(entry) {
-      if (!(entry.selector && entry.context)) return null;
-      const ctx = /** @type {ParentNode} */ (entry.context);
-      try {
-        return ctx.querySelector(entry.selector);
-      } catch (_e) {
-        logS(_e, 'DOMCache:_queryFirst');
-        return null;
-      }
-    }
-
-    /**
      * Clear the entire cache.
      */
     clear() {
@@ -425,64 +350,16 @@
     }
 
     /**
-     * Start periodic cache cleanup on the mutation coordinator.
-     * Single subscription per cache; per-frame work is bounded
-     * by `maxSize`, so no per-run budget is needed.
-     */
-    startCleanup() {
-      if (this.cleanupSubId) return;
-
-      const cleanupFn = () => {
-        // The mutation batch drives the freshness sweep; TTL-only
-        // purging left shadowed/moved entries cached until their TTL.
-        this.revalidate();
-      };
-
-      const coordinator = window.YouTubePlusMutationCoordinator;
-      if (!coordinator?.subscribeRoot) return;
-
-      this.cleanupSubId = coordinator.subscribeRoot(
-        'dom-cache::cleanup',
-        () => {
-          if (this.cleanupPending) return;
-          this.cleanupPending = true;
-
-          const run = () => {
-            this.cleanupPending = false;
-            cleanupFn();
-          };
-
-          if (typeof requestIdleCallback === 'function') {
-            requestIdleCallback(run, { timeout: 1000 });
-          } else {
-            setTimeout(run, 0);
-          }
-        },
-        { childList: true, attributes: true, subtree: true }
-      );
-
-      // The coordinator subscription is session infrastructure: it must
-      // survive the per-navigation cleanupManager.cleanup() sweep, which would
-      // otherwise unsubscribe it and kill the TTL eviction sweep. destroy() is
-      // the only unsubscribe.
-    }
-
-    /**
-     * Stop cache cleanup and clear all caches.
+     * Drop cached results and stop pending waiters.
      */
     destroy() {
-      if (this.cleanupSubId && window.YouTubePlusMutationCoordinator?.unsubscribe) {
-        window.YouTubePlusMutationCoordinator.unsubscribe(this.cleanupSubId);
-        this.cleanupSubId = null;
-      }
-      this.cleanupPending = false;
       this.clear();
       this.abortAllWaits();
-      if (this.sharedObserverSubId && window.YouTubePlusMutationCoordinator?.unsubscribe) {
-        window.YouTubePlusMutationCoordinator.unsubscribe(this.sharedObserverSubId);
-        this.sharedObserverSubId = null;
+      if (this.#sharedObserverSubId && window.YouTubePlusMutationCoordinator?.unsubscribe) {
+        window.YouTubePlusMutationCoordinator.unsubscribe(this.#sharedObserverSubId);
+        this.#sharedObserverSubId = null;
       }
-      this.observerCallbacks.clear();
+      observerCallbacksOf(this).clear();
     }
 
     /**
@@ -503,21 +380,21 @@
      * shares a single underlying MutationObserver.
      */
     initSharedObserver() {
-      if (this.sharedObserverSubId) return;
+      if (this.#sharedObserverSubId) return;
 
       const coordinator = window.YouTubePlusMutationCoordinator;
       if (!coordinator?.subscribeRoot) return;
 
-      this.sharedObserverSubId = coordinator.subscribeRoot(
+      this.#sharedObserverSubId = coordinator.subscribeRoot(
         'dom-cache::waitForElementShared',
         () => {
-          if (this.observerCallbacks.size === 0) return;
-          if (this.sharedObserverPending) return;
+          if (observerCallbacksOf(this).size === 0) return;
+          if (this.#sharedObserverPending) return;
 
-          this.sharedObserverPending = true;
+          this.#sharedObserverPending = true;
           const flush = () => {
-            this.sharedObserverPending = false;
-            for (const callback of this.observerCallbacks) {
+            this.#sharedObserverPending = false;
+            for (const callback of observerCallbacksOf(this)) {
               try {
                 callback();
               } catch (e) {
@@ -530,12 +407,10 @@
           };
 
           if (typeof requestAnimationFrame === 'function') {
-            // lint:custom:ignore rAF id passed to registerAnimationFrame below
-            const rafId = requestAnimationFrame(flush);
-            if (window.YouTubePlusCleanupManager?.registerAnimationFrame) {
-              window.YouTubePlusCleanupManager.registerAnimationFrame(rafId, {
-                scope: 'session',
-              });
+            const cm = window.YouTubePlusCleanupManager;
+            if (cm?.requestFrame) {
+              // Self-unregistering frame: the session set must not grow per batch.
+              cm.requestFrame(flush, { scope: 'session' });
             } else {
               setTimeout(flush, 0);
             }
@@ -547,14 +422,12 @@
     }
   }
 
-  // -------------------------------------------------------------------------
   // Module-level `waitForElement` implementation.
   //
   // Kept as a module-level function (not a class method) so the
   // class method can call it without recursing into itself, and
   // so the `window.waitForElement` global can be exported as a
   // plain function rather than a bound class method.
-  // -------------------------------------------------------------------------
 
   /**
    * Poll a check function on a fixed interval until it returns
@@ -570,31 +443,33 @@
    */
   function pollUntil(check, timeout, interval, onTimeout, signal) {
     const start = Date.now();
-    const id = setInterval(() => {
+    const cm = window.YouTubePlusCleanupManager;
+    /** @type {ReturnType<typeof setInterval> | null} */
+    let id = null;
+    // Clear through the manager so its bookkeeping drops the id too; the
+    // global clearInterval is not patched.
+    const stop = () => {
+      if (id !== null) cm?.clearInterval?.(id);
+    };
+    id = setInterval(() => {
       if (signal?.aborted) {
-        clearInterval(id);
+        stop();
         return;
       }
       if (check()) {
-        clearInterval(id);
+        stop();
         return;
       }
       if (Date.now() - start >= timeout) {
-        clearInterval(id);
+        stop();
         onTimeout();
       }
     }, interval);
-    window.YouTubePlusCleanupManager?.registerInterval?.(id, {
+    cm?.registerInterval?.(id, {
       scope: 'session',
     });
     if (signal) {
-      window.YouTubePlusCleanupManager?.registerListener?.(
-        signal,
-        'abort',
-        () => clearInterval(id),
-        { once: true },
-        false
-      );
+      cm?.registerListener?.(signal, 'abort', () => stop(), { once: true }, false);
     }
     if (typeof window !== 'undefined' && U?.cleanupManager?.registerInterval) {
       U.cleanupManager.registerInterval(id);
@@ -706,9 +581,9 @@
   function waitRootViaSharedObserver(cache, check, timeout, controller, finish) {
     if (!cache) return;
     cache.initSharedObserver();
-    cache.observerCallbacks.add(check);
+    observerCallbacksOf(cache).add(check);
     const cleanup = () => {
-      cache.observerCallbacks.delete(check);
+      observerCallbacksOf(cache).delete(check);
     };
     window.YouTubePlusCleanupManager?.registerListener?.(
       controller.signal,
@@ -832,29 +707,21 @@
     }
   }
 
-  // Invalidate the cache on navigation. `yt-navigate-start`
-  // aggressively drops stale "not found" entries so new-page lookups
-  // are fresh; `yt-navigate-finish` / `spfdone` clear the rest.
+  // Invalidate the cache on navigation. The 'start' phase aggressively drops
+  // stale "not found" entries so new-page lookups are fresh; 'finish' clears
+  // the rest. Both phases come from the single navigation source in utils.js.
   if (typeof window !== 'undefined' && window.YouTubePlusCleanupManager) {
-    window.YouTubePlusCleanupManager?.registerListener?.(
-      window,
-      'yt-navigate-start',
+    window.YouTubeUtils?.onNavigate?.(
       () => {
         globalCache.clearNull();
         globalCache.abortAllWaits();
       },
-      undefined,
-      true
+      { phase: 'start', scope: 'session' }
     );
-    window.YouTubePlusCleanupManager?.registerListener?.(
-      window,
-      'yt-navigate-finish',
-      () => {
-        globalCache.invalidate();
-      },
-      undefined,
-      true
-    );
+    window.YouTubeUtils?.onNavigate?.(() => globalCache.invalidate(), {
+      phase: 'finish',
+      scope: 'session',
+    });
     window.YouTubePlusCleanupManager?.registerListener?.(
       window,
       'spfdone',
@@ -871,8 +738,10 @@
   if (typeof window !== 'undefined' && window.YouTubePlusCleanupManager) {
     window.YouTubePlusCleanupManager?.registerListener?.(
       window,
-      'beforeunload',
-      () => {
+      'pagehide',
+      (/** @type {PageTransitionEvent} */ event) => {
+        // Not `beforeunload`: external-app links fire it on a page that stays.
+        if (event?.persisted) return;
         globalCache.destroy();
       },
       undefined,

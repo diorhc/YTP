@@ -8,6 +8,13 @@
   const setTimeout_ = setTimeout.bind(window);
   const clearTimeout_ = clearTimeout.bind(window);
   const U = window.YouTubeUtils;
+  /**
+   * Shared SVG icons live in utils; a trimmed test double may omit them.
+   * @param {string} name
+   * @param {number} [size]
+   * @returns {string}
+   */
+  const renderIcon = (name, size) => window.YouTubeUtils?.renderIcon?.(name, size) || '';
   const _setSafeHTML = (/** @type {Element} */ el, /** @type {string} */ html) => {
     if (U?.setSafeHTML) {
       U.setSafeHTML(el, html);
@@ -94,20 +101,6 @@
     return val && val !== key ? val : fallback;
   };
 
-  function escapeHtml(/** @type {string} */ str) {
-    if (!str) return '';
-    if (window.YouTubeSafeDOM?.escapeHTML) return window.YouTubeSafeDOM.escapeHTML(str);
-    if (window.YouTubeSecurityUtils?.escapeHtml) {
-      return window.YouTubeSecurityUtils.escapeHtml(str);
-    }
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-
   function normalizeUserText(/** @type {unknown} */ value) {
     return String(value ?? '')
       .trim()
@@ -164,7 +157,7 @@
     }
   }
 
-  // ---- ISOLATED OWNER-CAPABILITY STORAGE ------------------------------------
+  // ISOLATED OWNER-CAPABILITY STORAGE
   // The capability secret lives in the userscript manager's isolated GM
   // storage, where same-origin page scripts cannot read it. Supports the sync
   // (GM_getValue/GM_setValue/GM_deleteValue) and async (GM.getValue/GM.setValue/
@@ -172,7 +165,9 @@
   // managers without GM storage.
 
   const OWNER_SECRET_GM_KEY = 'ytp_owner_capability_secret';
-  const OWNER_SECRET_LEGACY_KEY = 'ytp_owner_secret';
+
+  /** The pre-3.0 plaintext copy of the capability secret; the key name lives in migrations.js. */
+  const ownerSecretLegacyKey_ = () => U?.migrations?.keyOf?.('ownerSecret') ?? null;
 
   /**
    * The manager's Promise-based GM storage surface. Only the two members the
@@ -192,18 +187,12 @@
    * @returns {'sync' | 'async' | 'none'}
    */
   function detectOwnerStorageVariant_() {
-    try {
-      if (typeof GM_getValue === 'function' && typeof GM_setValue === 'function') return 'sync';
-    } catch (e) {
-      U?.logSuppressed?.(e, 'Voting');
-    }
+    // `typeof` on an undeclared name never throws, and these are plain member
+    // checks, so there is nothing for a try/catch to guard here.
+    if (typeof GM_getValue === 'function' && typeof GM_setValue === 'function') return 'sync';
     const gmApi = gmAsyncStorage_();
-    try {
-      if (gmApi && typeof gmApi.getValue === 'function' && typeof gmApi.setValue === 'function') {
-        return 'async';
-      }
-    } catch (e) {
-      U?.logSuppressed?.(e, 'Voting');
+    if (gmApi && typeof gmApi.getValue === 'function' && typeof gmApi.setValue === 'function') {
+      return 'async';
     }
     return 'none';
   }
@@ -268,7 +257,8 @@
 
   /** Drop the legacy plaintext copy after a verified GM write. */
   function removeLegacySecret_() {
-    storageRemove(OWNER_SECRET_LEGACY_KEY);
+    const key = ownerSecretLegacyKey_();
+    if (key) storageRemove(key);
   }
 
   /**
@@ -289,7 +279,8 @@
     // 2. One-time migration of the legacy plaintext copy: read → validate
     // → write the SAME secret into GM storage → verify readable → only
     // then drop the plaintext copy.
-    const legacy = storageGet(OWNER_SECRET_LEGACY_KEY);
+    const legacyKey = ownerSecretLegacyKey_();
+    const legacy = legacyKey ? storageGet(legacyKey) : null;
     if (isValidSecretFormat_(legacy)) {
       if (await ownerStorageSetVerified_(legacy)) {
         removeLegacySecret_();
@@ -311,7 +302,8 @@
     if (!(await ownerStorageSetVerified_(secret))) {
       // No isolated storage in this manager: keep the settings-store path
       // so the identity still persists (historical behavior).
-      storageSet(OWNER_SECRET_LEGACY_KEY, secret);
+      const legacyKey = ownerSecretLegacyKey_();
+      if (legacyKey) storageSet(legacyKey, secret);
     }
     return secret;
   }
@@ -329,7 +321,7 @@
     return ownerSecretPromise;
   }
 
-  // ---- ISOLATED OWNER TRANSPORT --------------------------------------------
+  // ISOLATED OWNER TRANSPORT
   // The page-context fetch may be wrapped by YouTube, other extensions or
   // scripts (Tampermonkey "page" injection, @grant none, some Violentmonkey
   // builds). Owner payloads (p_secret / p_owner_capability) must never
@@ -451,23 +443,6 @@
     });
   }
 
-  /**
-   * Fetch hands back a Headers object; the DTO carries a plain record so the
-   * value stays inspectable after the request is done. A response without a
-   * headers object (a mocked transport, a bare body) yields null.
-   * @param {Headers|undefined} headers
-   * @returns {Record<string, string>|null}
-   */
-  function headersToObject(headers) {
-    if (!headers || typeof headers.forEach !== 'function') return null;
-    /** @type {Record<string, string>} */
-    const out = {};
-    headers.forEach((value, key) => {
-      out[key] = value;
-    });
-    return out;
-  }
-
   function parseHttpBody_(
     /** @type {number} */ status,
     /** @type {RpcResponseBody} */ json,
@@ -512,6 +487,31 @@
     return 0;
   }
 
+  // YouTube's own thumb, shown by Classic: an outline, filled once chosen. The
+  // like is the same drawing turned around.
+  const YT_THUMB_SHAPE =
+    'm11.31 2 .392.007c1.824.06 3.61.534 5.223 1.388l.343.189.27.154c.264.152.56.24.863.26l.13.004H20.5a1.5 1.5 0 011.5 1.5V11.5a1.5 1.5 0 01-1.5 1.5h-1.79l-.158.013a1 1 0 00-.723.512l-.064.145-2.987 8.535a1 1 0 01-1.109.656l-1.04-.174a4 4 0 01-3.251-4.783L10 15H5.938a3.664 3.664 0 01-3.576-2.868A3.682 3.682 0 013 9.15l-.02-.088A3.816 3.816 0 014 5.5v-.043l.008-.227a2.86 2.86 0 01.136-.664l.107-.28A3.754 3.754 0 017.705 2h3.605Z';
+  const YT_THUMB_HOLE =
+    'M7.705 4c-.755 0-1.425.483-1.663 1.2l-.032.126a.818.818 0 00-.01.131v.872l-.587.586a1.816 1.816 0 00-.524 1.465l.038.23.02.087.21.9-.55.744a1.686 1.686 0 00-.321 1.18l.029.177c.17.76.844 1.302 1.623 1.302H10a2.002 2.002 0 011.956 2.419l-.623 2.904-.034.208a2.002 2.002 0 001.454 2.139l.206.045.21.035 2.708-7.741A3.001 3.001 0 0118.71 11H20V6.002h-1.47c-.696 0-1.38-.183-1.985-.528l-.27-.155-.285-.157A10.002 10.002 0 0011.31 4H7.705Z';
+
+  /** Both looks of a vote icon; the variant's stylesheet shows one of them. */
+  function voteIcon_(/** @type {'like'|'dislike'} */ name) {
+    return `${renderSvgIcon(name)}<svg class="yp-vote-icon-yt" viewBox="0 0 24 24" aria-hidden="true"><path class="yp-vote-icon-outline" fill-rule="evenodd" d="${YT_THUMB_SHAPE}${YT_THUMB_HOLE}"/><path class="yp-vote-icon-chosen" d="${YT_THUMB_SHAPE}"/></svg>`;
+  }
+
+  /** The comments icon in both looks, as with the votes. */
+  function commentIcon_() {
+    return `${renderIcon('comment', 16)}<svg class="yp-comment-icon-yt" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16a1 1 0 011 1v11a1 1 0 01-1 1h-9l-5 4v-4H4a1 1 0 01-1-1V5a1 1 0 011-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`;
+  }
+
+  /** The look of the share line, from the Like ratio setting. */
+  function voteShareLook_() {
+    const store = window.YouTubePlusSettingsStore;
+    if (store?.get?.('enableDislikes') === false) return 'none';
+    const look = store?.get?.('likeShareStyle');
+    return look === 'line' || look === 'none' ? look : 'fill';
+  }
+
   function renderSvgIcon(/** @type {string} */ name) {
     if (name === 'like') {
       return '<svg class="yp-vote-icon" viewBox="0 0 24 24" fill="none"><path d="M20.9751 12.1852L20.2361 12.0574L20.9751 12.1852ZM20.2696 16.265L19.5306 16.1371L20.2696 16.265ZM6.93776 20.4771L6.19055 20.5417H6.19055L6.93776 20.4771ZM6.1256 11.0844L6.87281 11.0198L6.1256 11.0844ZM13.9949 5.22142L14.7351 5.34269V5.34269L13.9949 5.22142ZM13.3323 9.26598L14.0724 9.38725V9.38725L13.3323 9.26598ZM6.69813 9.67749L6.20854 9.10933H6.20854L6.69813 9.67749ZM8.13687 8.43769L8.62646 9.00585H8.62646L8.13687 8.43769ZM10.518 4.78374L9.79207 4.59542L10.518 4.78374ZM10.9938 2.94989L11.7197 3.13821L11.7197 3.13821L10.9938 2.94989ZM12.6676 2.06435L12.4382 2.77841L12.4382 2.77841L12.6676 2.06435ZM12.8126 2.11093L13.0419 1.39687L13.0419 1.39687L12.8126 2.11093ZM9.86194 6.46262L10.5235 6.81599V6.81599L9.86194 6.46262ZM13.9047 3.24752L13.1787 3.43584V3.43584L13.9047 3.24752ZM11.6742 2.13239L11.3486 1.45675L11.3486 1.45675L11.6742 2.13239ZM20.2361 12.0574L19.5306 16.1371L21.0086 16.3928L21.7142 12.313L20.2361 12.0574ZM13.245 21.25H8.59634V22.75H13.245V21.25ZM7.68497 20.4125L6.87281 11.0198L5.37839 11.149L6.19055 20.5417L7.68497 20.4125ZM19.5306 16.1371C19.0238 19.0677 16.3813 21.25 13.245 21.25V22.75C17.0712 22.75 20.3708 20.081 21.0086 16.3928L19.5306 16.1371ZM13.2548 5.10015L12.5921 9.14472L14.0724 9.38725L14.7351 5.34269L13.2548 5.10015ZM7.18772 10.2456L8.62646 9.00585L7.64728 7.86954L6.20854 9.10933L7.18772 10.2456ZM11.244 4.97206L11.7197 3.13821L10.2678 2.76157L9.79207 4.59542L11.244 4.97206ZM12.4382 2.77841L12.5832 2.82498L13.0419 1.39687L12.897 1.3503L12.4382 2.77841ZM10.5235 6.81599C10.8354 6.23198 11.0777 5.61339 11.244 4.97206L9.79207 4.59542C9.65572 5.12107 9.45698 5.62893 9.20041 6.10924L10.5235 6.81599ZM12.5832 2.82498C12.8896 2.92342 13.1072 3.16009 13.1787 3.43584L14.6306 3.05921C14.4252 2.26719 13.819 1.64648 13.0419 1.39687L12.5832 2.82498ZM11.7197 3.13821C11.7547 3.0032 11.8522 2.87913 11.9998 2.80804L11.3486 1.45675C10.8166 1.71309 10.417 2.18627 10.2678 2.76157L11.7197 3.13821ZM11.9998 2.80804C12.1345 2.74311 12.2931 2.73181 12.4382 2.77841L12.897 1.3503C12.3872 1.18655 11.8312 1.2242 11.3486 1.45675L11.9998 2.80804ZM14.1537 10.9842H19.3348V9.4842H14.1537V10.9842ZM14.7351 5.34269C14.8596 4.58256 14.824 3.80477 14.6306 3.0592L13.1787 3.43584C13.3197 3.97923 13.3456 4.54613 13.2548 5.10016L14.7351 5.34269ZM8.59634 21.25C8.12243 21.25 7.726 20.887 7.68497 20.4125L6.19055 20.5417C6.29851 21.7902 7.34269 22.75 8.59634 22.75V21.25ZM8.62646 9.00585C9.30632 8.42 10.0391 7.72267 10.5235 6.81599L9.20041 6.10924C8.85403 6.75767 8.30249 7.30493 7.64728 7.86954L8.62646 9.00585ZM21.7142 12.313C21.9695 10.8365 20.8341 9.4842 19.3348 9.4842V10.9842C19.9014 10.9842 20.3332 11.4959 20.2361 12.0574L21.7142 12.313ZM12.5921 9.14471C12.4344 10.1076 13.1766 10.9842 14.1537 10.9842V9.4842C14.1038 9.4842 14.0639 9.43901 14.0724 9.38725L12.5921 9.14471ZM6.87281 11.0198C6.84739 10.7258 6.96474 10.4378 7.18772 10.2456L6.20854 9.10933C5.62021 9.61631 5.31148 10.3753 5.37839 11.149L6.87281 11.0198Z" fill="currentColor"></path><path opacity="0.5" d="M3.9716 21.4709L3.22439 21.5355L3.9716 21.4709ZM3 10.2344L3.74721 10.1698C3.71261 9.76962 3.36893 9.46776 2.96767 9.48507C2.5664 9.50239 2.25 9.83274 2.25 10.2344L3 10.2344ZM4.71881 21.4063L3.74721 10.1698L2.25279 10.299L3.22439 21.5355L4.71881 21.4063ZM3.75 21.5129V10.2344H2.25V21.5129H3.75ZM3.22439 21.5355C3.2112 21.383 3.33146 21.2502 3.48671 21.2502V22.7502C4.21268 22.7502 4.78122 22.1281 4.71881 21.4063L3.22439 21.5355ZM3.48671 21.2502C3.63292 21.2502 3.75 21.3686 3.75 21.5129H2.25C2.25 22.1954 2.80289 22.7502 3.48671 22.7502V21.2502Z" fill="currentColor"></path></svg>';
@@ -519,14 +519,15 @@
     return '<svg class="yp-vote-icon" viewBox="0 0 24 24" fill="none"><path d="M20.9751 11.8148L20.2361 11.9426L20.9751 11.8148ZM20.2696 7.73505L19.5306 7.86285L20.2696 7.73505ZM6.93776 3.52293L6.19055 3.45832H6.19055L6.93776 3.52293ZM6.1256 12.9156L6.87281 12.9802L6.1256 12.9156ZM13.9949 18.7786L14.7351 18.6573V18.6573L13.9949 18.7786ZM13.3323 14.734L14.0724 14.6128V14.6128L13.3323 14.734ZM6.69813 14.3225L6.20854 14.8907H6.20854L6.69813 14.3225ZM8.13687 15.5623L8.62646 14.9942H8.62646L8.13687 15.5623ZM10.518 19.2163L9.79207 19.4046L10.518 19.2163ZM10.9938 21.0501L11.7197 20.8618L11.7197 20.8618L10.9938 21.0501ZM12.6676 21.9356L12.4382 21.2216L12.4382 21.2216L12.6676 21.9356ZM12.8126 21.8891L13.0419 22.6031L13.0419 22.6031L12.8126 21.8891ZM9.86194 17.5374L10.5235 17.184V17.184L9.86194 17.5374ZM13.9047 20.7525L13.1787 20.5642V20.5642L13.9047 20.7525ZM11.6742 21.8676L11.3486 22.5433L11.3486 22.5433L11.6742 21.8676ZM20.2361 11.9426L19.5306 7.86285L21.0086 7.60724L21.7142 11.687L20.2361 11.9426ZM13.245 2.75H8.59634V1.25H13.245V2.75ZM7.68497 3.58754L6.87281 12.9802L5.37839 12.851L6.19055 3.45832L7.68497 3.58754ZM19.5306 7.86285C19.0238 4.93226 16.3813 2.75 13.245 2.75V1.25C17.0712 1.25 20.3708 3.91895 21.0086 7.60724L19.5306 7.86285ZM13.2548 18.8998L12.5921 14.8553L14.0724 14.6128L14.7351 18.6573L13.2548 18.8998ZM7.18772 13.7544L8.62646 14.9942L7.64728 16.1305L6.20854 14.8907L7.18772 13.7544ZM11.244 19.0279L11.7197 20.8618L10.2678 21.2384L9.79207 19.4046L11.244 19.0279ZM12.4382 21.2216L12.5832 21.175L13.0419 22.6031L12.897 22.6497L12.4382 21.2216ZM10.5235 17.184C10.8354 17.768 11.0777 18.3866 11.244 19.0279L9.79207 19.4046C9.65572 18.8789 9.45698 18.3711 9.20041 17.8908L10.5235 17.184ZM12.5832 21.175C12.8896 21.0766 13.1072 20.8399 13.1787 20.5642L14.6306 20.9408C14.4252 21.7328 13.819 22.3535 13.0419 22.6031L12.5832 21.175ZM11.7197 20.8618C11.7547 20.9968 11.8522 21.1209 11.9998 21.192L11.3486 22.5433C10.8166 22.2869 10.417 21.8137 10.2678 21.2384L11.7197 20.8618ZM11.9998 21.192C12.1345 21.2569 12.2931 21.2682 12.4382 21.2216L12.897 22.6497C12.3872 22.8135 11.8312 22.7758 11.3486 22.5433L11.9998 21.192ZM14.1537 13.0158H19.3348V14.5158H14.1537V13.0158ZM14.7351 18.6573C14.8596 19.4174 14.824 20.1952 14.6306 20.9408L13.1787 20.5642C13.3197 20.0208 13.3456 19.4539 13.2548 18.8998L14.7351 18.6573ZM8.59634 2.75C8.12243 2.75 7.726 3.11302 7.68497 3.58754L6.19055 3.45832C6.29851 2.20975 7.34269 1.25 8.59634 1.25V2.75ZM8.62646 14.9942C9.30632 15.58 10.0391 16.2773 10.5235 17.184L9.20041 17.8908C8.85403 17.2423 8.30249 16.6951 7.64728 16.1305L8.62646 14.9942ZM21.7142 11.687C21.9695 13.1635 20.8341 14.5158 19.3348 14.5158V13.0158C19.9014 13.0158 20.3332 12.5041 20.2361 11.9426L21.7142 11.687ZM12.5921 14.8553C12.4344 13.8924 13.1766 13.0158 14.1537 13.0158V14.5158C14.1038 14.5158 14.0639 14.561 14.0724 14.6128L12.5921 14.8553ZM6.87281 12.9802C6.84739 13.2742 6.96474 13.5622 7.18772 13.7544L6.20854 14.8907C5.62021 14.3837 5.31148 13.6247 5.37839 12.851L6.87281 12.9802Z" fill="currentColor"></path><path opacity="0.5" d="M3.9716 2.52911L3.22439 2.4645L3.9716 2.52911ZM3 13.7656L3.74721 13.8302C3.71261 14.2304 3.36893 14.5322 2.96767 14.5149C2.5664 14.4976 2.25 14.1673 2.25 13.7656L3 13.7656ZM4.71881 2.59372L3.74721 13.8302L2.25279 13.701L3.22439 2.4645L4.71881 2.59372ZM3.75 2.48709V13.7656H2.25V2.48709H3.75ZM3.22439 2.4645C3.2112 2.61704 3.33146 2.74983 3.48671 2.74983V1.24983C4.21268 1.24983 4.78122 1.87192 4.71881 2.59372L3.22439 2.4645ZM3.48671 2.74983C3.63292 2.74983 3.75 2.63139 3.75 2.48709H2.25C2.25 1.80457 2.80289 1.24983 3.48671 1.24983V2.74983Z" fill="currentColor"></path></svg>';
   }
 
-  // ---- CONFIGURATION & CONSTANTS -------------------------------------------
+  // CONFIGURATION & CONSTANTS
   // Community traffic goes through the author proxy. The client embeds no
   // Supabase key; the proxy adds the public anon key itself.
   const SUPABASE_URL = 'https://vote.diorhc.space';
-  // Absolute URLs from server responses are trusted only for the legacy
-  // Supabase origin (re-pointed at SUPABASE_URL by resolveMediaUrl_);
-  // any other origin is rejected.
-  const LEGACY_SUPABASE_ORIGIN = 'https://ldpccocxlrdsyejfhrvc.supabase.co';
+  // The storage project's own origin. Signed upload URLs minted by the
+  // storage API carry it, so resolveMediaUrl_ re-points those at SUPABASE_URL;
+  // media rows written before the proxy existed carry it too. Any other
+  // origin is rejected.
+  const SUPABASE_STORAGE_ORIGIN = 'https://ldpccocxlrdsyejfhrvc.supabase.co';
   const BUCKET_ID = 'voting-images';
   const IMAGE_BASE_URL = `${SUPABASE_URL}/storage/v1/object/public/${BUCKET_ID}/`;
   const MAX_ATTACHMENTS = 4;
@@ -541,7 +542,7 @@
 
   /** Resolve a server-provided media path. Relative paths resolve
    * against the proxy's public storage base; absolute URLs are trusted only
-   * for the legacy Supabase origin (re-pointed at SUPABASE_URL) and rejected
+   * for the storage project origin (re-pointed at SUPABASE_URL) and rejected
    * for any other origin. Returns null when the URL must be dropped. */
   function resolveMediaUrl_(/** @type {string} */ rawPath) {
     const raw = String(rawPath || '');
@@ -550,7 +551,7 @@
     }
     try {
       const parsed = new URL(raw);
-      if (parsed.origin === LEGACY_SUPABASE_ORIGIN) {
+      if (parsed.origin === SUPABASE_STORAGE_ORIGIN) {
         return `${SUPABASE_URL}${parsed.pathname}${parsed.search}`;
       }
       return null;
@@ -583,7 +584,7 @@
    * counts as malformed). A failing chunk degrades the aggregate to partial
    * without erasing rows already collected.
    * @param {{ rpc: (fn: string, params: RpcParams, signal?: AbortSignal) => Promise<{ error: string | null, data: unknown }> }} api
-   * @param {string} fnName RPC name @param {string} paramName RPC param
+   * @param {string} fnName RPC name @param {string} paramName
    * @param {string[]} ids filtered IDs @param {AbortSignal|undefined} signal
    * @param {(row: Record<string, unknown>) => string | null} handleRow error message or null
    * @param {string} malformedMsg error for a malformed page
@@ -617,7 +618,7 @@
     return { error: firstError };
   }
 
-  // ---- DTO VALIDATION (small local validators) ------------------------------
+  // DTO VALIDATION (small local validators)
   // Rows must be objects with known fields, counts must be finite
   // non-negative numbers, IDs must be non-empty strings. A malformed FIELD
   // is unknown (the row is skipped, the rest of the batch stays visible);
@@ -671,7 +672,7 @@
     return Math.floor(v);
   }
 
-  // ---- COMMUNITY WRITE PREDICATE -------------------------------------------
+  // COMMUNITY WRITE PREDICATE
   // Protective mode: when the deployed server does not match the client
   // contract (PGRST202 on a read-RPC or an Edge 404), retrying cannot help
   // until the server is migrated. The panel goes read-only with an explicit
@@ -756,7 +757,7 @@
         U?.logSuppressed?.(e, 'Voting');
         json = null;
       }
-      return parseHttpBody_(res.status, json, headersToObject(res.headers));
+      return parseHttpBody_(res.status, json, Object.fromEntries(res.headers));
     }
 
     let data = null;
@@ -768,10 +769,10 @@
         data: null,
         error: 'Malformed JSON response',
         status: res.status,
-        headers: headersToObject(res.headers),
+        headers: Object.fromEntries(res.headers),
       };
     }
-    return { data, error: null, status: res.status, headers: headersToObject(res.headers) };
+    return { data, error: null, status: res.status, headers: Object.fromEntries(res.headers) };
   };
 
   /**
@@ -811,7 +812,7 @@
     return { images, error };
   };
 
-  // ---- VOTING API -----------------------------------------------------------
+  // VOTING API
   const VotingApi = {
     isCommunityWritable,
     isCommunityWriteEnabled,
@@ -857,7 +858,7 @@
       });
     },
 
-    // --- Reads (RPC-only) ---
+    // Reads (RPC-only)
     // Every read DTO distinguishes { data, error, partial, cursor }: an error
     // is never conflated with empty data, and the list page carries an explicit
     // continuation cursor.
@@ -1069,7 +1070,7 @@
       });
     },
 
-    // --- Writes ---
+    // Writes
     async castVote(/** @type {string} */ featureId, /** @type {number} */ voteType) {
       const writable = await assertCommunityWritable('voting');
       if (!writable.ok) {
@@ -1284,7 +1285,7 @@
     },
   };
 
-  // ---- SHARED MEDIA PIPELINE (VOTING MEDIA) --------------------------------
+  // SHARED MEDIA PIPELINE (VOTING MEDIA)
   const activeObjectUrls = new Set();
 
   const VotingMedia = {
@@ -1407,40 +1408,34 @@
     },
   };
 
-  // ---- SHARED LIGHTBOX GALLERY (VOTING GALLERY) -----------------------------
+  // SHARED LIGHTBOX GALLERY (VOTING GALLERY)
   const VotingGallery = {
-    modalEl: /** @type {HTMLElement|null} */ (null),
+    modalEl: /** @type {HTMLDialogElement|null} */ (null),
     items: /** @type {Array<{ url: string, caption?: string }>} */ ([]),
     currentIndex: 0,
-    lastFocusedElement: /** @type {HTMLElement|null} */ (null),
     initialized: false,
 
     ensureDom(ctx = runtimeCtx) {
       if (this.modalEl) return;
-      let modal = /** @type {HTMLElement|null} */ (byId('yp-gallery-modal'));
+      let modal = /** @type {HTMLDialogElement|null} */ (byId('yp-gallery-modal'));
       if (!modal) {
-        modal = document.createElement('div');
+        modal = /** @type {HTMLDialogElement} */ (document.createElement('dialog'));
         modal.id = 'yp-gallery-modal';
-        modal.className = 'yp-gallery-modal';
-        modal.style.display = 'none';
-        modal.setAttribute('role', 'dialog');
-        modal.setAttribute('aria-modal', 'true');
+        modal.className = 'yp-gallery-modal yp-modal-dialog';
         modal.setAttribute('aria-label', tf('imageGallery', 'Image gallery'));
-        modal.tabIndex = -1;
 
         _setSafeHTML(
           modal,
           `
-          <div class="yp-gallery-backdrop"></div>
           <div class="yp-gallery-content">
-            <button type="button" class="yp-gallery-close" aria-label="${tf('close', 'Close')}">&times;</button>
+            <button type="button" class="yp-gallery-close" aria-label="${window.YouTubeSafeDOM.escapeHTML(tf('close', 'Close'))}">${renderIcon('close', 18)}</button>
             <div class="yp-gallery-img-container">
               <img class="yp-gallery-img" src="" alt="" />
             </div>
             <div class="yp-gallery-nav">
-              <button type="button" class="yp-gallery-prev" aria-label="${tf('previous', 'Previous')}">&larr;</button>
+              <button type="button" class="yp-gallery-prev" aria-label="${window.YouTubeSafeDOM.escapeHTML(tf('previous', 'Previous'))}">${renderIcon('chevronLeft', 18)}</button>
               <span class="yp-gallery-counter"></span>
-              <button type="button" class="yp-gallery-next" aria-label="${tf('next', 'Next')}">&rarr;</button>
+              <button type="button" class="yp-gallery-next" aria-label="${window.YouTubeSafeDOM.escapeHTML(tf('next', 'Next'))}">${renderIcon('chevronRight', 18)}</button>
             </div>
             <div class="yp-gallery-caption"></div>
           </div>`
@@ -1453,21 +1448,25 @@
       if (!this.initialized) {
         this.initialized = true;
         const closeBtn = modal.querySelector('.yp-gallery-close');
-        const backdrop = modal.querySelector('.yp-gallery-backdrop');
         const prevBtn = modal.querySelector('.yp-gallery-prev');
         const nextBtn = modal.querySelector('.yp-gallery-next');
 
         if (closeBtn) _runtimeListener(ctx, closeBtn, 'click', () => this.close());
-        if (backdrop) _runtimeListener(ctx, backdrop, 'click', () => this.close());
         if (prevBtn) _runtimeListener(ctx, prevBtn, 'click', () => this.prev());
         if (nextBtn) _runtimeListener(ctx, nextBtn, 'click', () => this.next());
+        // A click on the padding-free dialog box is a click on ::backdrop.
+        _runtimeListener(ctx, modal, 'click', (/** @type {Event} */ e) => {
+          if (e.target === modal) this.close();
+        });
+        _runtimeListener(ctx, modal, 'close', () => {
+          this.items = [];
+          modal.classList.remove('open');
+        });
 
+        // lint:custom:ignore local key: arrows drive the open gallery
         _runtimeListener(ctx, window, 'keydown', (/** @type {KeyboardEvent} */ e) => {
           if (!this.isOpen()) return;
-          if (e.key === 'Escape') {
-            this.close();
-            e.preventDefault();
-          } else if (e.key === 'ArrowLeft') {
+          if (e.key === 'ArrowLeft') {
             this.prev();
             e.preventDefault();
           } else if (e.key === 'ArrowRight') {
@@ -1479,7 +1478,7 @@
     },
 
     isOpen() {
-      return Boolean(this.modalEl && this.modalEl.style.display !== 'none');
+      return Boolean(this.modalEl?.open);
     },
 
     open({
@@ -1490,10 +1489,9 @@
       this.ensureDom();
       this.items = items;
       this.currentIndex = Math.max(0, Math.min(initialIndex, items.length - 1));
-      this.lastFocusedElement = /** @type {HTMLElement|null} */ (document.activeElement);
 
       if (this.modalEl) {
-        this.modalEl.style.display = 'flex';
+        if (!this.modalEl.open) this.modalEl.showModal();
         this.modalEl.classList.add('open');
         this.updateView();
         const closeBtn = /** @type {HTMLElement|null} */ (
@@ -1505,18 +1503,10 @@
 
     close() {
       if (this.modalEl) {
-        this.modalEl.style.display = 'none';
+        if (this.modalEl.open) this.modalEl.close();
         this.modalEl.classList.remove('open');
       }
       this.items = [];
-      if (this.lastFocusedElement && typeof this.lastFocusedElement.focus === 'function') {
-        try {
-          this.lastFocusedElement.focus();
-        } catch (_e) {
-          U?.logSuppressed?.(_e, 'Voting');
-        }
-      }
-      this.lastFocusedElement = null;
     },
 
     next() {
@@ -1561,7 +1551,7 @@
     },
   };
 
-  // ---- VOTING SYSTEM UI RUNTIME ---------------------------------------------
+  // VOTING SYSTEM UI RUNTIME
   /** @type {YouTubePlusFeatureContext|null} */
   let runtimeCtx = null;
   let votingInitialized = false;
@@ -1569,6 +1559,7 @@
   /** @type {AbortController|null} */
   let activeLoadAbort = null;
   let currentCommentsFeatureId = '';
+  let commentsMotionToken = 0;
 
   /** In-memory session for comment submission partial-failure recovery; never written to DOM or storage. */
   /** @type {VotingUploadSession|null} */
@@ -1579,7 +1570,11 @@
   let commentDrafts = [];
 
   let delegatedListenersWired = false;
-  let voteInFlight = false;
+  /** Features whose vote is on its way to the server. */
+  const votesInFlight = new Set();
+  /** The vote last asked for in the interface, per feature with a running request. */
+  /** @type {Map<string, number>} */
+  const wantedVotes = new Map();
   let votingInitDeferred = false;
 
   function initVoting(force = false, ctx = runtimeCtx) {
@@ -1623,18 +1618,10 @@
     VotingGallery.items = [];
   }
 
-  async function handleDelegatedBarClick(/** @type {HTMLElement} */ barBtn) {
-    const previewRes = await VotingApi.getPreviewFeature();
-    const previewFeature = previewRes.feature;
-    if (!previewFeature?.id) return;
-    const voteVal = Number(barBtn.dataset.vote) || 0;
-    const myVotesRes = await VotingApi.getMyVotes();
-    const currentVote = myVotesRes.userVotes[previewFeature.id] || 0;
-    const targetVote = currentVote === voteVal ? 0 : voteVal;
-    await vote(previewFeature.id, targetVote);
-  }
-
-  /** @type {string[]} */
+  /** Attached feature photos: the preview URL, the source File to upload (null
+   *  for a programmatically added, preview-only URL), and an optional
+   *  pre-processed draft used by tests. */
+  /** @type {{ url: string, file: File | null, draft?: VotingImageDraft }[]} */
   let attachedPhotos = [];
   let currentPhotoIndex = 0;
 
@@ -1657,25 +1644,25 @@
       currentPhotoIndex = Math.max(0, attachedPhotos.length - 1);
     }
 
-    const currentImg = attachedPhotos[currentPhotoIndex];
+    const currentImg = attachedPhotos[currentPhotoIndex].url;
     const isMulti = attachedPhotos.length > 1;
 
     let html = `
-      <img src="${escapeHtml(currentImg)}" class="yp-photo-preview-img" alt="${escapeHtml(tf('attachedPhoto', 'Attached photo'))} ${currentPhotoIndex + 1}" />
+      <img src="${window.YouTubeSafeDOM.escapeHTML(currentImg)}" class="yp-photo-preview-img" alt="${window.YouTubeSafeDOM.escapeHTML(tf('attachedPhoto', 'Attached photo'))} ${currentPhotoIndex + 1}" />
     `;
 
     if (isMulti) {
       html += `
-        <button type="button" class="yp-photo-nav-btn yp-photo-nav-prev" id="yp-photo-prev" title="${escapeHtml(tf('previousPhoto', 'Previous photo'))}">❮</button>
-        <button type="button" class="yp-photo-nav-btn yp-photo-nav-next" id="yp-photo-next" title="${escapeHtml(tf('nextPhoto', 'Next photo'))}">❯</button>
-        <div class="yp-photo-indicator">${currentPhotoIndex + 1} / ${attachedPhotos.length}</div>
+        <button type="button" class="yp-photo-nav-btn yp-photo-nav-prev yp-mat-thin" id="yp-photo-prev" data-yp-tip="${window.YouTubeSafeDOM.escapeHTML(tf('previousPhoto', 'Previous photo'))}">${renderIcon('chevronLeft', 16)}</button>
+        <button type="button" class="yp-photo-nav-btn yp-photo-nav-next yp-mat-thin" id="yp-photo-next" data-yp-tip="${window.YouTubeSafeDOM.escapeHTML(tf('nextPhoto', 'Next photo'))}">${renderIcon('chevronRight', 16)}</button>
+        <div class="yp-photo-indicator yp-mat-thin">${currentPhotoIndex + 1} / ${attachedPhotos.length}</div>
       `;
     }
 
     html += `
       <div class="yp-photo-top-actions">
-        <button type="button" class="yp-photo-action-btn" id="yp-photo-add-more" title="${escapeHtml(tf('addPhoto', 'Add Photo'))}">+</button>
-        <button type="button" class="yp-photo-action-btn delete" id="yp-photo-delete" title="${escapeHtml(tf('deletePhoto', 'Delete Photo'))}">✕</button>
+        <button type="button" class="yp-photo-action-btn yp-mat-thin" id="yp-photo-add-more" data-yp-tip="${window.YouTubeSafeDOM.escapeHTML(tf('addPhoto', 'Add Photo'))}">+</button>
+        <button type="button" class="yp-photo-action-btn delete yp-mat-thin" id="yp-photo-delete" data-yp-tip="${window.YouTubeSafeDOM.escapeHTML(tf('deletePhoto', 'Delete Photo'))}">${renderIcon('close', 16)}</button>
       </div>
     `;
 
@@ -1709,7 +1696,7 @@
       reader.onload = loadEvent => {
         const result = loadEvent.target?.result;
         if (typeof result === 'string') {
-          attachedPhotos.push(result);
+          attachedPhotos.push({ url: result, file });
         }
         loadedCount++;
         if (loadedCount === totalFiles) {
@@ -1797,7 +1784,7 @@
   };
 
   function wireDelegatedListeners(ctx = runtimeCtx) {
-    // Document-level delegates for the panel, vote bar and settings nav.
+    // Document-level delegates for the panel and settings nav.
     // `delegatedListenersWired` keeps them single while the runtime runs;
     // releasing the runtime resets the guard so a later start wires them again.
     _runtimeListener(
@@ -1814,15 +1801,18 @@
           return;
         }
 
-        const barBtn = /** @type {HTMLElement|null} */ (target.closest('.yp-vote-bar-btn'));
-        if (barBtn) {
-          handleDelegatedBarClick(barBtn);
-          return;
-        }
         resolveDelegatedClickAction_(target)?.();
       },
       false
     );
+
+    // The Like ratio setting also shapes the lines that are already shown.
+    _runtimeListener(ctx, window, 'youtube-plus-settings-updated', () => {
+      const look = voteShareLook_();
+      for (const track of document.querySelectorAll('.yp-vote-bar-track')) {
+        track.setAttribute('data-look', look);
+      }
+    });
 
     _runtimeListener(
       ctx,
@@ -1840,18 +1830,21 @@
 
   function ensureCommentsStyles() {
     const ds = window.YouTubePlusDesignSystem;
-    const css = ds?.getStyle?.('yp-comments-modal-style');
-    if (!css) return;
-    (U?.StyleManager || ds?.StyleManager)?.add?.('yp-comments-modal-style', css);
+    const styles = U?.StyleManager || ds?.StyleManager;
+    if (!styles?.add) return;
+    const css = ds?.getStyle?.('voting-comments') || '';
+    styles.add('voting-comments', css);
+    const shared = ds?.getStyle?.('ui') || '';
+    styles.add('ui', shared);
   }
 
   function initCommentsPanel(ctx = runtimeCtx) {
-    let panel = byId('yp-comments-panel');
+    let panel = /** @type {HTMLElement|null} */ (document.getElementById('yp-comments-panel'));
     if (panel) return panel;
 
     panel = document.createElement('div');
     panel.id = 'yp-comments-panel';
-    panel.className = 'yp-comments-panel yp-comments-sidepanel';
+    panel.className = 'yp-comments-panel yp-comments-sidepanel yp-mat';
     panel.style.display = 'none';
 
     _setSafeHTML(
@@ -1859,10 +1852,10 @@
       `
       <div class="yp-comments-header">
         <div class="yp-comments-title-wrap">
-          <span class="yp-comments-heading">${tf('comments', 'Comments')}</span>
+          <span class="yp-comments-heading">${window.YouTubeSafeDOM.escapeHTML(tf('comments', 'Comments'))}</span>
           <span id="yp-comments-feature-title" class="yp-comments-feature-title"></span>
         </div>
-        <button type="button" id="yp-comments-close" class="yp-comments-close" aria-label="${tf('close', 'Close')}">&times;</button>
+        <button type="button" id="yp-comments-close" class="yp-comments-close" aria-label="${window.YouTubeSafeDOM.escapeHTML(tf('close', 'Close'))}">${renderIcon('close', 16)}</button>
       </div>
       <div id="yp-comments-list" class="yp-comments-list"></div>
       <div id="yp-comment-composer" class="yp-comment-composer"></div>`
@@ -1886,11 +1879,12 @@
       'resize',
       () => {
         if (resizeFrame || !panel?.classList.contains('open')) return;
-        // lint:custom:ignore one layout per frame; the frame releases itself
-        resizeFrame = requestAnimationFrame(() => {
-          resizeFrame = null;
-          if (panel?.classList.contains('open')) layoutCommentsPanel(panel);
-        });
+        // One layout per frame; the CleanupManager-tracked frame releases itself.
+        resizeFrame =
+          U.safeRequestAnimationFrame?.(() => {
+            resizeFrame = null;
+            if (panel?.classList.contains('open')) layoutCommentsPanel(panel);
+          }) ?? null;
       },
       false
     );
@@ -1898,6 +1892,7 @@
     _runtimeListener(
       ctx,
       document,
+      // lint:custom:ignore local key: Escape closes the open comments panel
       'keydown',
       (/** @type {KeyboardEvent} */ e) => {
         if (e.key === 'Escape' && panel?.classList.contains('open')) {
@@ -1912,7 +1907,7 @@
       document,
       'youtube-plus-settings-modal-closed',
       () => {
-        closeCommentsModal();
+        closeCommentsModal(true);
       },
       false
     );
@@ -1922,23 +1917,34 @@
 
   /**
    * Dock the comments panel beside the (shifted) settings shell on wide screens.
+   * The section list stands left of the shell and moves with it, so it counts.
    * @param {HTMLElement} panel
    * @param {Element} shell
    * @param {DOMRect} pRect
+   * @returns {boolean} False when the window has no room for a readable panel.
    */
   const layoutCommentsPanelDocked_ = (panel, shell, pRect) => {
-    const pWidth = 380;
     const gap = 14;
+    const edge = 16;
     const sWidth = /** @type {HTMLElement} */ (shell).offsetWidth || 740;
-    const totalWidth = sWidth + gap + pWidth;
-    const leftMargin = Math.max(16, Math.round((window.innerWidth - totalWidth) / 2));
-    const unshiftedShellLeft = Math.round((window.innerWidth - sWidth) / 2);
+    const list = shell.querySelector('.yp-settings-sidebar');
+    const lead = list
+      ? Math.max(0, shell.getBoundingClientRect().left - list.getBoundingClientRect().left)
+      : 0;
+    // Without the page scrollbar: the dialog centres the shell in this width.
+    const room = document.documentElement.clientWidth || window.innerWidth;
+    const pWidth = Math.min(380, room - 2 * edge - lead - sWidth - gap);
+    if (pWidth < 300) return false;
+    const totalWidth = lead + sWidth + gap + pWidth;
+    const leftMargin = Math.round((room - totalWidth) / 2 + lead);
+    const unshiftedShellLeft = Math.round((room - sWidth) / 2);
     const shiftX = leftMargin - unshiftedShellLeft;
     /** @type {HTMLElement} */ (shell).style.transform = `translateX(${shiftX}px)`;
     panel.style.left = `${leftMargin + sWidth + gap}px`;
     panel.style.top = `${Math.round(pRect.top)}px`;
     panel.style.width = `${pWidth}px`;
     panel.style.height = `${Math.round(pRect.height)}px`;
+    return true;
   };
 
   /**
@@ -1976,21 +1982,42 @@
     const settingsPanel = $('.yp-settings-panel');
     if (!settingsPanel) return;
     const shell = $('.yp-settings-shell');
+    // At its old place it could overflow the dialog; the scrollbar of that would
+    // shift the window while it is measured.
+    panel.style.left = '0px';
+    panel.style.top = '0px';
     const pRect = settingsPanel.getBoundingClientRect();
     const isClassic = document.documentElement.getAttribute('data-yp-variant') === 'classic';
 
-    if (!isClassic && shell && window.innerWidth >= 1024) {
+    const docked =
+      !isClassic &&
+      shell &&
+      window.innerWidth >= 1024 &&
       layoutCommentsPanelDocked_(panel, shell, pRect);
-    } else {
-      layoutCommentsPanelInline_(panel, shell, settingsPanel, pRect, isClassic);
-    }
+    if (!docked) layoutCommentsPanelInline_(panel, shell, settingsPanel, pRect, isClassic);
   }
 
-  function closeCommentsModal() {
-    const panel = byId('yp-comments-panel');
+  function closeCommentsModal(/** @type {boolean} */ immediate = false) {
+    const panel = /** @type {HTMLElement|null} */ (document.getElementById('yp-comments-panel'));
+    // Rows and composer controls re-register on every open; keep their
+    // handlers from accumulating while the panel survives settings windows.
+    if (panel) window.YouTubePlusCleanupManager?.disconnectTransientSubtree?.(panel);
+    const token = ++commentsMotionToken;
     if (panel) {
-      panel.classList.remove('open');
-      panel.style.display = 'none';
+      const detach = () => {
+        panel.classList.remove('open');
+        panel.style.display = 'none';
+        // The panel outlives every settings dialog: return it to the body
+        // before the dialog (and its subtree) leaves the document.
+        if (panel.parentElement !== document.body) document.body.appendChild(panel);
+      };
+      if (immediate || !(panel.classList.contains('open') && window.YouTubePlusMotion?.live?.())) {
+        detach();
+      } else {
+        void window.YouTubePlusMotion.exit(panel, 'modal', () => {
+          if (token === commentsMotionToken) detach();
+        });
+      }
     }
     const shell = $('.yp-settings-shell');
     if (shell) {
@@ -2008,7 +2035,7 @@
   ) {
     initVoting();
     ensureCommentsStyles();
-    const panel = byId('yp-comments-panel');
+    const panel = /** @type {HTMLElement|null} */ (document.getElementById('yp-comments-panel'));
     if (!panel) return;
 
     currentCommentsFeatureId = featureId;
@@ -2019,8 +2046,19 @@
     const titleEl = byId('yp-comments-feature-title');
     if (titleEl) titleEl.textContent = featureTitle ? ` · ${featureTitle}` : '';
 
+    // A modal <dialog> keeps the top layer and makes everything outside it
+    // inert, so a panel in <body> sits under the backdrop and takes no input.
+    // Host it inside the open settings dialog; without one, body is the host.
+    const settingsDialog = /** @type {HTMLDialogElement | null} */ (
+      document.querySelector('dialog.yp-settings-modal')
+    );
+    const host = settingsDialog?.open ? settingsDialog : document.body;
+    if (panel.parentElement !== host) host.appendChild(panel);
+
     panel.style.display = 'flex';
     panel.classList.add('open');
+    commentsMotionToken += 1;
+    window.YouTubePlusMotion?.enter(panel, 'modal');
     layoutCommentsPanel(panel);
 
     renderCommentComposer();
@@ -2032,7 +2070,7 @@
     if (!listEl) return;
     _setSafeHTML(
       listEl,
-      `<div class="yp-comments-loading">${escapeHtml(tf('loading', 'Loading comments...'))}</div>`
+      `<div class="yp-comments-loading">${window.YouTubeSafeDOM.escapeHTML(tf('loading', 'Loading comments...'))}</div>`
     );
 
     const commentsRes = await VotingApi.getComments([featureId]);
@@ -2042,8 +2080,8 @@
       _setSafeHTML(
         listEl,
         `<div class="yp-comments-error">
-          <div class="yp-comments-empty-text">${escapeHtml(tf('votesUnavailable', 'unavailable'))}</div>
-          <button type="button" class="yp-comments-retry">${escapeHtml(tf('retry', 'Retry'))}</button>
+          <div class="yp-comments-empty-text">${window.YouTubeSafeDOM.escapeHTML(tf('votesUnavailable', 'unavailable'))}</div>
+          <button type="button" class="yp-comments-retry">${window.YouTubeSafeDOM.escapeHTML(tf('retry', 'Retry'))}</button>
         </div>`
       );
       const retryBtn = listEl.querySelector('.yp-comments-retry');
@@ -2060,8 +2098,8 @@
       _setSafeHTML(
         listEl,
         `<div class="yp-comments-empty">
-          <div class="yp-comments-empty-icon">💬</div>
-          <div class="yp-comments-empty-text">${escapeHtml(tf('noComments', 'No comments yet. Be the first to comment!'))}</div>
+          <div class="yp-comments-empty-icon">${renderIcon('comment', 18)}</div>
+          <div class="yp-comments-empty-text">${window.YouTubeSafeDOM.escapeHTML(tf('noComments', 'No comments yet. Be the first to comment!'))}</div>
         </div>`
       );
       return;
@@ -2082,7 +2120,7 @@
           images
             .map(
               (img, idx) => `
-            <img class="yp-comment-thumb" src="${escapeHtml(img.url)}" data-comment-id="${escapeHtml(c.id)}" data-img-idx="${idx}" alt="" />
+            <img class="yp-comment-thumb" src="${window.YouTubeSafeDOM.escapeHTML(img.url)}" data-comment-id="${window.YouTubeSafeDOM.escapeHTML(c.id)}" data-img-idx="${idx}" alt="" tabindex="0" role="button" />
           `
             )
             .join('') +
@@ -2090,18 +2128,20 @@
       }
       html += `
         <div class="yp-comment-item">
-          <div class="yp-comment-body">${escapeHtml(c.comment)}</div>
+          <div class="yp-comment-body">${window.YouTubeSafeDOM.escapeHTML(c.comment)}</div>
           ${imagesHtml}
-          <div class="yp-comment-footer">${escapeHtml(dateStr)}</div>
+          <div class="yp-comment-footer">${window.YouTubeSafeDOM.escapeHTML(dateStr)}</div>
         </div>`;
     });
 
     _setSafeHTML(listEl, html);
+    window.YouTubePlusMotion?.wave(listEl.querySelectorAll('.yp-comment-item'));
 
     // Wire gallery on comment images
     const thumbEls = listEl.querySelectorAll('.yp-comment-thumb');
     thumbEls.forEach(thumb => {
       _registerListener(thumb, 'click', () => {
+        if (thumb instanceof HTMLElement) thumb.focus();
         const cId = thumb.getAttribute('data-comment-id');
         const idx = Number(thumb.getAttribute('data-img-idx')) || 0;
         const cImages = imagesMap[cId || ''] || [];
@@ -2127,7 +2167,7 @@
     if (!isCommunityWritable()) {
       _setSafeHTML(
         composerEl,
-        `<div class="yp-voting-readonly-banner">${escapeHtml(tf('commentsReadOnly', 'Comments are currently in read-only mode'))}</div>`
+        `<div class="yp-voting-readonly-banner">${window.YouTubeSafeDOM.escapeHTML(tf('commentsReadOnly', 'Comments are currently in read-only mode'))}</div>`
       );
       return;
     }
@@ -2137,19 +2177,19 @@
       `
       <div class="yp-composer-box">
         <div id="yp-attachment-strip" class="yp-attachment-strip" style="display:none;"></div>
-        <textarea id="yp-comments-input" class="yp-comment-input" placeholder="${escapeHtml(tf('addCommentPlaceholder', 'Write a comment (max 1000 characters)...'))}" maxlength="1000" rows="1"></textarea>
+        <textarea id="yp-comments-input" class="yp-comment-input" placeholder="${window.YouTubeSafeDOM.escapeHTML(tf('addCommentPlaceholder', 'Write a comment (max 1000 characters)...'))}" maxlength="1000" rows="1"></textarea>
         <div class="yp-composer-bottom-bar">
           <div class="yp-composer-left-actions">
             <input type="file" id="yp-comment-file-input" accept="image/jpeg,image/png,image/webp" multiple style="display:none;" />
-            <button type="button" id="yp-comment-add-photo-btn" class="yp-comment-add-photo-btn" title="${escapeHtml(tf('addPhoto', 'Add Photo'))}">
+            <button type="button" id="yp-comment-add-photo-btn" class="yp-comment-add-photo-btn" data-yp-tip="${window.YouTubeSafeDOM.escapeHTML(tf('addPhoto', 'Add Photo'))}">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
-              <span>${escapeHtml(tf('addPhoto', 'Add Photo'))}</span>
+              <span>${window.YouTubeSafeDOM.escapeHTML(tf('addPhoto', 'Add Photo'))}</span>
               <span id="yp-attachment-count">(0/4)</span>
             </button>
             <span id="yp-comment-status" class="yp-comment-status"></span>
           </div>
           <div class="yp-composer-right-actions">
-            <button type="button" id="yp-comments-submit" class="yp-submit-comment" aria-label="${escapeHtml(tf('submit', 'Submit'))}" title="${escapeHtml(tf('submit', 'Submit'))}">
+            <button type="button" id="yp-comments-submit" class="yp-submit-comment" aria-label="${window.YouTubeSafeDOM.escapeHTML(tf('submit', 'Submit'))}" data-yp-tip="${window.YouTubeSafeDOM.escapeHTML(tf('submit', 'Submit'))}">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12 4l-6.5 6.5 1.42 1.42L11 7.83V20h2V7.83l4.08 4.09 1.42-1.42L12 4z"/></svg>
             </button>
           </div>
@@ -2276,34 +2316,41 @@
     syncComposerSubmitState(submitBtn, textarea);
     if (!stripEl) return;
 
-    if (commentDrafts.length === 0) {
-      stripEl.style.display = 'none';
-      _setSafeHTML(stripEl, '');
-      return;
-    }
+    const apply = () => {
+      if (commentDrafts.length === 0) {
+        stripEl.style.display = 'none';
+        _setSafeHTML(stripEl, '');
+        return;
+      }
 
-    stripEl.style.display = 'flex';
-    let html = '';
-    commentDrafts.forEach((draft, idx) => {
-      html += `
+      stripEl.style.display = 'flex';
+      let html = '';
+      commentDrafts.forEach((draft, idx) => {
+        html += `
         <div class="yp-attachment-item ${draft.status === 'error' ? 'error' : ''}">
-          <img src="${escapeHtml(draft.previewUrl)}" alt="" />
-          <button type="button" class="yp-attachment-remove" data-remove-idx="${idx}" aria-label="${tf('remove', 'Remove')}">&times;</button>
+          <img src="${window.YouTubeSafeDOM.escapeHTML(draft.previewUrl)}" alt="" />
+          <button type="button" class="yp-attachment-remove" data-remove-idx="${idx}" aria-label="${window.YouTubeSafeDOM.escapeHTML(tf('remove', 'Remove'))}">${renderIcon('close', 16)}</button>
         </div>`;
-    });
-    _setSafeHTML(stripEl, html);
-
-    const removeBtns = stripEl.querySelectorAll('.yp-attachment-remove');
-    removeBtns.forEach(btn => {
-      _registerListener(btn, 'click', () => {
-        const idx = Number(btn.getAttribute('data-remove-idx'));
-        if (Number.isFinite(idx) && commentDrafts[idx]) {
-          VotingMedia.revokeUrl(commentDrafts[idx].previewUrl);
-          commentDrafts.splice(idx, 1);
-          updateAttachmentStrip();
-        }
       });
-    });
+      _setSafeHTML(stripEl, html);
+
+      const removeBtns = stripEl.querySelectorAll('.yp-attachment-remove');
+      removeBtns.forEach(btn => {
+        _registerListener(btn, 'click', () => {
+          const idx = Number(btn.getAttribute('data-remove-idx'));
+          if (Number.isFinite(idx) && commentDrafts[idx]) {
+            VotingMedia.revokeUrl(commentDrafts[idx].previewUrl);
+            commentDrafts.splice(idx, 1);
+            updateAttachmentStrip();
+          }
+        });
+      });
+    };
+
+    const composerEl = byId('yp-comment-composer');
+    const motion = window.YouTubePlusMotion;
+    if (composerEl && motion) void motion.height(composerEl, apply);
+    else apply();
   }
 
   async function ensureCommentCreated(/** @type {string} */ featureId, /** @type {string} */ text) {
@@ -2321,13 +2368,18 @@
     return { success: true };
   }
 
-  async function uploadSingleDraft(
-    /** @type {VotingUploadSession} */ session,
-    /** @type {VotingImageDraft} */ draft
-  ) {
+  /**
+   * Sign, upload and finalize one drafted image against its parent record.
+   * Shared by the comment and feature photo pipelines so the wire protocol
+   * (sign → binary → finalize) has a single implementation.
+   * @param {{ target: 'feature'|'comment', parentId: string, ownerCapability: string }} session
+   * @param {VotingImageDraft} draft
+   * @returns {Promise<boolean>}
+   */
+  async function uploadDraftForParent(session, draft) {
     const signRes = await VotingApi.signUpload({
-      target: 'comment',
-      parentId: session.commentId,
+      target: session.target,
+      parentId: session.parentId,
       idempotencyKey: draft.draftId,
       ownerCapability: session.ownerCapability,
       mimeType: draft.mimeType,
@@ -2341,12 +2393,29 @@
     );
     if (!uploadRes.success) return false;
 
-    const finalizeRes = await VotingApi.finalizeCommentImage(
-      session.commentId,
-      session.ownerCapability,
-      signRes.data.slotId
-    );
+    const finalizeRes =
+      session.target === 'feature'
+        ? await VotingApi.finalizeFeatureImage(
+            session.parentId,
+            session.ownerCapability,
+            signRes.data.slotId
+          )
+        : await VotingApi.finalizeCommentImage(
+            session.parentId,
+            session.ownerCapability,
+            signRes.data.slotId
+          );
     return !finalizeRes.error;
+  }
+
+  async function uploadSingleDraft(
+    /** @type {VotingUploadSession} */ session,
+    /** @type {VotingImageDraft} */ draft
+  ) {
+    return uploadDraftForParent(
+      { target: 'comment', parentId: session.commentId, ownerCapability: session.ownerCapability },
+      draft
+    );
   }
 
   async function uploadSessionDrafts(/** @type {VotingUploadSession} */ session) {
@@ -2370,7 +2439,7 @@
     if (!statusEl) return;
     _setSafeHTML(
       statusEl,
-      `${escapeHtml(tf('partialUploadError', 'Comment posted, but some photos failed.'))} <button type="button" id="yp-retry-upload" class="yp-retry-btn">${escapeHtml(tf('retry', 'Retry'))}</button>`
+      `${window.YouTubeSafeDOM.escapeHTML(tf('partialUploadError', 'Comment posted, but some photos failed.'))} <button type="button" id="yp-retry-upload" class="yp-retry-btn">${window.YouTubeSafeDOM.escapeHTML(tf('retry', 'Retry'))}</button>`
     );
     const retryBtn = statusEl.querySelector('#yp-retry-upload');
     if (retryBtn) {
@@ -2449,7 +2518,7 @@
     }
   }
 
-  // ---- PREVIEW RENDERING & BEFORE/AFTER SLIDER ------------------------------
+  // PREVIEW RENDERING & BEFORE/AFTER SLIDER
   function buildPreviewMediaHtml(
     /** @type {VotingResolvedImage[]} */ images,
     /** @type {VotingFeatureRow} */ previewFeature
@@ -2457,7 +2526,7 @@
     if (images.length === 1) {
       return `
         <div class="yp-preview-single-img">
-          <img src="${escapeHtml(images[0].url)}" alt="${escapeHtml(previewFeature.title)}" class="yp-preview-img-click" />
+          <img src="${window.YouTubeSafeDOM.escapeHTML(images[0].url)}" alt="${window.YouTubeSafeDOM.escapeHTML(previewFeature.title)}" class="yp-preview-img-click" />
         </div>`;
     }
     if (images.length >= 2) {
@@ -2472,7 +2541,7 @@
             .slice(2)
             .map(
               (/** @type {VotingResolvedImage} */ img, /** @type {number} */ i) => `
-            <img src="${escapeHtml(img.url)}" data-extra-idx="${i + 2}" class="yp-preview-strip-thumb" alt="" />
+            <img src="${window.YouTubeSafeDOM.escapeHTML(img.url)}" data-extra-idx="${i + 2}" class="yp-preview-strip-thumb" alt="" />
           `
             )
             .join('') +
@@ -2480,16 +2549,16 @@
       }
       return `
         <div class="yp-ba-container" style="width: 100%; height: 260px;">
-          <div class="yp-ba-before">
-            <img src="${escapeHtml(beforeImg)}" alt="${escapeHtml(tf('votingPreviewBefore', 'Before'))}" draggable="false" />
-            <span class="yp-ba-label yp-ba-label-before">${escapeHtml(tf('votingPreviewBefore', 'Before'))}</span>
+          <div class="yp-ba-before" style="clip-path: inset(0 50% 0 0);">
+            <img src="${window.YouTubeSafeDOM.escapeHTML(beforeImg)}" alt="${window.YouTubeSafeDOM.escapeHTML(tf('votingPreviewBefore', 'Before'))}" draggable="false" />
+            <span class="yp-ba-label yp-ba-label-before">${window.YouTubeSafeDOM.escapeHTML(tf('votingPreviewBefore', 'Before'))}</span>
           </div>
           <div class="yp-ba-after" style="clip-path: inset(0 0 0 50%);">
-            <img src="${escapeHtml(afterImg)}" alt="${escapeHtml(tf('votingPreviewAfter', 'After'))}" draggable="false" />
-            <span class="yp-ba-label yp-ba-label-after">${escapeHtml(tf('votingPreviewAfter', 'After'))}</span>
+            <img src="${window.YouTubeSafeDOM.escapeHTML(afterImg)}" alt="${window.YouTubeSafeDOM.escapeHTML(tf('votingPreviewAfter', 'After'))}" draggable="false" />
+            <span class="yp-ba-label yp-ba-label-after">${window.YouTubeSafeDOM.escapeHTML(tf('votingPreviewAfter', 'After'))}</span>
           </div>
-          <div class="yp-ba-divider" style="left: 50%;" role="slider" aria-label="${escapeHtml(tf('beforeAfterComparison', 'Before and after comparison'))}" aria-valuenow="50" aria-valuemin="2" aria-valuemax="98" tabindex="0">
-            <div class="yp-ba-handle"></div>
+          <div class="yp-ba-divider" style="left: 50%;" role="slider" aria-label="${window.YouTubeSafeDOM.escapeHTML(tf('beforeAfterComparison', 'Before and after comparison'))}" aria-valuenow="50" aria-valuemin="2" aria-valuemax="98" tabindex="0">
+            <div class="yp-ba-handle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg></div>
           </div>
         </div>
         ${stripHtml}`;
@@ -2524,11 +2593,8 @@
 
     const voteBtns = previewContainer.querySelectorAll('.yp-vote-bar-btn, .yp-vote-btn');
     voteBtns.forEach((/** @type {Element} */ btn) => {
-      _registerListener(btn, 'click', async () => {
-        const voteVal = Number(btn.getAttribute('data-vote')) || 0;
-        const currentActive = btn.classList.contains('active');
-        const targetVote = currentActive ? 0 : voteVal;
-        await vote(previewFeature.id, targetVote);
+      _registerListener(btn, 'click', () => {
+        requestVote_(previewFeature.id, Number(btn.getAttribute('data-vote')) || 0);
       });
     });
 
@@ -2542,6 +2608,31 @@
     if (images.length >= 2) {
       initSlider();
     }
+  }
+
+  /**
+   * Both vote numbers, their sum and the share of likes; null without votes.
+   * @param {VotingVoteTotals|null|undefined} votes
+   */
+  function voteNumbers(votes) {
+    const up = votes?.upvotes || 0;
+    const down = votes?.downvotes || 0;
+    const total = up + down;
+    return { up, down, total, share: total > 0 ? Math.round((up / total) * 100) : null };
+  }
+
+  /**
+   * The share of likes on the line under the vote buttons. Set on live nodes:
+   * inline styles do not survive the safe-HTML sanitizer. Without votes the
+   * line stays neutral instead of claiming an even split.
+   * @param {HTMLElement} track
+   * @param {number|null} share percent of likes, null when there are no votes
+   */
+  function setVoteShare_(track, share) {
+    track.classList.toggle('is-empty', share === null);
+    track.setAttribute('data-look', voteShareLook_());
+    if (share === null) track.style.removeProperty('--yp-vote-share');
+    else track.style.setProperty('--yp-vote-share', `${share}%`);
   }
 
   function renderPreview(
@@ -2562,9 +2653,7 @@
 
     previewContainer.style.display = '';
     const images = Array.isArray(previewImages) ? previewImages : [];
-    const totalVotes = (previewVotes.upvotes || 0) + (previewVotes.downvotes || 0);
-    const upPct =
-      totalVotes > 0 ? Math.round(((previewVotes.upvotes || 0) / totalVotes) * 100) : 50;
+    const { up, down, total: totalVotes, share } = voteNumbers(previewVotes);
     const mediaHtml = buildPreviewMediaHtml(images, previewFeature);
     const voteDisabledAttr = isCommunityWritable() ? '' : 'disabled';
     const readOnlyTip = isCommunityWritable() ? '' : ' (read-only)';
@@ -2572,63 +2661,54 @@
     _setSafeHTML(
       previewContainer,
       `
-      <div class="yp-preview-card" data-feature-id="${escapeHtml(previewFeature.id)}">
+      <div class="yp-preview-card" data-feature-id="${window.YouTubeSafeDOM.escapeHTML(previewFeature.id)}">
         <div class="yp-preview-header" style="display:none;" aria-hidden="true">
-          <div class="yp-preview-title">${escapeHtml(previewFeature.title)}</div>
-          <div class="yp-preview-desc">${escapeHtml(previewFeature.description || '')}</div>
+          <div class="yp-preview-title">${window.YouTubeSafeDOM.escapeHTML(previewFeature.title)}</div>
+          <div class="yp-preview-desc">${window.YouTubeSafeDOM.escapeHTML(previewFeature.description || '')}</div>
         </div>
         ${mediaHtml}
         <div class="yp-vote-bar-section" id="yp-vote-bar-section">
           <div class="yp-vote-bar-row">
             <div class="yp-vote-bar-count" id="yp-vote-bar-count">${totalVotes}</div>
             <div class="yp-vote-bar-buttons">
-              <div class="yp-vote-bar-track" id="yp-vote-bar-fill" style="background:linear-gradient(to right, var(--yt-success) ${upPct}%, var(--yt-danger) ${upPct}%);"></div>
-              <button class="yp-vote-bar-btn ${userVote === 1 ? 'active' : ''}" id="yp-vote-bar-up" data-vote="1" ${voteDisabledAttr} type="button" aria-label="${tf('like', 'Like')}${readOnlyTip}">
-                ${renderSvgIcon('like')}
+              <div class="yp-vote-bar-track" id="yp-vote-bar-fill"></div>
+              <button class="yp-vote-bar-btn ${userVote === 1 ? 'active' : ''}" id="yp-vote-bar-up" data-vote="1" ${voteDisabledAttr} type="button" aria-label="${window.YouTubeSafeDOM.escapeHTML(tf('like', 'Like'))}${readOnlyTip}">
+                ${voteIcon_('like')}<span class="yp-vote-num">${up}</span>
               </button>
-              <button class="yp-vote-bar-btn ${userVote === -1 ? 'active' : ''}" id="yp-vote-bar-down" data-vote="-1" ${voteDisabledAttr} type="button" aria-label="${tf('dislike', 'Dislike')}${readOnlyTip}">
-                ${renderSvgIcon('dislike')}
+              <button class="yp-vote-bar-btn ${userVote === -1 ? 'active' : ''}" id="yp-vote-bar-down" data-vote="-1" ${voteDisabledAttr} type="button" aria-label="${window.YouTubeSafeDOM.escapeHTML(tf('dislike', 'Dislike'))}${readOnlyTip}">
+                ${voteIcon_('dislike')}<span class="yp-vote-num">${down}</span>
               </button>
             </div>
-            <button class="yp-voting-comments-icon" data-preview-comments="1" type="button" aria-label="${tf('comments', 'Comments')} (${commentCount === null ? tf('votesUnavailable', 'unavailable') : commentCount})">
-              <span>&#128172;</span> ${commentCount === null ? '–' : commentCount}
+            <button class="yp-voting-comments-icon" data-preview-comments="1" type="button" aria-label="${window.YouTubeSafeDOM.escapeHTML(tf('comments', 'Comments'))} (${commentCount === null ? tf('votesUnavailable', 'unavailable') : commentCount})">
+              ${commentIcon_()} ${commentCount === null ? '–' : commentCount}
             </button>
           </div>
         </div>
       </div>`
     );
 
+    const fillEl = byId('yp-vote-bar-fill');
+    if (fillEl) setVoteShare_(fillEl, share);
     wirePreviewInteractions(previewContainer, previewFeature, images);
   }
-
-  /** Set by initSlider; stops the live preview autoplay loop and drag listeners. */
-  /** @type {(() => void) | null} */
-  let stopSliderAutoplay_ = null;
-  /** Set by initSlider; restarts autoplay on the same preview when the section returns. */
-  /** @type {(() => void) | null} */
-  let resumeSliderAutoplay_ = null;
 
   function initSlider() {
     const container = /** @type {HTMLElement} */ ($('.yp-ba-container'));
     if (!container) return;
-    if (container.dataset.sliderInit) {
-      resumeSliderAutoplay_?.();
-      return;
-    }
+    if (container.dataset.sliderInit) return;
     container.dataset.sliderInit = '1';
 
+    const beforeEl = /** @type {HTMLElement | null} */ (container.querySelector('.yp-ba-before'));
     const afterEl = /** @type {HTMLElement} */ (container.querySelector('.yp-ba-after'));
     const divider = /** @type {HTMLElement} */ (container.querySelector('.yp-ba-divider'));
     if (!(afterEl && divider)) return;
 
     let dragging = false;
-    /** @type {ReturnType<typeof setTimeout>|null} */
-    let resumeTimer = null;
-    /** @type {number|null} */
-    let rafId = null;
 
     function setPosition(/** @type {number} */ pct, manual = false) {
       const clamped = Math.max(2, Math.min(98, pct));
+      // Pictures can be transparent: each one ends exactly at the line.
+      if (beforeEl) beforeEl.style.clipPath = `inset(0 ${100 - clamped}% 0 0)`;
       afterEl.style.clipPath = `inset(0 0 0 ${clamped}%)`;
       if (manual) {
         divider.style.left = `${clamped}%`;
@@ -2640,53 +2720,6 @@
       const rect = container.getBoundingClientRect();
       if (!rect.width) return 50;
       return ((clientX - rect.left) / rect.width) * 100;
-    }
-
-    function stopAutoplay() {
-      if (rafId) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-      if (resumeTimer) clearTimeout(resumeTimer);
-      resumeTimer = null;
-    }
-
-    function pauseAutoplay() {
-      divider.classList.remove('autoplay');
-      stopAutoplay();
-      resumeTimer = setTimeout_(() => {
-        // Modal close detaches the preview: nothing left to animate.
-        if (!container.isConnected) return;
-        divider.classList.add('autoplay');
-        startAutoplayRaf();
-      }, 3000);
-    }
-
-    // Preview frames are not registered with the cleanup manager: the loop
-    // cancels itself when the preview detaches or the voting section leaves.
-    const scheduleFrame = (/** @type {FrameRequestCallback} */ cb) => {
-      // lint:custom:ignore
-      return requestAnimationFrame(cb);
-    };
-
-    function startAutoplayRaf() {
-      if (rafId) return;
-      const loop = () => {
-        // Modal close / preview re-render detaches the container;
-        // stop the self-rescheduling frame loop then.
-        if (!(container.isConnected && divider.classList.contains('autoplay'))) {
-          rafId = null;
-          return;
-        }
-        const rect = container.getBoundingClientRect();
-        const dRect = divider.getBoundingClientRect();
-        const pct = rect.width
-          ? ((dRect.left + dRect.width / 2 - rect.left) / rect.width) * 100
-          : 50;
-        setPosition(pct, false);
-        rafId = scheduleFrame(loop);
-      };
-      rafId = scheduleFrame(loop);
     }
 
     // The window listeners exist only while a drag is in progress.
@@ -2719,7 +2752,6 @@
 
     _registerListener(container, 'mousedown', (/** @type {MouseEvent} */ e) => {
       startDrag();
-      pauseAutoplay();
       setPosition(getPct(e.clientX), true);
       e.preventDefault();
     });
@@ -2729,14 +2761,12 @@
       'touchstart',
       (/** @type {TouchEvent} */ e) => {
         startDrag();
-        pauseAutoplay();
         if (e.touches[0]) setPosition(getPct(e.touches[0].clientX), true);
       },
       { passive: true }
     );
 
     _registerListener(divider, 'keydown', (/** @type {KeyboardEvent} */ e) => {
-      pauseAutoplay();
       let current = Number(divider.getAttribute('aria-valuenow')) || 50;
       if (e.key === 'ArrowLeft') {
         current = Math.max(2, current - 2);
@@ -2749,23 +2779,10 @@
       }
     });
 
-    stopSliderAutoplay_ = () => {
-      divider.classList.remove('autoplay');
-      stopAutoplay();
-      endDrag();
-    };
-    resumeSliderAutoplay_ = () => {
-      if (!container.isConnected || divider.classList.contains('autoplay')) return;
-      divider.classList.add('autoplay');
-      startAutoplayRaf();
-    };
-
     setPosition(50, true);
-    divider.classList.add('autoplay');
-    startAutoplayRaf();
   }
 
-  // ---- AGGREGATE VOTE BAR ---------------------------------------------------
+  // AGGREGATE VOTE BAR
   function updateVoteBar(
     /** @type {Record<string, VotingVoteTotals>} */ allVotes = {},
     /** @type {Record<string, number>} */ userVotes = {},
@@ -2778,9 +2795,17 @@
     const downBtn = byId('yp-vote-bar-down');
     if (!(fillEl && countEl)) return;
 
+    const setNumbers = (/** @type {string} */ up, /** @type {string} */ down) => {
+      const upNum = upBtn?.querySelector('.yp-vote-num');
+      const downNum = downBtn?.querySelector('.yp-vote-num');
+      if (upNum) upNum.textContent = up;
+      if (downNum) downNum.textContent = down;
+    };
+
     if (countsState === 'unavailable') {
-      fillEl.style.background = 'var(--yt-border, #444)';
+      setVoteShare_(fillEl, null);
       countEl.textContent = tf('votesUnavailable', 'unavailable');
+      setNumbers('–', '–');
       return;
     }
 
@@ -2788,23 +2813,22 @@
       ? allVotes[previewFeatureId] || { upvotes: 0, downvotes: 0 }
       : { upvotes: 0, downvotes: 0 };
 
-    const totalUp = previewVotes.upvotes || 0;
-    const totalDown = previewVotes.downvotes || 0;
-    const total = totalUp + totalDown;
+    const { up: totalUp, down: totalDown, total, share } = voteNumbers(previewVotes);
 
     let countText = total > 0 ? `${total}` : '0';
     if (countsState === 'partial') countText = `${total}+`;
 
-    const pct = total > 0 ? Math.round((totalUp / total) * 100) : 50;
-    fillEl.style.background = `linear-gradient(to right, var(--yt-success) ${pct}%, var(--yt-danger) ${pct}%)`;
+    setVoteShare_(fillEl, share);
     countEl.textContent = countText;
+    const more = countsState === 'partial' ? '+' : '';
+    setNumbers(`${totalUp}${more}`, `${totalDown}${more}`);
 
     const previewUserVote = previewFeatureId ? userVotes[previewFeatureId] || 0 : 0;
     if (upBtn) upBtn.classList.toggle('active', previewUserVote === 1);
     if (downBtn) downBtn.classList.toggle('active', previewUserVote === -1);
   }
 
-  // ---- FEATURE LIST RENDERING -----------------------------------------------
+  // FEATURE LIST RENDERING
   // DB status values (schema.sql CHECK) → candidate i18n keys. Unmapped
   // values fall back to the raw DB string (fail-open label, never a raw key).
   /** @type {Readonly<Record<string, string>>} */
@@ -2849,12 +2873,10 @@
     // zero. In 'partial' a missing row is unknown; 'unavailable' means nothing
     // is known. Never fabricate a zero for an unknown state.
     const hasKnownVotes = countsState === 'ok' || (countsState === 'partial' && voteInfo != null);
-    const totalVotes = hasKnownVotes
-      ? (voteInfo?.upvotes || 0) + (voteInfo?.downvotes || 0)
-      : tf('votesUnavailable', 'unavailable');
-    const isNum = typeof totalVotes === 'number';
-    const upPct =
-      isNum && totalVotes > 0 ? Math.round(((voteInfo?.upvotes || 0) / totalVotes) * 100) : 50;
+    const numbers = voteNumbers(hasKnownVotes ? voteInfo : null);
+    const totalVotes = hasKnownVotes ? numbers.total : tf('votesUnavailable', 'unavailable');
+    const upLabel = hasKnownVotes ? numbers.up : '–';
+    const downLabel = hasKnownVotes ? numbers.down : '–';
     const voteDisabledAttr = isCommunityWritable() ? '' : 'disabled';
     const statusLabel = String(f.status || 'proposed');
     // Chip text goes through i18n (candidate status keys); the CSS class must
@@ -2870,7 +2892,7 @@
         images
           .map(
             (img, i) => `
-          <img class="yp-feature-thumb" src="${escapeHtml(img.url)}" data-feature-id="${escapeHtml(f.id)}" data-img-idx="${i}" alt="" />
+          <img class="yp-feature-thumb" src="${window.YouTubeSafeDOM.escapeHTML(img.url)}" data-feature-id="${window.YouTubeSafeDOM.escapeHTML(f.id)}" data-img-idx="${i}" alt="" />
         `
           )
           .join('') +
@@ -2878,35 +2900,35 @@
     }
 
     return `
-      <div class="yp-voting-item" data-feature-id="${escapeHtml(f.id)}">
+      <div class="yp-voting-item" data-feature-id="${window.YouTubeSafeDOM.escapeHTML(f.id)}">
         <div class="yp-voting-item-content">
-          <div class="yp-voting-item-title">${escapeHtml(f.title)}</div>
-          <div class="yp-voting-item-desc">${escapeHtml(f.description || '')}</div>
+          <div class="yp-voting-item-title">${window.YouTubeSafeDOM.escapeHTML(f.title)}</div>
+          <div class="yp-voting-item-desc">${window.YouTubeSafeDOM.escapeHTML(f.description || '')}</div>
           ${imagesHtml}
           <div class="yp-voting-item-status-row">
-            <span class="yp-voting-item-status status-${escapeHtml(statusLabel)}">${escapeHtml(statusText)}</span>
-            <button class="yp-voting-comments-icon" data-comments-open="1" type="button" aria-label="${tf('comments', 'Comments')} (${commentCountAria})">
-              <span>&#128172;</span> ${commentCountLabel}
+            <span class="yp-voting-item-status status-${window.YouTubeSafeDOM.escapeHTML(statusLabel)}">${window.YouTubeSafeDOM.escapeHTML(statusText)}</span>
+            <button class="yp-voting-comments-icon" data-comments-open="1" type="button" aria-label="${window.YouTubeSafeDOM.escapeHTML(tf('comments', 'Comments'))} (${commentCountAria})">
+              ${commentIcon_()} ${commentCountLabel}
             </button>
           </div>
         </div>
         <div class="yp-voting-item-votes">
-          <span class="yp-voting-item-status status-${escapeHtml(statusLabel)}">${escapeHtml(statusText)}</span>
+          <span class="yp-voting-item-status status-${window.YouTubeSafeDOM.escapeHTML(statusLabel)}">${window.YouTubeSafeDOM.escapeHTML(statusText)}</span>
           <div class="yp-voting-pill">
             <div class="yp-voting-score">
               <span class="yp-vote-total">${totalVotes}</span>
             </div>
             <div class="yp-voting-buttons">
-              <div class="yp-vote-bar-track yp-voting-buttons-track" data-bar-pct="${upPct}"></div>
-              <button class="yp-vote-btn ${userVote === 1 ? 'active' : ''}" data-vote="1" ${voteDisabledAttr} type="button" aria-label="${tf('like', 'Like')}">
-                ${renderSvgIcon('like')}
+              <div class="yp-vote-bar-track yp-voting-buttons-track" data-share="${numbers.share ?? ''}"></div>
+              <button class="yp-vote-btn ${userVote === 1 ? 'active' : ''}" data-vote="1" ${voteDisabledAttr} type="button" aria-label="${window.YouTubeSafeDOM.escapeHTML(tf('like', 'Like'))}">
+                ${voteIcon_('like')}<span class="yp-vote-num">${upLabel}</span>
               </button>
-              <button class="yp-vote-btn ${userVote === -1 ? 'active' : ''}" data-vote="-1" ${voteDisabledAttr} type="button" aria-label="${tf('dislike', 'Dislike')}">
-                ${renderSvgIcon('dislike')}
+              <button class="yp-vote-btn ${userVote === -1 ? 'active' : ''}" data-vote="-1" ${voteDisabledAttr} type="button" aria-label="${window.YouTubeSafeDOM.escapeHTML(tf('dislike', 'Dislike'))}">
+                ${voteIcon_('dislike')}<span class="yp-vote-num">${downLabel}</span>
               </button>
             </div>
-            <button class="yp-voting-comments-icon" data-comments-open="1" type="button" aria-label="${tf('comments', 'Comments')} (${commentCountAria})">
-              <span>&#128172;</span> ${commentCountLabel}
+            <button class="yp-voting-comments-icon" data-comments-open="1" type="button" aria-label="${window.YouTubeSafeDOM.escapeHTML(tf('comments', 'Comments'))} (${commentCountAria})">
+              ${commentIcon_()} ${commentCountLabel}
             </button>
           </div>
         </div>
@@ -2914,16 +2936,13 @@
   }
 
   /**
-   * Paint each vote bar's success/danger split from its data-bar-pct. Applied
-   * after insert, on live nodes, because the inline `background` shorthand
-   * gradient does not survive the safe-HTML style sanitizer.
+   * The share of likes for every freshly inserted card.
    * @param {ParentNode} root
    */
-  const applyVoteTrackGradients_ = root => {
-    for (const el of root.querySelectorAll('.yp-vote-bar-track[data-bar-pct]')) {
-      const pct = Math.max(0, Math.min(100, Number(el.getAttribute('data-bar-pct'))));
-      /** @type {HTMLElement} */ (el).style.background =
-        `linear-gradient(to right, var(--yt-success) ${pct}%, var(--yt-danger) ${pct}%)`;
+  const applyVoteShares_ = root => {
+    for (const el of root.querySelectorAll('.yp-vote-bar-track[data-share]')) {
+      const share = el.getAttribute('data-share');
+      setVoteShare_(/** @type {HTMLElement} */ (el), share ? Number(share) : null);
     }
   };
 
@@ -2935,17 +2954,12 @@
     // the scope limits wiring to freshly appended cards so the
     // accumulated list is never re-listened.
     const root = scope || listEl;
-    applyVoteTrackGradients_(root);
+    applyVoteShares_(root);
     const voteBtns = root.querySelectorAll('.yp-vote-btn');
     voteBtns.forEach((/** @type {Element} */ btn) => {
-      _registerListener(btn, 'click', async () => {
-        const itemEl = btn.closest('.yp-voting-item');
-        const fId = itemEl?.getAttribute('data-feature-id');
-        if (!fId) return;
-        const voteVal = Number(btn.getAttribute('data-vote')) || 0;
-        const currentActive = btn.classList.contains('active');
-        const targetVote = currentActive ? 0 : voteVal;
-        await vote(fId, targetVote);
+      _registerListener(btn, 'click', () => {
+        const fId = btn.closest('.yp-voting-item')?.getAttribute('data-feature-id');
+        if (fId) requestVote_(fId, Number(btn.getAttribute('data-vote')) || 0);
       });
     });
 
@@ -3005,7 +3019,7 @@
     if (items.length === 0) {
       _setSafeHTML(
         listEl,
-        `<div class="yp-voting-empty">${escapeHtml(tf('noFeaturesYet', 'No feature requests found.'))}</div>`
+        `<div class="yp-voting-empty">${window.YouTubeSafeDOM.escapeHTML(tf('noFeaturesYet', 'No feature requests found.'))}</div>`
       );
       return;
     }
@@ -3051,7 +3065,7 @@
     return html;
   }
 
-  // ---- LOAD FEATURES WITH CANCELLATION ---------------------------------------
+  // LOAD FEATURES WITH CANCELLATION
   // Pagination state: the loaded list accumulates page by page;
   // a full reload always restarts from page 1.
   /** @type {{ createdAt: string, id: string } | null} */
@@ -3169,19 +3183,16 @@
     const frag = createSafeFragment_(cardsHtml);
     // Wire only the new cards; the accumulated list is never re-listened.
     wireFeatureListInteractions(listEl, featureImagesCache, frag);
-    const reference = listEl.querySelector('.yp-voting-load-more-row');
-    if (reference) {
-      listEl.insertBefore(frag, reference);
-    } else {
-      listEl.appendChild(frag);
-    }
+    // The list holds no load-more row at this point: any existing one is
+    // detached above and the replacement lives inside `frag`.
+    listEl.appendChild(frag);
   }
 
   /** Load-more continuation row (shared by full render and append). */
   function loadMoreRowHtml_() {
     return (
       `<div class="yp-voting-load-more-row">` +
-      `<button type="button" id="yp-voting-load-more" class="yp-voting-load-more">${escapeHtml(tf('loadMore', 'Load more'))}</button>` +
+      `<button type="button" id="yp-voting-load-more" class="yp-voting-load-more">${window.YouTubeSafeDOM.escapeHTML(tf('loadMore', 'Load more'))}</button>` +
       `</div>`
     );
   }
@@ -3442,7 +3453,7 @@
         listEl,
         `
       <div class="yp-voting-error">
-        <div class="yp-voting-error-text">${escapeHtml(tf('communityUnavailable', 'Community temporarily unavailable'))}</div>
+        <div class="yp-voting-error-text">${window.YouTubeSafeDOM.escapeHTML(tf('communityUnavailable', 'Community temporarily unavailable'))}</div>
       </div>`
       );
       updateVoteBar({}, {}, previewFeatureId, 'unavailable');
@@ -3452,8 +3463,8 @@
       listEl,
       `
       <div class="yp-voting-error">
-        <div class="yp-voting-error-text">${escapeHtml(tf('votingLoadError', "Couldn't load feature requests"))}</div>
-        <button class="yp-voting-retry" type="button">${escapeHtml(tf('retry', 'Retry'))}</button>
+        <div class="yp-voting-error-text">${window.YouTubeSafeDOM.escapeHTML(tf('votingLoadError', "Couldn't load feature requests"))}</div>
+        <button class="yp-voting-retry" type="button">${window.YouTubeSafeDOM.escapeHTML(tf('retry', 'Retry'))}</button>
       </div>`
     );
     const retryBtn = listEl.querySelector('.yp-voting-retry');
@@ -3465,22 +3476,16 @@
     updateVoteBar({}, {}, previewFeatureId, 'unavailable');
   }
 
-  /** Update ONE card in place after a vote. Returns the fresh
-   * aggregate, or null when the card is not in the loaded list (preview-only
-   * vote). The current user vote comes from featureUserVotesCache.
+  /**
+   * Move the current user's vote in the caches. Only a change of side moves
+   * the public totals; the same vote again changes nothing.
    * @param {string} featureId
    * @param {number} targetVote 0 = removed, ±1 = added/updated
-   * @param {{ upvotes?: number, downvotes?: number }} [voteInfo] fresh
-   *   aggregate returned by cast_vote; when absent the cache aggregate is
-   *   adjusted locally.
-   * @returns {{ upvotes: number, downvotes: number } | null}
    */
-  function applyLocalVoteUpdate_(featureId, targetVote, voteInfo) {
+  function applyLocalVoteUpdate_(featureId, targetVote) {
     const prev = featureUserVotesCache[featureId] || 0;
-    // Only ±1 transitions change the public aggregates; a re-vote with the
-    // same target changes nothing. When the server returns a fresh aggregate
-    // it wins; otherwise the cache aggregate is adjusted locally.
-    const votes = { ...(voteInfo || featureVotesCache[featureId] || {}) };
+    const known = featureVotesCache[featureId];
+    const votes = { ...(known || {}) };
     if (targetVote !== prev) {
       if (prev === 1) votes.upvotes = Math.max(0, (votes.upvotes || 0) - 1);
       if (prev === -1) votes.downvotes = Math.max(0, (votes.downvotes || 0) - 1);
@@ -3488,85 +3493,101 @@
       if (targetVote === -1) votes.downvotes = (votes.downvotes || 0) + 1;
     }
     featureUserVotesCache = { ...featureUserVotesCache, [featureId]: targetVote };
+    // Totals that failed to load stay unknown; one vote does not make them known.
+    if (!known && featureVotesState !== 'ok') return;
     featureVotesCache[featureId] = { upvotes: votes.upvotes || 0, downvotes: votes.downvotes || 0 };
-    return featureVotesCache[featureId];
   }
 
   /**
-   * Swap one rendered card for a freshly built card, using the SafeDOM
-   * fragment path when available (same sanitizer contract as
-   * createSafeFragment_, never raw innerHTML).
-   * @param {string} featureId
-   * @param {Element} itemEl
-   * @param {string} cardHtml
-   */
-  const replaceCardHtml_ = (featureId, itemEl, cardHtml) => {
-    const selector = `.yp-voting-item[data-feature-id="${featureId}"]`;
-    if (window.YouTubePlusSafeDOM?.createFragment) {
-      const fresh = window.YouTubePlusSafeDOM.createFragment(cardHtml).querySelector(selector);
-      if (fresh) itemEl.replaceWith(fresh);
-      return;
-    }
-    if (U?.setSafeHTML) {
-      const tpl = document.createElement('template');
-      U.setSafeHTML(tpl, cardHtml);
-      const fresh = tpl.content.querySelector(selector);
-      if (fresh) itemEl.replaceWith(fresh);
-      return;
-    }
-    createSafeFragment_(cardHtml);
-  };
-
-  /** Re-render one card plus the preview vote bar in place from the caches,
-   * without a full-list reload.
+   * Show a feature's cached vote on its card, or on the preview bar when the
+   * feature is the previewed one. The nodes stay, so focus and hover survive.
    * @param {string} featureId
    */
-  function refreshOneCard_(featureId) {
-    const listEl = byId('yp-voting-list');
-    if (listEl) {
-      const itemEl = listEl.querySelector(`.yp-voting-item[data-feature-id="${featureId}"]`);
-      const f = featureListItems.find(item => item.id === featureId);
-      if (itemEl && f) {
-        const countsState = featureCommentsState;
-        const uVote = featureUserVotesCache[featureId] || 0;
-        const cCount =
-          countsState === 'ok'
-            ? featureCommentCountsCache[featureId] || 0
-            : (featureCommentCountsCache[featureId] ?? null);
-        const fImages = featureImagesCache[featureId] || [];
-        const cardHtml = renderFeatureItemHtml(
-          f,
-          featureVotesCache[featureId],
-          uVote,
-          cCount,
-          fImages,
-          featureVotesState
-        );
-        replaceCardHtml_(featureId, itemEl, cardHtml);
-        const freshItem = listEl.querySelector(`.yp-voting-item[data-feature-id="${featureId}"]`);
-        if (freshItem) wireFeatureListInteractions(listEl, featureImagesCache, freshItem);
-      }
+  function refreshVote_(featureId) {
+    const isTarget = (/** @type {Element} */ el) =>
+      el.getAttribute('data-feature-id') === String(featureId);
+    if ([...document.querySelectorAll('#yp-voting-preview .yp-preview-card')].some(isTarget)) {
+      updateVoteBar(featureVotesCache, featureUserVotesCache, featureId, featureVotesState);
     }
-    // The preview vote bar reflects the same caches.
-    updateVoteBar(featureVotesCache, featureUserVotesCache, featureId, featureVotesState);
+    const itemEl = [...(byId('yp-voting-list')?.querySelectorAll('.yp-voting-item') || [])].find(
+      isTarget
+    );
+    const votes = featureVotesCache[featureId];
+    if (!itemEl) return;
+    const userVote = featureUserVotesCache[featureId] || 0;
+    for (const btn of itemEl.querySelectorAll('.yp-vote-btn')) {
+      const side = Number(btn.getAttribute('data-vote'));
+      btn.classList.toggle('active', side !== 0 && side === userVote);
+      const num = btn.querySelector('.yp-vote-num');
+      if (num && votes) num.textContent = String(side === 1 ? votes.upvotes : votes.downvotes);
+    }
+    if (!votes) return;
+    const { total, share } = voteNumbers(votes);
+    const totalEl = itemEl.querySelector('.yp-vote-total');
+    if (totalEl) totalEl.textContent = String(total);
+    const track = /** @type {HTMLElement|null} */ (itemEl.querySelector('.yp-vote-bar-track'));
+    if (track) setVoteShare_(track, share);
   }
 
   async function vote(/** @type {string} */ featureId, /** @type {number} */ voteType) {
-    if (voteInFlight) return { success: false, error: 'Vote already in progress' };
-    voteInFlight = true;
+    if (votesInFlight.has(featureId)) {
+      return { success: false, error: 'Vote already in progress' };
+    }
+    votesInFlight.add(featureId);
     try {
       const res = await VotingApi.castVote(featureId, voteType);
       if (res.success) {
-        // update ONE card + the bar in place from the response
+        // update ONE card or the bar in place from the response
         // and caches. A full list reload happens only on Retry/panel open.
         const serverAction = res.action;
         const target = serverAction === 'removed' || serverAction === 'none' ? 0 : voteType;
         applyLocalVoteUpdate_(featureId, target);
-        refreshOneCard_(featureId);
+        refreshVote_(featureId);
       }
       return res;
     } finally {
-      voteInFlight = false;
+      votesInFlight.delete(featureId);
+    }
+  }
+
+  /**
+   * A click on a vote button: shown at once, then sent. Clicks made while the
+   * request runs only change what is wanted; the last one is sent afterwards.
+   * A vote the server refused is taken back.
+   * @param {string} featureId
+   * @param {number} side 1 or -1; the side already chosen takes the vote back
+   */
+  async function requestVote_(featureId, side) {
+    const show = (/** @type {number} */ target) => {
+      applyLocalVoteUpdate_(featureId, target);
+      refreshVote_(featureId);
+    };
+    let confirmed = featureUserVotesCache[featureId] || 0;
+    const running = wantedVotes.has(featureId);
+    const target = confirmed === side ? 0 : side;
+    wantedVotes.set(featureId, target);
+    show(target);
+    if (running) return;
+
+    let accepted = false;
+    try {
+      let sent;
+      do {
+        accepted = false;
+        sent = wantedVotes.get(featureId) || 0;
+        show(sent);
+        accepted = (await vote(featureId, sent)).success;
+        if (accepted) confirmed = featureUserVotesCache[featureId] || 0;
+      } while (accepted && wantedVotes.get(featureId) !== sent);
+    } finally {
+      wantedVotes.delete(featureId);
+      if (!accepted) {
+        show(confirmed);
+        U?.NotificationManager?.show?.(
+          tf('communityUnavailable', 'Community temporarily unavailable'),
+          { type: 'error' }
+        );
+      }
     }
   }
 
@@ -3578,7 +3599,7 @@
     return res;
   }
 
-  // ---- VOTING SETTINGS TAB UI BUILDER ---------------------------------------
+  // VOTING SETTINGS TAB UI BUILDER
   function createVotingUI(/** @type {HTMLElement} */ container) {
     if (!container) return;
     const isWritable = isCommunityWritable();
@@ -3587,7 +3608,7 @@
     if (!isWritable) {
       readonlyBannerHtml = `
         <div id="yp-voting-readonly-banner" class="yp-voting-readonly-banner">
-          ${escapeHtml(tf('votingReadOnly', 'Community feature voting is currently in read-only mode.'))}
+          ${window.YouTubeSafeDOM.escapeHTML(tf('votingReadOnly', 'Community feature voting is currently in read-only mode.'))}
         </div>`;
     }
 
@@ -3603,25 +3624,28 @@
         ${readonlyBannerHtml}
         ${previewPlaceholder}
         <div class="yp-voting-header">
-          <div class="yp-voting-header-title">${escapeHtml(tf('featureRequests', 'Feature Requests'))}</div>
+          <div class="yp-voting-header-text">
+            <div class="yp-voting-header-title">${window.YouTubeSafeDOM.escapeHTML(tf('featureRequests', 'Feature Requests'))}</div>
+            <div class="yp-voting-header-desc">${window.YouTubeSafeDOM.escapeHTML(tf('votingDesc', 'Vote for features you want to see in YouTube+'))}</div>
+          </div>
           <button id="yp-show-add-feature" class="yp-voting-add-btn" type="button" ${isWritable ? '' : 'disabled'}>
-            + ${escapeHtml(tf('addFeature', 'Add Feature'))}
+            <span class="yp-voting-add-sign" aria-hidden="true">+</span> ${window.YouTubeSafeDOM.escapeHTML(tf('addFeature', 'Add Feature'))}
           </button>
         </div>
         <div id="yp-voting-add-form" class="yp-voting-add-form" style="display: none;">
           <input type="file" id="yp-feature-photo-input" accept="image/*" multiple style="display: none;" />
           <div id="yp-photo-preview-wrap" class="yp-photo-preview-wrap" style="display: none;"></div>
           <div class="yp-feature-title-row">
-            <button type="button" id="yp-add-photo-btn" class="yp-add-photo-btn" title="${escapeHtml(tf('addPhoto', 'Add Photo'))}">
+            <button type="button" id="yp-add-photo-btn" class="yp-add-photo-btn" data-yp-tip="${window.YouTubeSafeDOM.escapeHTML(tf('addPhoto', 'Add Photo'))}">
               <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
             </button>
-            <input type="text" id="yp-feature-title" class="yp-input" placeholder="${escapeHtml(tf('featureTitlePlaceholder', 'Feature title (max 200 chars)...'))}" maxlength="200" />
+            <input type="text" id="yp-feature-title" class="yp-input" placeholder="${window.YouTubeSafeDOM.escapeHTML(tf('featureTitlePlaceholder', 'Feature title (max 200 chars)...'))}" maxlength="200" />
           </div>
-          <textarea id="yp-feature-desc" class="yp-textarea" placeholder="${escapeHtml(tf('featureDescPlaceholder', 'Feature description (optional, max 2000 chars)...'))}" maxlength="2000"></textarea>
+          <textarea id="yp-feature-desc" class="yp-textarea" placeholder="${window.YouTubeSafeDOM.escapeHTML(tf('featureDescPlaceholder', 'Feature description (optional, max 2000 chars)...'))}" maxlength="2000"></textarea>
           <div class="yp-form-actions yp-voting-form-actions">
             <span id="yp-feature-form-status" class="yp-form-status"></span>
-            <button id="yp-cancel-feature" class="yp-voting-cancel" type="button">${escapeHtml(tf('cancel', 'Cancel'))}</button>
-            <button id="yp-submit-feature" class="yp-voting-submit" type="button">${escapeHtml(tf('submit', 'Submit'))}</button>
+            <button id="yp-cancel-feature" class="yp-voting-cancel" type="button">${window.YouTubeSafeDOM.escapeHTML(tf('cancel', 'Cancel'))}</button>
+            <button id="yp-submit-feature" class="yp-voting-submit" type="button">${window.YouTubeSafeDOM.escapeHTML(tf('submit', 'Submit'))}</button>
           </div>
         </div>
         <div id="yp-voting-list" class="yp-voting-list"></div>
@@ -3630,15 +3654,141 @@
     resetAttachedPhotos();
   }
 
+  /** The feature whose photos are still being uploaded, for a retry. The owner
+   *  capability is held here only in memory and is never logged or persisted. */
+  /** @type {{ featureId: string, ownerCapability: string } | null} */
+  let featurePhotoSession = null;
+
+  /**
+   * Upload the feature form's attached photos in order. A photo that fails stops
+   * the run and leaves the rest attached so a retry resumes; the feature itself
+   * is already created.
+   * @returns {Promise<boolean>}
+   */
+  async function uploadFeaturePhotos() {
+    const session = featurePhotoSession;
+    if (!session) return true;
+    const pending = attachedPhotos.filter(photo => photo.file || photo.draft);
+    for (const photo of pending) {
+      const draft =
+        photo.draft ||
+        (await VotingMedia.processImage(/** @type {File} */ (photo.file)).catch(() => null));
+      if (!draft) return false;
+      const ok = await uploadDraftForParent(
+        {
+          target: 'feature',
+          parentId: session.featureId,
+          ownerCapability: session.ownerCapability,
+        },
+        draft
+      );
+      VotingMedia.revokeUrl(draft.previewUrl);
+      if (!ok) return false;
+      const idx = attachedPhotos.indexOf(photo);
+      if (idx !== -1) attachedPhotos.splice(idx, 1);
+      renderPhotoCarousel();
+    }
+    return true;
+  }
+
+  function handleFeaturePhotoFailure(/** @type {HTMLElement|null} */ statusEl) {
+    if (!statusEl) return;
+    _setSafeHTML(
+      statusEl,
+      `${window.YouTubeSafeDOM.escapeHTML(tf('featurePhotosPartialError', 'Feature posted, but some photos failed.'))} <button type="button" id="yp-retry-feature-upload" class="yp-retry-btn">${window.YouTubeSafeDOM.escapeHTML(tf('retry', 'Retry'))}</button>`
+    );
+    const retryBtn = statusEl.querySelector('#yp-retry-feature-upload');
+    if (retryBtn) {
+      _registerListener(retryBtn, 'click', () => retryFeaturePhotos(statusEl));
+    }
+  }
+
+  async function retryFeaturePhotos(/** @type {HTMLElement|null} */ statusEl) {
+    if (featureSubmitInFlight) return;
+    featureSubmitInFlight = true;
+    if (statusEl) statusEl.textContent = tf('uploadingPhotos', 'Uploading photos...');
+    try {
+      const ok = await uploadFeaturePhotos();
+      if (!ok) {
+        handleFeaturePhotoFailure(statusEl);
+        return;
+      }
+      featurePhotoSession = null;
+      if (statusEl) statusEl.textContent = '';
+      renderPhotoCarousel();
+    } finally {
+      featureSubmitInFlight = false;
+    }
+  }
+
   let featureSubmitInFlight = false;
-  async function handleFeatureSubmit(
+
+  /** Hide the add form and clear its inputs and status after a submit resolves. */
+  function clearFeatureForm(
+    /** @type {HTMLElement|null} */ form,
+    /** @type {HTMLElement|null} */ showBtn,
+    /** @type {HTMLInputElement|null} */ titleInput,
+    /** @type {HTMLTextAreaElement|null} */ descInput,
+    /** @type {HTMLElement|null} */ statusEl
+  ) {
+    if (form) form.style.display = 'none';
+    if (showBtn) showBtn.style.display = '';
+    if (titleInput) titleInput.value = '';
+    if (descInput) descInput.value = '';
+    if (statusEl) statusEl.textContent = '';
+  }
+
+  /**
+   * Upload a just-created feature's photos through the shared pipeline, then
+   * reset the form. Returns false when a photo failed: the feature stays created
+   * and the caller offers a retry rather than discarding it.
+   * @param {unknown} data
+   * @param {HTMLInputElement|null} titleInput
+   * @param {HTMLTextAreaElement|null} descInput
+   * @param {HTMLElement|null} statusEl
+   * @param {HTMLElement|null} form
+   * @param {HTMLElement|null} showBtn
+   * @returns {Promise<boolean>}
+   */
+  async function finishFeatureSubmit(
+    /** @type {unknown} */ data,
     /** @type {HTMLInputElement|null} */ titleInput,
     /** @type {HTMLTextAreaElement|null} */ descInput,
     /** @type {HTMLElement|null} */ statusEl,
     /** @type {HTMLElement|null} */ form,
     /** @type {HTMLElement|null} */ showBtn
   ) {
-    if (!(titleInput && descInput)) return;
+    const featureData = /** @type {{ id?: string, ownerCapability?: string }} */ (data || {});
+    const hasPhotos = attachedPhotos.some(photo => photo.file || photo.draft);
+    if (!(hasPhotos && featureData.id && featureData.ownerCapability)) {
+      clearFeatureForm(form, showBtn, titleInput, descInput, statusEl);
+      resetAttachedPhotos();
+      return true;
+    }
+    featurePhotoSession = {
+      featureId: featureData.id,
+      ownerCapability: featureData.ownerCapability,
+    };
+    if (statusEl) statusEl.textContent = tf('uploadingPhotos', 'Uploading photos...');
+    const ok = await uploadFeaturePhotos();
+    if (!ok) {
+      // Keep the form (and its retry button) visible.
+      handleFeaturePhotoFailure(statusEl);
+      return false;
+    }
+    featurePhotoSession = null;
+    clearFeatureForm(form, showBtn, titleInput, descInput, statusEl);
+    resetAttachedPhotos();
+    return true;
+  }
+
+  async function handleFeatureSubmit(
+    /** @type {HTMLInputElement} */ titleInput,
+    /** @type {HTMLTextAreaElement} */ descInput,
+    /** @type {HTMLElement|null} */ statusEl,
+    /** @type {HTMLElement|null} */ form,
+    /** @type {HTMLElement|null} */ showBtn
+  ) {
     // Single-flight: ONE user action must issue at most ONE submit_feature RPC.
     if (featureSubmitInFlight) return;
     const title = normalizeUserText(titleInput.value);
@@ -3664,13 +3814,9 @@
         setStatus(res.error || 'Failed to submit feature');
         return;
       }
-
-      if (form) form.style.display = 'none';
-      if (showBtn) showBtn.style.display = '';
-      titleInput.value = '';
-      descInput.value = '';
-      setStatus('');
-      resetAttachedPhotos();
+      // The feature exists; its attached photos are uploaded next, sharing the
+      // comment pipeline. A failure keeps the created feature and offers retry.
+      await finishFeatureSubmit(res.data, titleInput, descInput, statusEl, form, showBtn);
     } finally {
       featureSubmitInFlight = false;
       if (submitBtn) submitBtn.disabled = false;
@@ -3690,7 +3836,7 @@
     return VotingSystem;
   }
 
-  // ---- PUBLIC FACADE --------------------------------------------------------
+  // PUBLIC FACADE
   const VotingSystem = {
     init: initVoting,
     createUI: createVotingUI,
@@ -3726,11 +3872,18 @@
     VotingApi,
     VotingMedia,
     VotingGallery,
-    getAttachedPhotos: () => [...attachedPhotos],
+    getAttachedPhotos: () => attachedPhotos.map(photo => photo.url),
     addPhoto: (/** @type {string} */ url) => {
-      attachedPhotos.push(url);
+      attachedPhotos.push({ url, file: null });
       renderPhotoCarousel();
     },
+    /** Test hook: attach an already-processed draft (no FileReader/canvas). */
+    addPhotoDraft: (/** @type {VotingImageDraft} */ draft) => {
+      attachedPhotos.push({ url: draft.previewUrl, file: null, draft });
+      renderPhotoCarousel();
+    },
+    /** Test hook: run the feature-form submit without a delegated click. */
+    submitFeatureForm: () => handleDelegatedSubmitFeature(),
     resetAttachedPhotos,
   };
 
@@ -3778,12 +3931,11 @@
         });
       },
       () => {
-        stopSliderAutoplay_?.();
+        // The slider has no idle motion; teardown only needs to run the
+        // registration cleanup above.
       }
     );
   }
 
-  _registerListener(window, 'yt-navigate-start', () => {
-    closeCommentsModal();
-  });
+  U?.onNavigate?.(() => closeCommentsModal(), { phase: 'start', scope: 'session' });
 })();

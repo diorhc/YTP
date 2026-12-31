@@ -1,0 +1,184 @@
+/* player-blur $ Blur behind player controls */
+
+/* Player controls blur */
+.ytp-left-controls .ytp-play-button,
+.ytp-left-controls .ytp-volume-area,
+.ytp-left-controls .ytp-time-display.notranslate > span,
+.ytp-left-controls .ytp-chapter-container > button,
+.ytp-left-controls .ytp-prev-button,
+.ytp-left-controls .ytp-next-button,
+.ytp-right-controls,
+.ytp-time-wrapper,
+.ytPlayerQuickActionButtonsHost,
+.ytPlayerQuickActionButtonsHostCompactControls,
+.ytPlayerQuickActionButtonsHostDisableBackdropFilter {
+  backdrop-filter: var(--yp-mat-thin-blur) !important;
+  background-color: var(--yp-mat-bg) !important;
+  border: 1px solid var(--yp-mat-line) !important;
+  color: var(--yp-text-1) !important;
+}
+
+.ytp-popup {
+  backdrop-filter: var(--yp-mat-blur) !important;
+  background-color: var(--yp-mat-bg) !important;
+  border: 1px solid var(--yp-mat-line) !important;
+  box-shadow: var(--yp-mat-shadow) !important;
+  color: var(--yp-text-1) !important;
+}
+
+/* YouTube shows the menu in one frame, out of `display: none`. Width and height stay
+   in the list because the menu resizes between its panels. */
+#movie_player .ytp-popup {
+  transform-origin: bottom right;
+  transition:
+    opacity var(--yp-dur-3) var(--yp-ease-out),
+    scale var(--yp-dur-3) var(--yp-ease-out),
+    width var(--yp-dur-3) var(--yp-ease-out),
+    height var(--yp-dur-3) var(--yp-ease-out);
+}
+
+@starting-style {
+  #movie_player .ytp-popup {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+.ytp-popup .ytp-menuitem:not([aria-disabled="true"]):hover {
+  background-color: var(--yp-fill-2);
+}
+
+html:not([dark]) .ytp-popup {
+  --yt-sys-color-baseline--overlay-text-primary: var(--yp-text-1);
+  --yt-sys-color-baseline--overlay-text-secondary: var(--yp-text-2);
+  --yt-sys-color-baseline--overlay-text-disabled: rgba(0, 0, 0, 0.35);
+  --yt-sys-color-baseline--overlay-outline: var(--yp-line-2);
+}
+
+html:not([dark]) .ytp-left-controls .ytp-play-button,
+html:not([dark]) .ytp-left-controls .ytp-volume-area,
+html:not([dark]) .ytp-left-controls .ytp-time-display.notranslate > span,
+html:not([dark]) .ytp-left-controls .ytp-time-display span,
+html:not([dark]) .ytp-left-controls .ytp-chapter-container > button,
+html:not([dark]) .ytp-left-controls .ytp-chapter-title-content,
+html:not([dark]) .ytp-left-controls .ytp-prev-button,
+html:not([dark]) .ytp-left-controls .ytp-next-button,
+html:not([dark]) .ytp-right-controls,
+html:not([dark]) .ytp-right-controls .ytp-button,
+html:not([dark]) .ytp-time-wrapper,
+html:not([dark]) .ytp-popup,
+html:not([dark]) .ytp-popup .ytp-panel,
+html:not([dark]) .ytp-popup .ytp-panel-menu,
+html:not([dark]) .ytp-popup .ytp-menuitem-label,
+html:not([dark]) .ytp-popup .ytp-menuitem-content,
+html:not([dark]) .ytp-popup .ytp-panel-title,
+html:not([dark]) .ytp-popup .ytp-panel-header,
+html:not([dark]) .ytp-popup .ytp-panel-footer,
+html:not([dark]) .ytp-popup .ytp-panel-back-button,
+html:not([dark]) .ytp-popup .ytp-variable-speed-panel-display,
+html:not([dark]) .ytp-popup .ytp-speedslider-text {
+  color: var(--yp-text-1) !important;
+  text-shadow: none !important;
+}
+
+html:not([dark]) .ytp-left-controls .ytp-svg-fill,
+html:not([dark]) .ytp-right-controls .ytp-svg-fill,
+html:not([dark]) .ytp-left-controls svg[fill="#fff"],
+html:not([dark]) .ytp-right-controls svg[fill="#fff"],
+html:not([dark]) .ytp-left-controls path[fill="#fff"],
+html:not([dark]) .ytp-right-controls path[fill="#fff"],
+html:not([dark]) .ytp-left-controls path[fill="white"],
+html:not([dark]) .ytp-right-controls path[fill="white"],
+html:not([dark]) .ytp-popup .ytp-svg-fill,
+html:not([dark]) .ytp-popup svg path:not([fill="none"]) {
+  fill: var(--yp-text-1);
+}
+
+html:not([dark]) .ytp-left-controls svg,
+html:not([dark]) .ytp-right-controls svg,
+html:not([dark]) .ytp-left-controls .ytp-volume-slider-handle {
+  filter: none !important;
+}
+
+html:not([dark]) .ytp-left-controls .ytp-svg-shadow,
+html:not([dark]) .ytp-right-controls .ytp-svg-shadow,
+html:not([dark]) .ytp-popup .ytp-svg-shadow {
+  display: none !important;
+  stroke: none !important;
+}
+
+html:not([dark]) .ytp-left-controls .ytp-volume-slider-handle,
+html:not([dark]) .ytp-left-controls .ytp-volume-slider-handle::before {
+  background-color: var(--yp-text-1);
+}
+
+html:not([dark]) .ytp-left-controls .ytp-volume-slider-handle::after {
+  background-color: var(--yp-line-2) !important;
+}
+
+html:not([dark]) .ytp-popup .ytp-menuitem:not([aria-checked="true"]) .ytp-menuitem-toggle-checkbox,
+html:not([dark]) .ytp-right-controls .ytp-autonav-toggle-button:not([aria-checked="true"]) {
+  background-color: rgba(0, 0, 0, 0.25) !important;
+}
+
+html:not([dark]) .ytp-popup .ytp-menuitem[aria-checked="true"] .ytp-menuitem-toggle-checkbox,
+html:not([dark]) .ytp-right-controls .ytp-autonav-toggle-button[aria-checked="true"],
+html:not([dark]) .ytp-delhi-modern .ytp-right-controls .ytp-button.ytp-autonav-toggle .ytp-autonav-toggle-button[aria-checked="true"] {
+  background-color: rgba(0, 0, 0, 0.48);
+}
+
+html:not([dark]) .ytp-popup .ytp-menuitem-toggle-checkbox::after {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4) !important;
+}
+
+html:not([dark]) .ytp-popup .ytp-menuitem[aria-haspopup="true"] .ytp-menuitem-content {
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHBhdGggZmlsbD0iIzBmMGYwZiIgZmlsbC1vcGFjaXR5PSIuNzUiIGQ9Im0xMi41OSAyMC4zNCA0LjU4LTQuNTktNC41OC00LjU5TDE0IDkuNzVsNiA2LTYgNnoiLz48L3N2Zz4=") !important;
+}
+
+html:not([dark]) .ytp-delhi-modern .ytp-popup .ytp-menuitem[aria-haspopup="true"] .ytp-menuitem-content {
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSIjMGYwZjBmIiBmaWxsLW9wYWNpdHk9Ii43NSIgZD0ibTkuNCAxOC40LS43LS43IDUuNi01LjYtNS43LTUuNy43LS43IDYuNCA2LjR6Ii8+PC9zdmc+") !important;
+}
+
+html:not([dark]) .ytp-popup .ytp-menuitem[role="menuitemradio"][aria-checked="true"] .ytp-menuitem-label,
+html:not([dark]) .ytp-contextmenu .ytp-menuitem[aria-checked="true"] .ytp-menuitem-toggle-checkbox {
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0iIzBmMGYwZiIgZD0iTTkgMTYuMiA0LjggMTJsLTEuNCAxLjRMOSAxOSAyMSA3bC0xLjQtMS40eiIvPjwvc3ZnPg==") !important;
+}
+
+html:not([dark]) .ytp-popup .ytp-swatch-color-white,
+html:not([dark]) .ytp-popup .ytp-menuitem sup,
+html:not([dark]) .ytp-popup .ytp-menu-label-secondary,
+html:not([dark]) .ytp-popup .ytp-menuitem-sublabel,
+html:not([dark]) .ytp-popup .ytp-menuitem-label-count,
+html:not([dark]) .ytp-popup .ytp-menuitem-keyboard-shortcut,
+html:not([dark]) .ytp-popup .ytp-variable-speed-panel-preset-button-label-text {
+  color: var(--yp-text-2) !important;
+}
+
+html:not([dark]) .ytp-popup .ytp-panel-header {
+  border-bottom-color: var(--yp-line-2) !important;
+}
+
+html:not([dark]) .ytp-popup .ytp-panel-footer {
+  border-top-color: var(--yp-line-2) !important;
+}
+
+html:not([dark]) .ytp-popup .ytp-panel-back-button {
+  filter: invert(1) !important;
+}
+
+html:not([dark]) .ytp-popup .ytp-variable-speed-panel-button {
+  background-color: rgba(0, 0, 0, 0.08) !important;
+  color: var(--yp-text-1) !important;
+}
+
+html:not([dark]) .ytp-popup .ytp-variable-speed-panel-button:hover {
+  background-color: rgba(0, 0, 0, 0.15) !important;
+}
+
+html:not([dark]) .ytp-popup .ytp-input-slider::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--yp-text-1) 0, var(--yp-text-1) var(--yt-slider-shape-gradient-percent), rgba(0, 0, 0, 0.25) var(--yt-slider-shape-gradient-percent), rgba(0, 0, 0, 0.25) 100%) !important;
+}
+
+html:not([dark]) .ytp-popup .ytp-input-slider::-webkit-slider-thumb {
+  background: var(--yp-text-1) !important;
+}

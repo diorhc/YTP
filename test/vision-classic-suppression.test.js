@@ -59,8 +59,9 @@ describe('Vision classic button suppression and immediate dock mounting', () => 
 
     require('../src/cleanup-manager.js');
     require('../src/utils.js');
+    require('../src/safe-dom.js');
     require('../src/settings-store.js');
-    require('../src/design-system.js');
+    require('../src/styles.js');
     require('../src/feature-registry.js');
     require('../src/basic.js');
     require('../src/download.js');

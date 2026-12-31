@@ -16,6 +16,7 @@
 describe('Voting upload and media branches', () => {
   const createOkResponse = data => ({
     ok: true,
+    headers: new Map(),
     status: 200,
     json: async () => data,
     text: async () => JSON.stringify(data),
@@ -107,9 +108,10 @@ describe('Voting upload and media branches', () => {
 
   afterEach(() => {
     delete globalThis.GM;
+    jest.restoreAllMocks();
   });
 
-  // ---- upload reservation ---------------------------------------------------
+  // upload reservation
 
   test('a reservation is refused while the community is read-only', async () => {
     window.YouTubePlusConfig = { communityWritesEnabled: false };
@@ -259,7 +261,7 @@ describe('Voting upload and media branches', () => {
     expect(res.data.slotId).toBe('slot-9');
   });
 
-  // ---- binary transfer ------------------------------------------------------
+  // binary transfer
 
   test('a relative signed path resolves against the proxy storage base', async () => {
     let captured = null;
@@ -379,7 +381,12 @@ describe('Voting upload and media branches', () => {
 
   test('without a manager transport the signed PUT uses the plain fetch fallback', async () => {
     delete globalThis.GM_xmlhttpRequest;
-    const fetchMock = jest.fn(async () => ({ ok: true, status: 201, json: async () => ({}) }));
+    const fetchMock = jest.fn(async () => ({
+      ok: true,
+      headers: new Map(),
+      status: 201,
+      json: async () => ({}),
+    }));
     setFetch(fetchMock);
     const { VotingApi } = boot();
 
@@ -392,7 +399,7 @@ describe('Voting upload and media branches', () => {
     expect(options.headers['Content-Type']).toBe('image/jpeg');
   });
 
-  // ---- finalization ---------------------------------------------------------
+  // finalization
 
   test('finalization is refused while the community is read-only', async () => {
     window.YouTubePlusConfig = { communityWritesEnabled: false };
@@ -436,7 +443,7 @@ describe('Voting upload and media branches', () => {
     });
   });
 
-  // ---- local media pipeline -------------------------------------------------
+  // local media pipeline
 
   test('validateFile rejects a missing file, a foreign type and an oversized file', () => {
     const { VotingMedia } = boot();

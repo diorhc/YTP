@@ -1,0 +1,122 @@
+/* zoom $ Zoom control */
+
+/* Compact control bar matching YouTube control style */
+#yp-zoom-control {
+  position: absolute;
+  left: 12px;
+  bottom: 70px;
+  z-index: 2200;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 24px;
+  color: var(--yp-text-1);
+  font-size: 12px;
+  
+  
+  opacity: 0;
+  pointer-events: none;
+}
+
+#yp-zoom-control input[type=range] {
+  width: 120px;
+  -webkit-appearance: none;
+  background: transparent;
+  height: 24px;
+}
+
+/* WebKit track */
+#yp-zoom-control input[type=range]::-webkit-slider-runnable-track {
+  height: 4px;
+  background: var(--yp-fill-2);
+  border-radius: 3px;
+}
+
+#yp-zoom-control input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--yp-text-1);
+  box-shadow: 0 0 0 6px var(--yp-fill-2);
+  margin-top: -4px;
+}
+
+/* Firefox */
+#yp-zoom-control input[type=range]::-moz-range-track {
+  height: 4px;
+  background: var(--yp-fill-2);
+  border-radius: 3px;
+}
+
+#yp-zoom-control input[type=range]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--yp-text-1);
+  border: none;
+}
+
+#yp-zoom-control .zoom-label {
+  min-width: 36px;
+  text-align: center;
+  font-size: 11px;
+  padding: 0 6px;
+  user-select:none
+}
+
+#yp-zoom-control::after {
+  content: 'Shift + Wheel to zoom';
+  position: absolute;
+  bottom: 100%;
+  right: 0;
+  padding: 4px 8px;
+  background: var(--yp-mat-bg);
+  color: var(--yp-text-1);
+  font-size: 10px;
+  border-radius: 4px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition: opacity var(--yp-dur-3) var(--yp-ease), transform var(--yp-dur-3) var(--yp-ease);
+}
+
+#yp-zoom-control:hover::after {
+  opacity: 1;
+  transform:translateY(-4px)
+}
+
+#yp-zoom-control .zoom-reset {
+  background: var(--yp-fill-2);
+  border: none;
+  color: inherit;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  cursor: pointer;
+  width: 28px;
+  height: 28px;
+}
+
+#yp-zoom-control .zoom-reset:hover {
+  background: var(--yp-fill-2)
+}
+
+#yp-zoom-control .zoom-reset svg {
+  display: block;
+  width: 14px;
+  height:14px
+}
+
+/* Hidden state to mirror YouTube controls autohide */
+#yp-zoom-control.ytp-hidden,
+.ytp-autohide #yp-zoom-control,
+.ytp-hide-controls #yp-zoom-control {
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events:none
+}

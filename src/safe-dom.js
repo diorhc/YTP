@@ -1,28 +1,12 @@
 /**
- * safe-dom.js: safe HTML / HTML insertion module.
- *
- * Owns:
- *   - Trusted Types policy + createTrustedHTML facade
- *   - createHTML (sanitize then TT wrap) / createSafeHTML (alias)
- *   - sanitizeHTML (DOM allowlist filter, returns plain string)
- *   - setHTML / renderTemplateClone (insertion paths)
- *   - createFragment (contextual fragment helper)
- *   - setText (text-only safe setter)
- *   - isSafeUrl (URL scheme allowlist used by sanitizeHTML)
- *   - escapeHTML (text-to-HTML escape)
- *   - sanitizeAttribute / setAttributeSafe (attribute-level guards)
- *
- * Back-compat only (do not use in new code):
- *   - isValidVideoId / sanitizeText (legacy validators)
- *
- * Module must remain dependency-free for userscript use.
+ * Safe HTML insertion: the Trusted Types policy (never published), the DOM
+ * allowlist sanitizer and the setters built on them. Must not depend on any
+ * other module.
  */
 // @ts-check
 (function () {
-  const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _label = undefined) =>
-    window.YouTubeUtils?.logSuppressed?.(_err, _label || 'SafeDOM');
+  const logS = window.YouTubePlusMakeLogS('SafeDOM');
   const TRUSTED_TYPES_POLICY_NAME = 'youtubeplus#sanitize';
-  let isPolicyHTMLSanitizing = false;
   const getLogger = () =>
     (typeof window !== 'undefined' && window.YouTubePlusLogger) ||
     (typeof window !== 'undefined' && window.YouTubeUtils && window.YouTubeUtils.logger) ||
@@ -191,19 +175,13 @@
     RECT: SVG_ATTRS,
   };
 
-  // ---------------------------------------------------------------------
   // Trusted Types policy + facade
-  // ---------------------------------------------------------------------
 
   /** @typedef {ReturnType<NonNullable<typeof trustedTypes>['createPolicy']>} TrustedTypesPolicy */
 
-  /** @type {{ policyName: string, isSupported: boolean, getPolicy: () => TrustedTypesPolicy | null, createHTML: (html: string) => string } | null} */
-  let trustedTypesFacade = null;
-
   /**
    * Lazily create a named Trusted Types policy shared across the userscript.
-   *safe-dom is the single TT owner; the policy object is never
-   * published; callers go through the facade functions below.
+   * safe-dom is the single TT owner; the policy object is never published.
    * @returns {TrustedTypesPolicy | null}
    */
   /** @type {TrustedTypesPolicy | null} */
@@ -216,22 +194,12 @@
 
     try {
       const policy = window.trustedTypes.createPolicy(TRUSTED_TYPES_POLICY_NAME, {
-        // Sink-level protection: everything routed through the policy
-        // is sanitized, even when a caller forgets to run sanitizeHTML first.
-        // The reentrancy guard lets sanitizeHTML's own DOM building pass raw.
-        createHTML: /** @param {string} value */ value => {
-          if (isPolicyHTMLSanitizing) {
-            return typeof value === 'string' ? value : String(value == null ? '' : value);
-          }
-          isPolicyHTMLSanitizing = true;
-          try {
-            return sanitizeHTML(
-              typeof value === 'string' ? value : String(value == null ? '' : value)
-            );
-          } finally {
-            isPolicyHTMLSanitizing = false;
-          }
-        },
+        // Pass-through only: this wrap exists so a TrustedHTML sink accepts the
+        // value, not to sanitize. Sanitization happens exactly once in
+        // parseSanitized, which is the sole caller; a sanitizing policy here
+        // would re-enter the sanitizer and parse the same markup a second time.
+        createHTML: /** @param {string} value */ value =>
+          typeof value === 'string' ? value : String(value == null ? '' : value),
         // Scripts the runtime injects itself (the page-realm Tabview core).
         // Only our own generated text reaches this policy; nothing from the DOM.
         createScript: /** @param {string} value */ value =>
@@ -248,8 +216,9 @@
   }
 
   /**
-   * Wrap a string as TrustedHTML via the named policy. The policy itself
-   * sanitizes, so the sink-level path is safe even for raw input.
+   * Wrap an already-sanitized string as TrustedHTML via the named policy. The
+   * policy does not sanitize; callers own that step (parseSanitized or
+   * sanitizeHTML), so this must only receive clean markup.
    * @param {string} html
    * @returns {string}
    */
@@ -279,9 +248,7 @@
    * allowlist for the whole page.
    */
 
-  // ---------------------------------------------------------------------
   // URL scheme guard (used by sanitizeHTML)
-  // ---------------------------------------------------------------------
 
   /**
    * Accept only safe URL schemes/values for URL-bearing attributes.
@@ -361,32 +328,49 @@
     return declarations.join('; ');
   }
 
-  // ---------------------------------------------------------------------
   // Fragment + sanitization
-  // ---------------------------------------------------------------------
 
   /**
-   * Create a parsed fragment from HTML without using innerHTML assignments.
-   * Accepts either a string or an already-trusted value (e.g. TrustedHTML).
+   * Inert parse document: it has no browsing context, so a fragment parsed
+   * here cannot load a resource or run a handler before sanitization.
+   * @type {Document | null}
+   */
+  let inertParseDocument = null;
+  function getInertParseDocument() {
+    if (!inertParseDocument) inertParseDocument = document.implementation.createHTMLDocument('');
+    return inertParseDocument;
+  }
+
+  /**
+   * The single parse path: wrap the string for the parse sink through the named
+   * policy (a pass-through, so the sink accepts it), parse once in an inert
+   * document, sanitize that one fragment, then adopt it into the live document.
+   * Nothing is serialized between parsing and sanitization, so a mutated
+   * re-parse cannot smuggle markup back in. Accepts a string or an
+   * already-trusted value (e.g. TrustedHTML), which is passed through unwrapped.
+   * @param {string|unknown} html
+   * @param {{sanitize?: boolean}} [options]
+   * @returns {DocumentFragment}
+   */
+  function parseSanitized(html, options = {}) {
+    const sanitize = options.sanitize !== false;
+    const sinkValue = html == null ? '' : typeof html === 'string' ? createTrustedHTML(html) : html;
+    const inertDoc = getInertParseDocument();
+    const range = inertDoc.createRange();
+    range.selectNodeContents(inertDoc.body);
+    const parsed = range.createContextualFragment(/** @type {string} */ (sinkValue));
+    // Always guarantee DOM-level sanitization across all environments
+    // (including Firefox / non-TrustedTypes).
+    if (sanitize) sanitizeFragment(parsed);
+    return /** @type {DocumentFragment} */ (document.importNode(parsed, true));
+  }
+
+  /**
    * @param {string|unknown} html
    * @returns {DocumentFragment}
    */
   function createFragment(html) {
-    const range = document.createRange();
-    const root = document.body || document.documentElement;
-    if (root) {
-      range.selectNode(root);
-    }
-    let safeHTML = html;
-    if (typeof html === 'string') {
-      safeHTML = createTrustedHTML(html);
-    } else if (html == null) {
-      safeHTML = '';
-    }
-    const fragment = range.createContextualFragment(/** @type {string} */ (safeHTML));
-    // Always guarantee DOM-level sanitization across all environments (including Firefox / non-TrustedTypes)
-    sanitizeFragment(fragment);
-    return fragment;
+    return parseSanitized(html);
   }
 
   /**
@@ -468,34 +452,23 @@
   }
 
   /**
-   * Sanitize HTML through a conservative DOM allowlist pass.
+   * Sanitize HTML through a conservative DOM allowlist pass, serializing the
+   * cleaned fragment once for callers that still need a string (report,
+   * utilities). The parse itself happens once in parseSanitized.
    * @param {string} html
    * @returns {string}
    */
   function sanitizeHTML(html) {
     if (typeof html !== 'string' || html.length === 0) return '';
-
-    const fragment = createFragment(createTrustedHTML(html));
-    sanitizeFragment(fragment);
-
+    const fragment = parseSanitized(html);
     const container = document.createElement('div');
     container.append(fragment);
     return container.innerHTML;
   }
 
   /**
-   * Sanitize then convert to TrustedHTML. Entry point for untrusted input.
-   * @param {string} html
-   * @returns {string}
-   */
-  function createSafeHTML(html) {
-    const sanitized = sanitizeHTML(html);
-    return createTrustedHTML(sanitized);
-  }
-
-  /**
-   * Safe HTML creator. Sanitizes input then returns a TrustedHTML
-   * value (or plain string on hosts without Trusted Types).
+   * Sanitize then convert to TrustedHTML. Entry point for untrusted input that
+   * feeds an HTML sink (e.g. insertAdjacentHTML).
    * @param {string|unknown} html
    * @returns {string}
    */
@@ -505,9 +478,7 @@
     return createTrustedHTML(sanitizeHTML(html));
   }
 
-  // ---------------------------------------------------------------------
   // Element setters (insertion paths)
-  // ---------------------------------------------------------------------
 
   /**
    * Safely set HTML content on an element.
@@ -518,9 +489,7 @@
   function setHTML(element, html, options = {}) {
     if (!(element instanceof HTMLElement)) return;
     const shouldSanitize = options.sanitize !== false;
-    const content = shouldSanitize ? createSafeHTML(html) : html;
-    const fragment = createFragment(content || '');
-    element.replaceChildren(fragment);
+    element.replaceChildren(parseSanitized(html == null ? '' : html, { sanitize: shouldSanitize }));
   }
 
   /**
@@ -531,10 +500,7 @@
    */
   function renderTemplateClone(element, html) {
     if (!(element instanceof Element)) return;
-    const trusted =
-      typeof html === 'string' ? createSafeHTML(html) : html == null ? createSafeHTML('') : html;
-    const fragment = createFragment(trusted);
-    element.replaceChildren(fragment);
+    element.replaceChildren(parseSanitized(html == null ? '' : html));
   }
 
   /**
@@ -547,24 +513,27 @@
     element.textContent = typeof text === 'string' ? text : '';
   }
 
-  // ---------------------------------------------------------------------
   // Text/attribute escape (HTML context helpers)
-  // ---------------------------------------------------------------------
 
   /**
-   * Escape plain text for HTML context.
+   * Escape plain text for HTML text or quoted-attribute context. Explicit
+   * replacement (not `textContent`/`innerHTML` round-tripping), so `"` and `'`
+   * are escaped too and the result is safe to interpolate into an attribute.
+   * `&` is replaced first so the entities produced below are not re-escaped.
    * @param {string} input
    * @returns {string}
    */
   function escapeHTML(input) {
     if (typeof input !== 'string' || input.length === 0) return '';
-    const div = document.createElement('div');
-    div.textContent = input;
-    return div.innerHTML;
+    return input
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   /**
-   * Validate and sanitize attribute value.
    * @param {string} attrName
    * @param {string} attrValue
    * @returns {string|null}
@@ -622,11 +591,9 @@
     }
   }
 
-  // ---------------------------------------------------------------------
   // Back-compat: legacy validators. These do not belong canonically to safe
   // HTML insertion but are kept here as a stable bridge for current callers.
   // New code must not depend on them.
-  // ---------------------------------------------------------------------
 
   /**
    * Validate YouTube video ID format.
@@ -639,56 +606,27 @@
     return /^[a-zA-Z0-9_-]{11}$/.test(id);
   }
 
-  /**
-   * Sanitize plain text for safe display.
-   * @deprecated New code should sanitize through the HTML allowlist path.
-   * @param {string} text
-   * @returns {string}
-   */
-  function sanitizeText(text) {
-    if (!text || typeof text !== 'string') return '';
-    return text
-      .replace(/[<>]/g, '')
-      .replace(/javascript:/gi, '')
-      .replace(/on\w+=/gi, '')
-      .trim();
-  }
-
-  // ---------------------------------------------------------------------
   // Public surface
-  // ---------------------------------------------------------------------
 
   if (typeof window !== 'undefined') {
-    trustedTypesFacade = {
-      policyName: TRUSTED_TYPES_POLICY_NAME,
-      isSupported: typeof window.trustedTypes !== 'undefined',
-      getPolicy: getTrustedTypesPolicy,
-      createHTML: createTrustedHTML,
-    };
-
-    window.YouTubeTrustedTypes = trustedTypesFacade;
-
     /** @type {YouTubeSafeDOM} */
     const safeDOM = {
-      // --- safe HTML / insertion ---
+      // safe HTML / insertion
       createHTML,
-      createSafeHTML,
       createFragment,
       sanitizeHTML,
       setHTML,
       renderTemplateClone,
       setText,
       escapeHTML,
-      // --- Trusted Types ---
+      // Trusted Types
       createTrustedHTML,
       createTrustedScript,
-      getTrustedTypesPolicy,
-      // --- attribute guards ---
+      // attribute guards
       sanitizeAttribute,
       setAttributeSafe,
       isSafeUrl,
       isValidVideoId,
-      sanitizeText,
     };
     window.YouTubeSafeDOM = safeDOM;
     window.YouTubePlusSafeDOM = safeDOM;

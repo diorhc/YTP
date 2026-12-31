@@ -9,11 +9,12 @@ function loadChain() {
   require('../src/cleanup-manager.js');
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/safe-dom.js');
   require('../src/event-delegation.js');
   require('../src/i18n.js');
   require('../src/feature-registry.js');
-  require('../src/design-system.js');
+  require('../src/styles.js');
   require('../src/mutation-coordinator.js');
   require('../src/playlist-search.js');
 }
@@ -98,13 +99,11 @@ describe('playlist search on the lifecycle contract', () => {
     store().set('enablePlaylistSearch', true);
     await waitForCondition(() => document.querySelector('.yp-playlist-search-input'));
     expect(document.querySelectorAll('.yp-playlist-search')).toHaveLength(1);
-    expect(window.YouTubePlusDesignSystem.StyleManager.has('yp-playlist-delete-styles')).toBe(true);
+    expect(window.YouTubePlusDesignSystem.StyleManager.has('playlist-delete')).toBe(true);
 
     store().set('enablePlaylistSearch', false);
     await waitForCondition(() => !document.querySelector('.yp-playlist-search'), 1000);
-    expect(window.YouTubePlusDesignSystem.StyleManager.has('yp-playlist-delete-styles')).toBe(
-      false
-    );
+    expect(window.YouTubePlusDesignSystem.StyleManager.has('playlist-delete')).toBe(false);
 
     const baseline = counts();
     const css = styleText();

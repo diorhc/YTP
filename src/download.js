@@ -1,8 +1,4 @@
-/**
- * YouTube+ Download Module
- * Unified download system with button UI and download functionality
- * @version 2.5.3
- */
+/** Downloads: button, menu, manager window and the services behind them. */
 
 /**
  * @typedef {{
@@ -164,6 +160,7 @@
  *   onRequest?: ((request: GMRequestHandle) => void) | null,
  *   onComplete?: (() => void) | null,
  *   [key: string]: unknown,
+ *   onQueued?: () => void,
  * }} EnqueueDownloadOptions
  */
 
@@ -186,9 +183,15 @@
 
 (function () {
   const U = window.YouTubeUtils;
+  /**
+   * Shared SVG icons live in utils; a trimmed test double may omit them.
+   * @param {string} name
+   * @param {number} [size]
+   * @returns {string}
+   */
+  const renderIcon = (name, size) => window.YouTubeUtils?.renderIcon?.(name, size) || '';
   // Pass the original error straight to U.logSuppressed, which normalizes it.
-  const logS = (/** @type {unknown} */ err, /** @type {string|undefined} */ label = undefined) =>
-    U?.logSuppressed?.(err, label || 'Download');
+  const logS = window.YouTubePlusMakeLogS('Download');
   const _setSafeHTML = U?.setSafeHTML;
   const createVisibilityAwareInterval =
     U?.createVisibilityAwareInterval ||
@@ -198,16 +201,19 @@
      */
     ((callback, delay) => {
       const id = setInterval(callback, delay);
-      window.YouTubePlusCleanupManager?.registerInterval?.(id);
+      const cm = window.YouTubePlusCleanupManager;
+      cm?.registerInterval?.(id);
+      // Clear through the manager so its bookkeeping drops the id too; the
+      // global clearInterval is not patched.
+      const clear = () => cm?.clearInterval?.(id);
       return {
-        stop: () => clearInterval(id),
-        pause: () => clearInterval(id),
+        stop: clear,
+        pause: clear,
         resume: () => {},
       };
     });
   const setTimeout_ = setTimeout.bind(window);
-  const DOWNLOAD_BUTTON_STYLE_ID = 'yp-download-button-styles';
-  const DOWNLOAD_MODAL_STYLE_ID = 'yp-download-styles';
+  const DOWNLOAD_MODAL_STYLE_ID = 'download';
   const DROPDOWN_HIDE_DELAY_MS = 180;
 
   const SELECTORS = {
@@ -261,28 +267,25 @@
    * @returns {void}
    */
   const injectStyleBundle = styleId => {
-    try {
-      const css = window.YouTubePlusDesignSystem?.getStyle?.(styleId) || '';
-      if (!css) return;
-      const SM = U?.StyleManager || YouTubeUtils?.StyleManager;
-      if (SM && typeof SM.add === 'function') {
-        SM.add(styleId, css);
-      }
-    } catch (e) {
-      logS(e);
-      logger?.warn?.('[YouTube+ Download] style injection failed:', e);
-    }
+    const ds = window.YouTubePlusDesignSystem;
+    const SM = U?.StyleManager || YouTubeUtils?.StyleManager;
+    if (!SM || typeof SM.add !== 'function') return;
+    const css = ds?.getStyle?.(styleId) || '';
+    SM.add(styleId, css);
   };
 
   /** Button + dropdown CSS; needed as soon as the button mounts. */
-  const injectDownloadStyles = () => injectStyleBundle(DOWNLOAD_BUTTON_STYLE_ID);
+  const injectDownloadStyles = () => injectStyleBundle(DOWNLOAD_MODAL_STYLE_ID);
 
   /**
    * Inject the download modal CSS right before the modal is inserted, so a
    * page that never opens it costs nothing for its rules.
    * @returns {void}
    */
-  const ensureDownloadModalStyles = () => injectStyleBundle(DOWNLOAD_MODAL_STYLE_ID);
+  const ensureDownloadModalStyles = () => {
+    injectStyleBundle(DOWNLOAD_MODAL_STYLE_ID);
+    injectStyleBundle('ui');
+  };
 
   /** @param {boolean} enabled */
   const refreshDownloadVisibility = enabled => {
@@ -299,13 +302,14 @@
     const dd = /** @type {HTMLElement | null} */ ($(SELECTORS.DROPDOWN));
     if (dd) {
       dd.style.setProperty('display', enabled ? '' : 'none', 'important');
-      if (!enabled) dd.classList.remove('visible');
+      if (!enabled) {
+        dd.classList.remove('visible');
+        if (dd.matches(':popover-open')) dd.hidePopover();
+      }
     }
   };
 
-  // -------------------------------------------------------------------------
   // PoT (Proof-of-Origin Token) collector
-  // -------------------------------------------------------------------------
   // YouTube's `/api/timedtext` endpoint silently returns HTTP 200 with an
   // empty body for ASR (auto-generated) and many translated captions unless
   // the request carries a `pot` (BotGuard) token plus matching client metadata
@@ -483,14 +487,17 @@
    */
   function getCaptionTrackToElicit(playerEl) {
     try {
-      const list =
-        typeof playerEl.getOption === 'function'
-          ? playerEl.getOption('captions', 'tracklist', {
-              includeAsr: true,
-            }) || []
-          : [];
+      if (typeof playerEl.getOption !== 'function') return null;
+      // Prefer the track the user actually has on now: eliciting that one keeps
+      // the caption state stable and, unlike a hardcoded ASR track, exists for
+      // every video. Fall back to the first available track.
+      const current = playerEl.getOption('captions', 'track');
+      if (current && typeof current === 'object' && typeof current.languageCode === 'string') {
+        return current;
+      }
+      const list = playerEl.getOption('captions', 'tracklist', { includeAsr: true }) || [];
       if (Array.isArray(list) && list.length) {
-        return list.find(t => t && t.languageCode === 'ru' && t.kind === 'asr') || list[0];
+        return list[0];
       }
     } catch (_e) {
       logS(_e);
@@ -586,7 +593,7 @@
     try {
       const pg = _pageGlobal();
       const params = new URLSearchParams(pg.location?.search || '');
-      const videoId = params.get('v') || '';
+      const videoId = params.get('v') || U.getVideoIdFromLocation() || '';
       if (!videoId) return false;
       if (_potParamsByVideoId.has(videoId)) return true;
 
@@ -652,6 +659,94 @@
   }
 
   /**
+   * The button of a `.glass-dropdown`: a label and a chevron.
+   * @param {string} text
+   */
+  function createDropdownToggle(text) {
+    const toggle = /** @type {HTMLButtonElement} */ (
+      createEl('button', {
+        attrs: {
+          type: 'button',
+          class: 'glass-dropdown__toggle',
+          'aria-haspopup': 'listbox',
+          'aria-expanded': 'false',
+        },
+      })
+    );
+    const label = createEl('span', { attrs: { class: 'glass-dropdown__label' }, text });
+    const chevron = createEl('span', { attrs: { class: 'glass-dropdown__chev' } });
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    for (const [name, value] of Object.entries({
+      width: '12',
+      height: '12',
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': '2',
+    })) {
+      svg.setAttribute(name, value);
+    }
+    const polyline = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+    polyline.setAttribute('points', '6 9 12 15 18 9');
+    svg.appendChild(polyline);
+    chevron.appendChild(svg);
+    toggle.append(label, chevron);
+    return { toggle, label, chevron };
+  }
+
+  /**
+   * The Classic source menu. The value lives on a hidden native select, which
+   * fires `change`; `show` follows a choice made elsewhere.
+   * @param {Array<{ key: string, label: string }>} options the first one is chosen
+   */
+  function createSourceDropdown(options) {
+    const name = t('source') || 'Source';
+    const dropdown = createEl('div', {
+      attrs: { class: 'glass-dropdown yp-download-source-dropdown', 'aria-label': name },
+    });
+    const { toggle, label } = createDropdownToggle(options[0].label);
+    const list = createEl('ul', {
+      attrs: {
+        class: 'glass-dropdown__list yp-mat-thick',
+        role: 'listbox',
+        'aria-label': name,
+        popover: 'auto',
+      },
+    });
+    const select = /** @type {HTMLSelectElement} */ (
+      createEl('select', {
+        attrs: {
+          class: 'yp-download-classic-source-select',
+          style: 'display:none;',
+          tabindex: '-1',
+          'aria-hidden': 'true',
+        },
+      })
+    );
+    options.forEach(({ key, label: text }) => {
+      select.appendChild(createEl('option', { attrs: { value: key }, text }));
+      list.appendChild(
+        createEl('li', {
+          attrs: { class: 'glass-dropdown__item', role: 'option', 'data-value': key },
+          text,
+        })
+      );
+    });
+    const show = (/** @type {string} */ value) => {
+      select.value = value;
+      label.textContent = options.find(option => option.key === value)?.label || '';
+      for (const item of list.children) {
+        if (item.getAttribute('data-value') === value) item.setAttribute('aria-selected', 'true');
+        else item.removeAttribute('aria-selected');
+      }
+    };
+    show(options[0].key);
+    dropdown.append(toggle, list, select);
+    window.YouTubePlusDesignSystem?.initGlassDropdown?.({ dropdown, hiddenSelect: select });
+    return { dropdown, select, show };
+  }
+
+  /**
    * Create a custom glassmorphic subtitle dropdown control
    * @returns {YtpCustomSelect}
    */
@@ -669,44 +764,15 @@
       })
     );
 
-    const toggle = /** @type {HTMLButtonElement} */ (
-      createEl('button', {
-        attrs: {
-          type: 'button',
-          class: 'glass-dropdown__toggle dl-subtitle-display',
-          'aria-haspopup': 'listbox',
-          'aria-expanded': 'false',
-        },
-      })
-    );
-
-    const label = createEl('span', {
-      attrs: { class: 'glass-dropdown__label dl-subtitle-label' },
-      text: t('loading'),
-    });
-
-    const chevron = createEl('span', {
-      attrs: { class: 'glass-dropdown__chev dl-subtitle-chevron' },
-    });
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('width', '12');
-    svg.setAttribute('height', '12');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('fill', 'none');
-    svg.setAttribute('stroke', 'currentColor');
-    svg.setAttribute('stroke-width', '2');
-    const polyline = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
-    polyline.setAttribute('points', '6 9 12 15 18 9');
-    svg.appendChild(polyline);
-    chevron.appendChild(svg);
-
-    toggle.appendChild(label);
-    toggle.appendChild(chevron);
+    const { toggle, label, chevron } = createDropdownToggle(t('loading'));
+    toggle.classList.add('dl-subtitle-display');
+    label.classList.add('dl-subtitle-label');
+    chevron.classList.add('dl-subtitle-chevron');
 
     const list = /** @type {HTMLUListElement} */ (
       createEl('ul', {
         attrs: {
-          class: 'glass-dropdown__list dl-subtitle-list',
+          class: 'glass-dropdown__list dl-subtitle-list yp-mat-thick',
           role: 'listbox',
           'aria-label': 'Subtitle language',
         },
@@ -750,7 +816,7 @@
       (/** @type {Event} */ e) => {
         const item = e.target && /** @type {HTMLElement} */ (e.target).closest?.('[data-value]');
         if (item && list.contains(item)) {
-          /** @type {HTMLElement} */ (item).style.background = 'var(--yt-surface-overlay-faint)';
+          /** @type {HTMLElement} */ (item).style.background = 'var(--yp-fill-1)';
         }
       },
       undefined,
@@ -874,7 +940,7 @@
         subtitleSelect.classList.toggle('disabled', subtitleSelect._disabled);
         if (v) {
           list.classList.remove('is-open');
-          list.style.display = 'none';
+          if (list.matches(':popover-open')) list.hidePopover();
           subtitleSelect.setAttribute('aria-expanded', 'false');
           toggle.setAttribute('aria-expanded', 'false');
         }
@@ -886,12 +952,6 @@
     return subtitleSelect;
   }
 
-  // Use a stable, defensively-resolved reference to the notification
-  // manager. In production this is always YouTubeUtils.NotificationManager,
-  // but the build optimiser may rename a destructured `NotificationManager`
-  // local inconsistently across function scopes (e.g. `yt` in one place
-  // and a missing binding in another). Keeping it as a property lookup on
-  // `YouTubeUtils` guarantees every call site resolves the same object.
   const getNotificationManager = () => YouTubeUtils?.NotificationManager;
 
   // Translation helper: delegate to YouTubeUtils.t, which resolves via
@@ -934,7 +994,6 @@
     REQUEST_TIMEOUT_MS: 15000,
     // cnv.cx conversion backend endpoints
     API: {
-      BASE_URL: 'https://cnv.cx',
       KEY_URL: 'https://cnv.cx/v2/sanity/key',
       CONVERT_URL: 'https://cnv.cx/v2/converter',
     },
@@ -956,9 +1015,6 @@
         referer: 'https://iframe.y2meta-uk.com/',
       },
     ],
-
-    // Default converter index (0 = primary)
-    DEFAULT_CONVERTER_INDEX: 0,
 
     // Total conversion attempts across all converters. The cnv.cx backend is
     // intermittently overloaded and answers with `400` + "Please try again in
@@ -1028,27 +1084,15 @@
     },
 
     MOBILE: {
-      PLAYER_URL: 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
       CLIENT_NAME: 'ANDROID',
       CLIENT_VERSION: '20.02.35',
       ANDROID_SDK_VERSION: 30,
     },
   };
 
-  /**
-   * Get current YouTube video ID
-   * @returns {string|null} Video ID or null
-   */
-  function getVideoId() {
-    return U.getVideoIdFromLocation();
-  }
-
-  /**
-   * Get current video URL
-   * @returns {string} Full video URL
-   */
+  /** @returns {string} Full video URL */
   function getVideoUrl() {
-    const videoId = getVideoId();
+    const videoId = U.getVideoIdFromLocation();
     return videoId ? `https://www.youtube.com/watch?v=${videoId}` : window.location.href;
   }
 
@@ -1086,10 +1130,7 @@
     }
   }
 
-  /**
-   * Get video title from page
-   * @returns {string} Video title or 'video'
-   */
+  /** @returns {string} Video title or 'video' */
   function getVideoTitle() {
     const titleElement =
       $('h1.ytd-video-primary-info-renderer yt-formatted-string') ||
@@ -1127,7 +1168,7 @@
 
   /**
    * Create GM_xmlhttpRequest wrapper with callbacks
-   * @param {GMDownloadRequestOptions} options - Request options
+   * @param {GMDownloadRequestOptions} options
    * @param {(value: GMResponseLike) => void} resolve - Promise resolve function
    * @param {(reason?: unknown) => void} reject - Promise reject function
    * @returns {GMDownloadRequestOptions} GM_xmlhttpRequest options
@@ -1258,7 +1299,7 @@
 
   /**
    * Execute fetch-based request as fallback
-   * @param {GMDownloadRequestOptions} options - Request options
+   * @param {GMDownloadRequestOptions} options
    * @returns {Promise<GMResponseLike>} Response object
    */
   async function executeFetchFallback(options) {
@@ -1371,7 +1412,7 @@
 
   /**
    * Promise wrapper for GM_xmlhttpRequest
-   * @param {GMDownloadRequestOptions} options - Request options
+   * @param {GMDownloadRequestOptions} options
    * @returns {Promise<GMResponseLike>} Response object
    */
   function gmXmlHttpRequest(options) {
@@ -1446,7 +1487,7 @@
 
   /**
    * Create square album art from YouTube thumbnail
-   * @param {string} thumbnailUrl - Thumbnail URL
+   * @param {string} thumbnailUrl
    * @returns {Promise<Blob>} Album art blob
    */
   function createSquareAlbumArt(thumbnailUrl) {
@@ -1562,10 +1603,8 @@
     throw error;
   }
 
-  // ---------------------------------------------------------------------------
   // TTL-based in-memory cache for player data (subtitles + formats)
   // Prevents redundant API calls when user opens the download dialog multiple times.
-  // ---------------------------------------------------------------------------
   const _playerDataCache = (() => {
     const TTL_MS = 5 * 60 * 1000; // 5 minutes
     /** @type {Map<string, { data: PlayerResponse, ts: number }>} */
@@ -1593,7 +1632,7 @@
 
   /**
    * Fetch player data from YouTube API
-   * @param {string} videoId - Video ID
+   * @param {string} videoId
    * @returns {Promise<PlayerResponse>} Player data response
    * @private
    */
@@ -1604,7 +1643,7 @@
 
     const response = await gmXmlHttpRequest({
       method: 'POST',
-      url: 'https://www.youtube.com/youtubei/v1/player',
+      url: U.buildInnerTubeUrl('player', { prettyPrint: false }),
       timeout: DownloadConfig.REQUEST_TIMEOUT_MS,
       headers: {
         'Content-Type': 'application/json',
@@ -1983,7 +2022,7 @@
   /**
    * Extract textual body from GM/fetch response shapes.
    * Handles multiple response formats: responseText, responseXML, response (string/object/ArrayBuffer).
-   * @param {GMResponseLike | Record<string, unknown> | null | undefined} response - Response object
+   * @param {GMResponseLike | Record<string, unknown> | null | undefined} response
    * @returns {Promise<string>}
    */
   async function extractSubtitleBody(response) {
@@ -2157,8 +2196,8 @@
 
   /**
    * Create empty subtitle result
-   * @param {string} videoId - Video ID
-   * @param {string} videoTitle - Video title
+   * @param {string} videoId
+   * @param {string} videoTitle
    * @returns {SubtitleData} Empty subtitle result
    * @private
    */
@@ -2172,8 +2211,7 @@
   }
 
   /**
-   * Get subtitles for a video
-   * @param {string} videoId - Video ID
+   * @param {string} videoId
    * @returns {Promise<SubtitleData | null>} Subtitle data or null on error
    */
   async function getSubtitles(videoId) {
@@ -2266,6 +2304,20 @@
   }
 
   /**
+   * Remove every tag in one pass, so removing one cannot assemble another.
+   * The capture group makes split() return text and tags alternately.
+   * @param {string} text
+   * @param {(tag: string) => boolean} isInline - Tags that leave no gap; the rest become a space
+   * @returns {string}
+   */
+  function stripTags(text, isInline) {
+    return text
+      .split(/(<[^>]*>)/)
+      .map((part, i) => (i % 2 === 0 ? part : isInline(part) ? '' : ' '))
+      .join('');
+  }
+
+  /**
    * @param {string} normalizedXml
    * @returns {SubtitleCue[]}
    */
@@ -2314,16 +2366,9 @@
       const start = Math.max(0, Number(tMsRaw) / 1000);
       const duration = Math.max(0, Number(dMsRaw) / 1000);
 
-      const assembled = inner.includes('<s')
-        ? inner
-            .replace(/<s\b[^>]*>/gi, '')
-            .replace(/<\/s>/gi, '')
-            .replace(/<br\s*\/?>/gi, ' ')
-        : inner;
-
+      // <s> marks a timed piece of a word, so its pieces are joined directly.
       const text = decodeHTMLEntities(
-        assembled
-          .replace(/<[^>]*>/g, ' ')
+        stripTags(inner, tag => /^<\/?s\b/i.test(tag))
           .replace(/\s+/g, ' ')
           .trim()
       );
@@ -2339,7 +2384,6 @@
   }
 
   /**
-   * Parse subtitle XML to cues
    * @param {string} xml - XML subtitle content
    * @returns {SubtitleCue[]} Array of cues
    */
@@ -2533,7 +2577,7 @@
    * Parse a clock-time string (H:MM:SS.mmm or MM:SS.mmm) to seconds.
    * Supports optional seconds suffix (s/S) for TTML format.
    * @param {string} value - Time string to parse
-   * @param {{ allowSecondsSuffix?: boolean }} [opts] - Options
+   * @param {{ allowSecondsSuffix?: boolean }} [opts]
    * @returns {number} Time in seconds
    */
   function parseClockTimeToSeconds(value, opts = {}) {
@@ -2578,10 +2622,7 @@
       const start = parseClockTimeToSeconds(range[0]);
       const end = parseClockTimeToSeconds(range[1].split(' ')[0]);
       const duration = Math.max(0, end - start);
-      const text = lines
-        .slice(timeIndex + 1)
-        .join(' ')
-        .replace(/<[^>]*>/g, '')
+      const text = stripTags(lines.slice(timeIndex + 1).join(' '), () => true)
         .replace(/\s+/g, ' ')
         .trim();
 
@@ -2662,7 +2703,6 @@
   }
 
   /**
-   * Parse TTML subtitles to cues
    * @param {string} ttmlText - TTML subtitle content
    * @returns {SubtitleCue[]} Array of cues
    */
@@ -2677,7 +2717,6 @@
   }
 
   /**
-   * Escape XML entities
    * @param {string} text - Raw text
    * @returns {string} Escaped text
    */
@@ -2741,7 +2780,7 @@
 
   /**
    * Set or replace query parameter in URL string
-   * @param {string} inputUrl - Input URL
+   * @param {string} inputUrl
    * @param {string} key - Query key
    * @param {string} value - Query value
    * @returns {string} Updated URL
@@ -2901,7 +2940,7 @@
 
   /**
    * Build direct timedtext candidates when base URL is missing or expired.
-   * @param {string} videoId - Video ID
+   * @param {string} videoId
    * @param {string} languageCode - Subtitle language
    * @param {boolean} isAutoGenerated - Whether source track is ASR
    * @param {string | null} translateTo - Target language
@@ -3140,7 +3179,7 @@
       const early = await tryEarlyPageFetch(normalizedCandidates, signal);
       if (early.aborted) return { payload: null, hadRateLimit };
       if (early.done) return { payload: early.payload, hadRateLimit };
-      if (early.payload && !firstNonEmpty) firstNonEmpty = early.payload;
+      if (early.payload) firstNonEmpty = early.payload;
     }
 
     const gmResult = await fetchSubtitleViaGmWrapper(
@@ -3562,8 +3601,7 @@
   }
 
   /**
-   * Download subtitle file
-   * @param {SubtitleDownloadOptions} [options] - Download options
+   * @param {SubtitleDownloadOptions} [options]
    * @returns {Promise<void>}
    */
   async function downloadSubtitle(options = /** @type {SubtitleDownloadOptions} */ ({})) {
@@ -3892,7 +3930,7 @@
    * @returns {{ videoId: string, videoUrl: string, title: string }}
    */
   function initDownloadSession(onCancel) {
-    const videoId = getVideoId();
+    const videoId = U.getVideoIdFromLocation();
     if (!videoId) {
       throw new Error('Video ID not found');
     }
@@ -3901,10 +3939,13 @@
     }
     const videoUrl = getVideoUrl();
     const title = getVideoTitle();
-    getNotificationManager()?.show?.(t('startingDownload'), {
-      duration: NOTIFY_DURATION.SHORT,
-      type: 'info',
-    });
+    // A queued download already says this in the manager.
+    if (_activeDownloads.size === 0) {
+      getNotificationManager()?.show?.(t('startingDownload'), {
+        duration: NOTIFY_DURATION.SHORT,
+        type: 'info',
+      });
+    }
     return { videoId, videoUrl, title };
   }
 
@@ -3993,7 +4034,7 @@
    * This is the main download function that uses the cnv.cx conversion backend
    * to convert and download YouTube videos/audio.
    *
-   * @param {DownloadOptions} [options] - Download options
+   * @param {DownloadOptions} [options]
    * @returns {Promise<void>} Resolves when download completes
    *
    * @example
@@ -4065,9 +4106,7 @@
     }
   }
 
-  // ============================================================================
   // ALTERNATIVE SOURCES (Cobalt + direct mobile stream)
-  // ============================================================================
   // Independent download paths used when the cnv.cx converter backend is down.
 
   /** @type {number | null} */
@@ -4376,7 +4415,7 @@
   async function fetchAndroidPlayerData(videoId) {
     const response = await gmXmlHttpRequest({
       method: 'POST',
-      url: DownloadConfig.MOBILE.PLAYER_URL,
+      url: U.buildInnerTubeUrl('player'),
       timeout: DownloadConfig.REQUEST_TIMEOUT_MS,
       headers: {
         'Content-Type': 'application/json',
@@ -4659,9 +4698,7 @@
     }
   }
 
-  // ============================================================================
   // DOWNLOAD QUEUE MANAGER
-  // ============================================================================
   /** @type {Map<string, ActiveDownloadItem>} */
   const _activeDownloads = new Map();
   let _downloadIdCounter = 0;
@@ -4672,8 +4709,32 @@
   /** @type {HTMLElement|null} */
   let _managerCounter = null;
 
-  const HISTORY_STORAGE_KEY = 'ytp-download-history';
+  // Download history lives in a standalone GM key shared by every tab and
+  // subdomain; the legacy localStorage array is read once for the migration
+  // and never removed.
+  const HISTORY_GM_KEY = 'ytp_download_history_v1';
+  const HISTORY_SCHEMA_VERSION = 1;
   const HISTORY_MAX_ITEMS = 50;
+
+  /** @returns {DownloadHistoryEntry[] | null} */
+  function readGmHistory_() {
+    const parsed = /** @type {{ items?: unknown } | null} */ (
+      window.YouTubePlusSettingsStore?.readGmValue?.(HISTORY_GM_KEY)
+    );
+    const items = parsed && typeof parsed === 'object' ? parsed.items : null;
+    // An empty list counts as "no stored history" so the legacy key still migrates.
+    return Array.isArray(items) && items.length ? items : null;
+  }
+
+  /** @param {DownloadHistoryEntry[]} history */
+  function writeDownloadHistory_(history) {
+    return (
+      window.YouTubePlusSettingsStore?.writeGmValue?.(HISTORY_GM_KEY, {
+        v: HISTORY_SCHEMA_VERSION,
+        items: history,
+      }) === true
+    );
+  }
 
   /**
    * Persist a finished download to storage history.
@@ -4683,20 +4744,22 @@
   function persistDownloadHistory(download, finalStatus) {
     try {
       if (!download) return;
-      const raw = window.YouTubeUtils?.storage?.getItem(HISTORY_STORAGE_KEY) || '[]';
-      const history = JSON.parse(raw);
-      if (!Array.isArray(history)) return;
+      const history = loadDownloadHistory();
 
-      history.unshift({
-        title: download.title,
-        format: download.format,
-        qualityLabel: download.qualityLabel,
-        status: finalStatus,
-        timestamp: Date.now(),
-      });
+      history.unshift(
+        /** @type {DownloadHistoryEntry} */ (
+          /** @type {unknown} */ ({
+            title: download.title,
+            format: download.format,
+            qualityLabel: download.qualityLabel,
+            status: finalStatus,
+            timestamp: Date.now(),
+          })
+        )
+      );
 
       while (history.length > HISTORY_MAX_ITEMS) history.pop();
-      window.YouTubeUtils?.storage?.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history));
+      writeDownloadHistory_(history);
     } catch (_e) {
       logS(_e);
       // Non-critical: history is best-effort.
@@ -4766,9 +4829,10 @@
 
     const panel = createEl('div', {
       attrs: {
-        class: 'yp-download-manager',
+        class: 'yp-download-manager yp-mat',
         role: 'region',
         'aria-label': t('downloadManagerTitle') || 'Downloads',
+        popover: 'manual',
       },
     });
 
@@ -4798,16 +4862,11 @@
         type: 'button',
         class: 'yp-download-manager-history-btn',
         'aria-label': t('downloadHistory') || 'History',
-        title: t('downloadHistory') || 'History',
+        'data-yp-tip': t('downloadHistory') || 'History',
       },
     });
     if (_setSafeHTML) {
-      _setSafeHTML(
-        historyBtn,
-        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>'
-      );
-    } else {
-      historyBtn.textContent = '🕒';
+      _setSafeHTML(historyBtn, renderIcon('history', 16));
     }
     window.YouTubePlusCleanupManager?.registerListener?.(
       historyBtn,
@@ -4822,16 +4881,11 @@
         type: 'button',
         class: 'yp-download-manager-close',
         'aria-label': t('close') || 'Close',
-        title: t('close') || 'Close',
+        'data-yp-tip': t('close') || 'Close',
       },
     });
     if (_setSafeHTML) {
-      _setSafeHTML(
-        closeBtn,
-        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>'
-      );
-    } else {
-      closeBtn.textContent = '×';
+      _setSafeHTML(closeBtn, renderIcon('close', 16));
     }
     window.YouTubePlusCleanupManager?.registerListener?.(
       closeBtn,
@@ -4860,9 +4914,7 @@
 
     try {
       // Animate in on next frame
-      window.YouTubePlusCleanupManager?.registerAnimationFrame?.(
-        requestAnimationFrame(() => panel.classList.add('visible'))
-      );
+      window.YouTubePlusCleanupManager?.requestFrame?.(() => panel.classList.add('visible'));
     } catch (_e) {
       logS(_e);
       panel.classList.add('visible');
@@ -4871,19 +4923,18 @@
     return panel;
   }
 
-  /**
-   * Show the download manager panel.
-   */
   function showDownloadManager() {
-    ensureManagerPanel();
-    _managerPanel?.classList.add('visible');
+    const panel = ensureManagerPanel();
+    panel.classList.add('visible');
+    if (!panel.matches(':popover-open')) panel.showPopover();
   }
 
-  /**
-   * Hide the download manager panel.
-   */
   function hideDownloadManager() {
-    _managerPanel?.classList.remove('visible');
+    // Removing the last item implies the panel exists; it is created when the
+    // first item is queued.
+    const panel = /** @type {HTMLElement} */ (_managerPanel);
+    panel.classList.remove('visible');
+    if (panel.matches(':popover-open')) panel.hidePopover();
   }
 
   /**
@@ -4929,7 +4980,7 @@
         const name = createEl('span', {
           attrs: {
             class: 'yp-download-manager-history-name',
-            title: nameText,
+            'data-yp-tip': nameText,
           },
           text: nameText,
         });
@@ -4965,14 +5016,19 @@
    * @returns {DownloadHistoryEntry[]}
    */
   function loadDownloadHistory() {
-    try {
-      const raw = window.YouTubeUtils?.storage?.getItem(HISTORY_STORAGE_KEY) || '[]';
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch (_e) {
-      logS(_e);
-      return [];
+    const stored = readGmHistory_();
+    if (stored) return stored;
+    // Lazy migration of the legacy localStorage array (read once, kept aside).
+    const legacyKey = window.YouTubeUtils?.migrations?.keyOf?.('downloadHistory');
+    const legacy = legacyKey
+      ? (window.YouTubeUtils?.storage?.get?.(legacyKey, null) ?? null)
+      : null;
+    if (Array.isArray(legacy)) {
+      const migrated = /** @type {DownloadHistoryEntry[]} */ (legacy).slice(0, HISTORY_MAX_ITEMS);
+      writeDownloadHistory_(migrated);
+      return migrated;
     }
+    return [];
   }
 
   /**
@@ -5014,10 +5070,14 @@
 
     const item = document.getElementById(`yp-download-item-${downloadId}`);
     if (item?.parentNode) {
-      item.classList.add('removing');
-      setTimeout_(() => {
-        item.parentNode?.removeChild(item);
-      }, 250);
+      const detach = () => {
+        const motion = window.YouTubePlusMotion;
+        if (_managerList && motion) motion.flip(_managerList.children, () => item.remove());
+        else item.remove();
+      };
+      const motion = window.YouTubePlusMotion;
+      if (motion) void motion.exit(item, 'toast', detach);
+      else detach();
     }
 
     _activeDownloads.delete(downloadId);
@@ -5028,10 +5088,7 @@
     }
   }
 
-  /**
-   * Cancel an active download.
-   * @param {string} downloadId
-   */
+  /** @param {string} downloadId */
   function cancelDownload(downloadId) {
     const download = _activeDownloads.get(downloadId);
     if (!download || ['completed', 'error', 'cancelled'].includes(download.status)) return;
@@ -5077,7 +5134,7 @@
     const filename = createEl('div', {
       attrs: {
         class: 'yp-download-manager-item-filename',
-        title: filenameText,
+        'data-yp-tip': filenameText,
       },
       text: filenameText,
     });
@@ -5087,16 +5144,11 @@
         type: 'button',
         class: 'yp-download-manager-item-cancel',
         'aria-label': t('cancel') || 'Cancel',
-        title: t('cancel') || 'Cancel',
+        'data-yp-tip': t('cancel') || 'Cancel',
       },
     });
     if (_setSafeHTML) {
-      _setSafeHTML(
-        cancelBtn,
-        '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6L6 18M6 6l12 12"/></svg>'
-      );
-    } else {
-      cancelBtn.textContent = '×';
+      _setSafeHTML(cancelBtn, renderIcon('close', 16));
     }
     window.YouTubePlusCleanupManager?.registerListener?.(
       cancelBtn,
@@ -5125,8 +5177,14 @@
       text: qualityLabel,
     });
 
+    const percentBadge = createEl('span', {
+      attrs: { class: 'yp-download-manager-item-badge yp-download-manager-item-percent' },
+      text: '0%',
+    });
+
     meta.appendChild(formatBadge);
     meta.appendChild(qualityBadge);
+    meta.appendChild(percentBadge);
 
     const progressWrap = createEl('div', {
       attrs: { class: 'yp-download-manager-item-progress' },
@@ -5138,7 +5196,6 @@
 
     const progressFill = createEl('div', {
       attrs: { class: 'yp-download-manager-item-progress-fill' },
-      style: { width: '0%' },
     });
 
     progressBar.appendChild(progressFill);
@@ -5178,6 +5235,12 @@
       if (sizeText) parts.push(sizeText);
       if (speedText) parts.push(speedText);
       info.textContent = parts.filter(Boolean).join(' • ');
+    }
+
+    if (download.status !== 'downloading') {
+      item
+        .querySelector('.yp-download-manager-item-progress-fill')
+        ?.classList.remove('is-indeterminate');
     }
 
     if (status.toLowerCase() === 'completed') {
@@ -5227,16 +5290,24 @@
     const fill = /** @type {HTMLElement | null} */ (
       item.querySelector('.yp-download-manager-item-progress-fill')
     );
+    const percent = hasTotal ? Math.max(0, Math.min(100, Math.round((loaded / total) * 100))) : 0;
+    // Some servers never say how big the file is: no invented percentage then,
+    // only a moving bar and the size so far.
     if (fill) {
-      const percent = hasTotal
-        ? Math.max(0, Math.min(100, Math.round((loaded / total) * 100)))
-        : Math.min(95, Math.max(5, Math.round(Math.log2(loaded + 1) * 4)));
-      fill.style.width = `${percent}%`;
+      fill.style.setProperty('--p', String(percent / 100));
+      fill.classList.toggle('is-indeterminate', !hasTotal);
+    }
+    const percentBadge = /** @type {HTMLElement | null} */ (
+      item.querySelector('.yp-download-manager-item-percent')
+    );
+    if (percentBadge) {
+      percentBadge.hidden = !hasTotal;
+      if (hasTotal) window.YouTubePlusMotion?.roll(percentBadge, `${percent}%`);
     }
 
     const sizeText = hasTotal
       ? `${formatBytes(loaded)} / ${formatBytes(total)}`
-      : `${formatBytes(loaded)} / ${t('unknownSize') || '—'}`;
+      : formatBytes(loaded);
     const speedText = computeSpeed(loaded);
     const detail = hasTotal
       ? `${Math.round((loaded / total) * 100)}%`
@@ -5246,7 +5317,6 @@
   }
 
   /**
-   * Add a new download to the manager.
    * @param {string} title
    * @param {string} format
    * @param {string} qualityLabel
@@ -5280,7 +5350,14 @@
 
     ensureManagerPanel();
     const item = createDownloadItem(downloadId, title, format, qualityLabel);
-    _managerList?.insertBefore(item, _managerList.firstChild);
+    const insert = () => _managerList?.insertBefore(item, _managerList.firstChild);
+    const motion = window.YouTubePlusMotion;
+    if (_managerList && motion) {
+      motion.flip(_managerList.children, insert);
+      motion.enter(item, 'toast');
+    } else {
+      insert();
+    }
     showDownloadManager();
     updateManagerCounter();
 
@@ -5416,6 +5493,7 @@
       throw error;
     }
 
+    options.onQueued?.();
     const wrappedOptions = createWrappedDownloadOptions(options, downloadId);
 
     try {
@@ -5446,8 +5524,8 @@
    * Initialize module
    * This module doesn't create any UI, just exposes the API
    */
-  // --- Modal UI for Direct Download (lightweight, self-contained) ---
-  /** @type {({ overlay: HTMLElement, box: HTMLElement } & ModalFormParts) | null} */
+  // Modal UI for Direct Download (lightweight, self-contained)
+  /** @type {({ overlay: HTMLDialogElement, box: HTMLElement } & ModalFormParts) | null} */
   let _modalElements = null;
 
   /**
@@ -5483,6 +5561,7 @@
       attrs: { class: 'yp-download-tab-title' },
       text: title,
     });
+    btn.appendChild(createEl('i', { attrs: { class: 'yp-tab-pill', 'aria-hidden': 'true' } }));
     btn.appendChild(titleEl);
     if (subtitle) {
       const subEl = createEl('span', {
@@ -5504,12 +5583,14 @@
     const subTab = createTabButton('subtitle', t('subtitleTab'));
 
     function setActive(/** @type {HTMLElement} */ btn) {
+      const lastPill = tabContainer.querySelector('.yp-download-modal-tab.active > .yp-tab-pill');
       [videoTab, audioTab, subTab].forEach(b => {
         b.classList.remove('active');
         b.setAttribute('aria-selected', 'false');
       });
       btn.classList.add('active');
       btn.setAttribute('aria-selected', 'true');
+      window.YouTubePlusMotion?.slidePill(lastPill, btn.querySelector('.yp-tab-pill'));
       try {
         onTabChange(btn.dataset.format || '');
       } catch (_e) {
@@ -5738,24 +5819,7 @@
     );
     sourceWrap.appendChild(sourceHint);
 
-    const classicSourceSelect = /** @type {HTMLSelectElement} */ (
-      createEl('select', {
-        attrs: {
-          class: 'yp-download-classic-source-select',
-          'aria-label': t('source') || 'Source',
-        },
-      })
-    );
-    sourceOptions.forEach((/** @type {{ key: string, label: string }} */ sourceOption) => {
-      const opt = /** @type {HTMLOptionElement} */ (
-        createEl('option', {
-          attrs: { value: sourceOption.key },
-          text: sourceOption.label,
-        })
-      );
-      classicSourceSelect.appendChild(opt);
-    });
-    classicSourceSelect.value = DownloadConfig.SOURCES.CNVCX;
+    const sourceDropdown = createSourceDropdown(sourceOptions);
 
     return {
       qualitySelect,
@@ -5772,7 +5836,7 @@
       sourceSelect,
       sourceButtons,
       sourceHint,
-      classicSourceSelect,
+      sourceDropdown,
     };
   }
 
@@ -5813,23 +5877,19 @@
     }
   }
 
-  /**
-   * Initialize progress display
-   * @param {Record<string, unknown>} formParts - Form elements
-   */
+  /** @param {Record<string, unknown>} formParts - Form elements */
   function initializeProgress(formParts) {
     const pw = /** @type {HTMLElement} */ (formParts.progressWrapper);
     const pf = /** @type {HTMLElement} */ (formParts.progressFill);
     const pt = /** @type {HTMLElement} */ (formParts.progressText);
     pw.style.display = '';
-    pf.style.width = '0%';
+    pf.style.setProperty('--p', '0');
     pt.textContent = t('starting');
   }
 
   /**
-   * Handle subtitle download
    * @param {Record<string, unknown>} formParts - Form elements
-   * @param {() => Record<string, unknown>} getSubtitlesData - Function to get subtitles data
+   * @param {() => Record<string, unknown>} getSubtitlesData
    */
   async function handleSubtitleDownload(formParts, getSubtitlesData) {
     const subtitlesData = /** @type {{ all?: Array<Record<string, unknown>> }} */ (
@@ -5845,7 +5905,7 @@
       throw new Error(t('noSubtitleSelected'));
     }
 
-    const videoId = getVideoId() || '';
+    const videoId = U.getVideoIdFromLocation() || '';
     // For auto-translated subtitles, use the source track language as the primary
     // languageCode (for timedtext API `lang` param) and the target as `translateTo`.
     const effectiveLanguageCode = String(
@@ -5872,39 +5932,15 @@
   async function handleMediaDownload(formParts, format) {
     const srcSel = /** @type {{ value?: string } | undefined} */ (formParts.sourceSelect);
     const qSel = /** @type {{ value: string }} */ (formParts.qualitySelect);
-    const pw = /** @type {HTMLElement} */ (formParts.progressWrapper);
-    const pf = /** @type {HTMLElement} */ (formParts.progressFill);
-    const pt = /** @type {HTMLElement} */ (formParts.progressText);
-    void pw;
     const opts = {
       format,
       source: srcSel?.value || DownloadConfig.SOURCES.CNVCX,
       quality: qSel.value,
       audioBitrate: qSel.value,
       embedThumbnail: format === 'audio' && srcSel?.value === DownloadConfig.SOURCES.CNVCX,
-      onProgress: (/** @type {DownloadProgress} */ p) => {
-        const loaded = Number(p?.loaded || 0);
-        const total = Number(p?.total || 0);
-        const hasTotal = Number.isFinite(total) && total > 0;
-        let percent = Number(p?.percent || 0);
-
-        if (hasTotal) {
-          percent = Math.max(0, Math.min(100, Math.round((loaded / total) * 100)));
-        } else {
-          // Indeterminate progress fallback for servers that don't send content-length.
-          percent = Math.min(95, Math.max(5, Math.round(Math.log2(loaded + 1) * 4)));
-        }
-
-        pf.style.width = `${percent}%`;
-        pt.textContent = hasTotal
-          ? `${percent}% • ${formatBytes(loaded)} / ${formatBytes(total)}`
-          : `${t('downloading')} • ${formatBytes(loaded)} / —`;
-      },
-      onComplete: () => {
-        // The modal's inline progress is driven by the queue manager; re-enable
-        // controls only after this specific download leaves the active queue.
-        enableFormControls(formParts);
-      },
+      // The manager shows progress, cancel and errors. An open modal dialog
+      // would also make it inert, so the dialog leaves as soon as it is queued.
+      onQueued: closeModal,
     };
 
     await enqueueDownload(opts);
@@ -5921,15 +5957,15 @@
   }
 
   /**
-   * Handle download error
    * @param {Record<string, unknown>} formParts - Form elements
-   * @param {Error} err - Error object
+   * @param {Error} err
    */
   function handleDownloadError(formParts, err) {
     const errorMsg = err?.message || 'Unknown error';
     const pt = /** @type {HTMLElement} */ (formParts.progressText);
+    /** @type {HTMLElement} */ (formParts.progressWrapper).style.display = '';
     pt.textContent = `${t('downloadFailed')} ${errorMsg}`;
-    pt.style.color = 'var(--yt-danger-text)';
+    pt.style.color = 'var(--yp-danger)';
 
     // Ensure controls are re-enabled even if something goes wrong
     enableFormControls(formParts);
@@ -5941,7 +5977,7 @@
 
     // Reset progress text color after 3 seconds
     setTimeout_(() => {
-      pt.style.color = '#fff';
+      pt.style.color = '';
     }, 3000);
   }
 
@@ -5969,17 +6005,17 @@
         if (d.disabled) return;
 
         disableFormControls(formParts);
-        initializeProgress(formParts);
 
         const format = activeFormatGetter();
 
         try {
           if (format === 'subtitle') {
+            initializeProgress(formParts);
             await handleSubtitleDownload(formParts, getSubtitlesData);
+            completeDownload(formParts);
           } else {
             await handleMediaDownload(formParts, format);
           }
-          completeDownload(formParts);
         } catch (err) {
           logS(err);
           logger.error('Download error', err);
@@ -5998,7 +6034,7 @@
    * @param {Record<string, unknown>} subtitlesData
    */
   async function loadSubtitlesForForm(formParts, subtitlesData) {
-    const videoId = getVideoId();
+    const videoId = U.getVideoIdFromLocation();
     if (!videoId) return;
 
     const sel =
@@ -6077,7 +6113,7 @@
    * @param {string} activeFormat
    */
   function renderCnvQualityOptions(formParts, renderToken, activeFormat) {
-    const videoId = getVideoId() || '';
+    const videoId = U.getVideoIdFromLocation() || '';
 
     const loadingLabel = document.createElement('div');
     loadingLabel.className = 'dl-quality-loading';
@@ -6200,7 +6236,7 @@
       qs.style.display = 'none';
       el.style.display = 'none';
       sw.style.display = 'block';
-      if (wrap) wrap.style.display = 'none';
+      if (wrap) wrap.hidden = true;
       if (sh) sh.style.display = 'none';
       loadSubtitlesForForm(formParts, subtitlesData);
       return;
@@ -6209,7 +6245,7 @@
     qs.style.display = 'flex';
     el.style.display = 'none';
     sw.style.display = 'none';
-    if (wrap) wrap.style.display = 'block';
+    if (wrap) wrap.hidden = false;
     qs.replaceChildren();
 
     // Invalidate any in-flight async quality load (e.g. cnv.cx's live quality
@@ -6241,36 +6277,79 @@
     let activeFormat = 'video';
     const subtitlesData = { all: [], original: [], translated: [] };
 
-    const overlay = /** @type {HTMLDivElement} */ (document.createElement('div'));
-    overlay.className = 'yp-download-modal-overlay';
+    const overlay = /** @type {HTMLDialogElement} */ (document.createElement('dialog'));
+    overlay.className = 'yp-download-modal-overlay yp-modal-dialog';
+    // The dialog box is padding-free, so a backdrop click targets it directly.
+    window.YouTubePlusCleanupManager?.registerListener?.(
+      overlay,
+      'click',
+      (/** @type {MouseEvent} */ e) => {
+        if (e.target === overlay) closeModal();
+      },
+      undefined,
+      false
+    );
+    window.YouTubePlusCleanupManager?.registerListener?.(
+      overlay,
+      'cancel',
+      (/** @type {Event} */ e) =>
+        window.YouTubePlusMotion?.dismiss?.(overlay, e, overlay.firstElementChild),
+      undefined,
+      false
+    );
+    // `close` is the single exit: Escape, backdrop and the buttons all land here.
+    window.YouTubePlusCleanupManager?.registerListener?.(
+      overlay,
+      'close',
+      () => {
+        const ss = /** @type {(Element & { destroy?: () => void }) | null} */ (
+          overlay.querySelector('[role="listbox"]')
+        );
+        if (ss && typeof ss.destroy === 'function') ss.destroy();
+        if (_modalElements?.overlay === overlay) _modalElements = null;
+        overlay.remove();
+      },
+      undefined,
+      false
+    );
 
     const box = /** @type {HTMLDivElement} */ (document.createElement('div'));
-    box.className = 'yp-download-modal-box';
-    // a11y: expose the box as a modal dialog for assistive tech.
-    box.setAttribute('role', 'dialog');
-    box.setAttribute('aria-modal', 'true');
+    box.className = 'yp-download-modal-box yp-mat-thick';
 
     const formParts = buildModalForm();
 
+    let firstFormat = true;
     const tabContainer = createTabButtons(format => {
+      const formats = ['video', 'audio', 'subtitle'];
+      const nextPanel = format === 'subtitle' ? formParts.subtitleWrapper : formParts.qualitySelect;
+      const dir = formats.indexOf(format) >= formats.indexOf(activeFormat) ? 1 : -1;
       activeFormat = format;
-      updateQualityOptionsForForm(formParts, activeFormat, subtitlesData);
+      const apply = () => updateQualityOptionsForForm(formParts, format, subtitlesData);
+      if (firstFormat) {
+        firstFormat = false;
+        apply();
+        return;
+      }
+      const motion = window.YouTubePlusMotion;
+      if (motion) {
+        void motion.swap(formatStage, nextPanel, { axis: 'y', dir, apply, box: content });
+      } else {
+        apply();
+      }
     });
 
     // Wire the source selector: clicking a pill or changing dropdown re-renders quality options
-    if (formParts.classicSourceSelect) {
-      window.YouTubePlusCleanupManager?.registerListener?.(
-        formParts.classicSourceSelect,
-        'change',
-        () => {
-          formParts.sourceSelect.value = formParts.classicSourceSelect.value;
-          applyPillSelection(formParts.sourceButtons, formParts.sourceSelect.value);
-          updateQualityOptionsForForm(formParts, activeFormat, subtitlesData);
-        },
-        undefined,
-        false
-      );
-    }
+    window.YouTubePlusCleanupManager?.registerListener?.(
+      formParts.sourceDropdown.select,
+      'change',
+      () => {
+        formParts.sourceSelect.value = formParts.sourceDropdown.select.value;
+        applyPillSelection(formParts.sourceButtons, formParts.sourceSelect.value);
+        updateQualityOptionsForForm(formParts, activeFormat, subtitlesData);
+      },
+      undefined,
+      false
+    );
 
     formParts.sourceButtons.forEach((/** @type {HTMLButtonElement} */ btn) => {
       window.YouTubePlusCleanupManager?.registerListener?.(
@@ -6278,9 +6357,7 @@
         'click',
         () => {
           formParts.sourceSelect.value = btn.dataset.source || DownloadConfig.SOURCES.CNVCX;
-          if (formParts.classicSourceSelect) {
-            formParts.classicSourceSelect.value = formParts.sourceSelect.value;
-          }
+          formParts.sourceDropdown.show(formParts.sourceSelect.value);
           applyPillSelection(formParts.sourceButtons, formParts.sourceSelect.value);
           updateQualityOptionsForForm(formParts, activeFormat, subtitlesData);
         },
@@ -6291,16 +6368,17 @@
 
     const content = /** @type {HTMLDivElement} */ (document.createElement('div'));
     content.className = 'yp-download-modal-content';
-    content.appendChild(formParts.qualitySelect);
+    const formatStage = /** @type {HTMLDivElement} */ (document.createElement('div'));
+    formatStage.className = 'yp-download-format-stage';
+    formatStage.appendChild(formParts.qualitySelect);
+    formatStage.appendChild(formParts.subtitleWrapper);
+    content.appendChild(formatStage);
     content.appendChild(formParts.embedLabel);
-    content.appendChild(formParts.subtitleWrapper);
     content.appendChild(formParts.progressWrapper);
 
     const btnRow = /** @type {HTMLDivElement} */ (document.createElement('div'));
     btnRow.className = 'yp-download-form-row';
-    if (formParts.classicSourceSelect) {
-      btnRow.appendChild(formParts.classicSourceSelect);
-    }
+    btnRow.appendChild(formParts.sourceDropdown.dropdown);
     const actionsWrap = /** @type {HTMLDivElement} */ (document.createElement('div'));
     actionsWrap.className = 'yp-download-actions-wrap';
     actionsWrap.appendChild(formParts.cancelBtn);
@@ -6327,78 +6405,33 @@
     return _modalElements;
   }
 
-  /** @type {(() => void) | null} */
-  let _activeFocusTrap = null;
-
   function openModal() {
     ensureDownloadModalStyles();
     const els = createModalUI();
     if (!els) return;
     if (!document.body.contains(els.overlay)) document.body.appendChild(els.overlay);
-    // a11y: focus the first focusable element and trap Tab inside the
-    // dialog while it is open (shared trap from modal-handlers.js).
-    if (_activeFocusTrap) {
-      try {
-        _activeFocusTrap();
-      } catch (_e) {
-        logS(_e);
-      }
-      _activeFocusTrap = null;
-    }
-    const firstFocusable = /** @type {HTMLElement | null} */ (
-      els.box?.querySelector(
-        'button:not([disabled]), select, input, [tabindex]:not([tabindex="-1"])'
-      )
-    );
-    if (firstFocusable) {
-      window.YouTubePlusCleanupManager?.registerAnimationFrame?.(
-        requestAnimationFrame(() => {
-          firstFocusable?.focus?.();
-        })
-      );
-    }
-    const modalBox = /** @type {HTMLElement | null} */ (els.box);
-    if (modalBox) {
-      _activeFocusTrap = window.YouTubePlusModalHandlers?.createFocusTrap?.(modalBox) || null;
-    }
-    // Escape closes the modal (page-level listener, swept on nav cleanup).
-    window.YouTubePlusCleanupManager?.registerListener?.(
-      els.overlay,
-      'keydown',
-      /** @type {EventListener} */ (
-        /** @param {KeyboardEvent} e */ e => {
-          if (e.key === 'Escape') closeModal();
-        }
-      ),
-      undefined,
-      false
-    );
+    els.overlay.showModal();
+    // The dialog fills the screen. In Vision the window inside it grows out of
+    // the dock button; Classic has no such button and moves the dialog.
+    const button = document.getElementById('yp-vision-download-btn');
+    const surface = button ? els.overlay.firstElementChild : els.overlay;
+    const motion = window.YouTubePlusMotion;
+    // The dialog's own CSS fade would run beside it and switch the glass off.
+    if (button) motion?.stop(els.overlay, { css: true });
+    motion?.enter(surface, 'modal', button);
   }
 
   function closeModal() {
-    if (_activeFocusTrap) {
-      try {
-        _activeFocusTrap();
-      } catch (_e) {
-        logS(_e);
-      }
-      _activeFocusTrap = null;
-    }
-    if (!_modalElements) return;
-    // Clean up subtitle select listener to prevent document click leak
-    const ss = /** @type {(Element & { destroy?: () => void }) | null} */ (
-      _modalElements.overlay?.querySelector('[role="listbox"]') ?? null
-    );
-    if (ss && typeof ss.destroy === 'function') ss.destroy();
-    if (_modalElements.overlay?.parentNode) {
-      _modalElements.overlay.parentNode.removeChild(_modalElements.overlay);
-    }
+    const overlay = _modalElements?.overlay;
     _modalElements = null;
+    if (!overlay) return;
+    // The dialog's `close` listener owns teardown; the exit plays before it.
+    const motion = window.YouTubePlusMotion;
+    if (motion?.dismiss) motion.dismiss(overlay, null, overlay.firstElementChild);
+    else overlay.close();
   }
 
-  // ============================================================================
   // DOWNLOAD BUTTON UI (merged from download-button.js)
-  // ============================================================================
 
   /**
    * Helper to wait for download API to be available
@@ -6442,7 +6475,7 @@
   /**
    * Fallback clipboard copy with modern API priority
    * @param {string} text - Text to copy
-   * @param {(key: string, params?: Record<string, string | number>) => string} tFn - Translation function
+   * @param {(key: string, params?: Record<string, string | number>) => string} tFn
    * @param {{ show?: (msg: string, opts?: object) => void } | null} notificationMgr - Notification manager
    */
   const fallbackCopyToClipboard = async (text, tFn, notificationMgr) => {
@@ -6502,10 +6535,12 @@
     }
   };
 
+  /** The YTDL v2 web app (Flask) serves its page on this port. */
+  const YTDL_V2_URL = 'http://localhost:5005/';
+
   /**
-   * Build URL from template
    * @param {string} template - URL template
-   * @param {string | null} videoId - Video ID
+   * @param {string | null} videoId
    * @param {string} videoUrl - Full video URL
    * @returns {string} Built URL
    */
@@ -6515,15 +6550,14 @@
       .replace('{videoUrl}', encodeURIComponent(videoUrl || ''));
 
   /**
-   * Create download button element
-   * @param {Function} tFn - Translation function
+   * @param {Function} tFn
    * @returns {HTMLElement} Button element
    */
   const createButtonElement = tFn => {
     const button = createEl('div', {
       attrs: {
         class: 'ytp-button yp-download-button',
-        title: tFn('downloadOptions'),
+        'data-yp-tip': tFn('downloadOptions'),
         tabindex: '0',
         role: 'button',
         'aria-haspopup': 'true',
@@ -6588,13 +6622,20 @@
 
       lastActiveDownloadAnchor = target;
       const dock = window.YouTubePlusZoom?.closestDock?.(target);
-      pendingDropdown.style.left = `${Math.max(8, rect.left + rect.width / 2 - 75)}px`;
+      const menuWidth = pendingDropdown.offsetWidth || 150;
+      const centred = rect.left + rect.width / 2 - menuWidth / 2;
+      pendingDropdown.style.left = `${Math.max(8, Math.min(window.innerWidth - menuWidth - 8, centred))}px`;
       pendingDropdown.style.right = 'auto';
       window.YouTubePlusFeatureRegistry?.PopoverController?.positionDropdown?.(
         dock || target,
         pendingDropdown,
         { preferDown: Boolean(dock), gap: 10 }
       );
+      // The menu comes out of its button, so it needs its place first.
+      if (pendingDropdown.dataset.ypOpening === '') {
+        window.YouTubePlusMotion?.enter(pendingDropdown, 'pop', target);
+      }
+      delete pendingDropdown.dataset.ypOpening;
 
       pendingButton = null;
       pendingDropdown = null;
@@ -6606,9 +6647,7 @@
       pendingDropdown = dropdown;
 
       if (rafId !== null) return; // Already scheduled
-      rafId = window.YouTubePlusCleanupManager?.registerAnimationFrame?.(
-        requestAnimationFrame(applyPosition)
-      );
+      rafId = window.YouTubePlusCleanupManager?.requestFrame?.(applyPosition) ?? null;
     };
   })();
 
@@ -6619,9 +6658,6 @@
     /** @type {(key: string, params?: Record<string, string | number>) => string} */ tFn,
     /** @type {Record<string, unknown>} */ ytUtils
   ) => {
-    /**
-     * Handle direct download
-     */
     const handleDirectDownload = async () => {
       const api = await waitForDownloadAPI(2000);
       const notify = /** @type {{ show?: Function } | undefined} */ (ytUtils?.NotificationManager);
@@ -6662,11 +6698,13 @@
     };
 
     /**
-     * Handle YTDL download - copies URL to clipboard and opens YTDL
-     * @param {string} url - YTDL URL
+     * Handle YTDL download. The video URL is copied first: YTDL v3 offers it
+     * from the clipboard and YTDL v2 takes it pasted. Then v3 gets its
+     * `ytdl://download?url=…` link, and v2 its local page.
+     * @param {string} url - `ytdl:` app link or the YTDL v2 page
      */
     const handleYTDLDownload = url => {
-      const videoId = new URLSearchParams(location.search).get('v');
+      const videoId = U.getVideoIdFromLocation();
       const videoUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : location.href;
 
       // Copy to clipboard
@@ -6675,12 +6713,26 @@
       );
       fallbackCopyToClipboard(videoUrl, tFn, notify);
 
-      // Open YTDL in new tab
-      if (typeof ytUtils?.openSafe === 'function') {
-        /** @type {(u: string, t: string) => boolean} */ (ytUtils.openSafe)(url, '_blank');
-      } else {
-        window.open(url, '_blank');
+      // YTDL v2 is a local web app: open its page next to YouTube.
+      if (url === YTDL_V2_URL) {
+        if (typeof ytUtils?.openSafe === 'function') {
+          /** @type {(u: string, t: string) => boolean} */ (ytUtils.openSafe)(url, '_blank');
+        } else {
+          window.open(url, '_blank', 'noopener,noreferrer');
+        }
+        return;
       }
+      // Otherwise only the app's own scheme: the link comes from the built-in site list.
+      if (typeof url !== 'string' || !/^ytdl:/i.test(url)) return;
+      // A link click hands the URL to the OS without leaving YouTube; an
+      // unregistered scheme just does nothing (or the browser asks once).
+      const link = document.createElement('a');
+      link.href = url;
+      link.rel = 'noopener noreferrer';
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
     };
 
     /**
@@ -6716,11 +6768,25 @@
   };
 
   /**
-   * Download Sites Configuration Builder
-   * @param {(key: string, params?: Record<string, string | number>) => string} tFn - Translation function
+   * @param {(key: string, params?: Record<string, string | number>) => string} tFn
    * @returns {(customization: Record<string, unknown> | undefined, enabledSites: Record<string, boolean> | undefined, videoId: string | null, videoUrl: string) => { baseSites: Array<{ key: string, name: string, url: string, isYTDL: boolean, isDirect: boolean }>, downloadSites: Array<{ key: string, name: string, url: string, isYTDL: boolean, isDirect: boolean }> }} Builder function
    */
   const createDownloadSitesBuilder = tFn => {
+    /**
+     * Where a YTDL click goes. No network call either way; the copied video
+     * URL is the hand-off both versions understand.
+     * - v3 (desktop app): `ytdl://download?url=…` for builds that register the
+     *   scheme; the app also offers the copied link from the clipboard.
+     * - v2 (Flask web app): its page on localhost:5005, where the link is pasted.
+     * @param {unknown} version
+     * @param {string | null} videoId
+     * @param {string} videoUrl
+     */
+    const ytdlTarget = (version, videoId, videoUrl) =>
+      version === 'v2'
+        ? YTDL_V2_URL
+        : buildUrl('ytdl://download?url={videoUrl}', videoId, videoUrl);
+
     return (
       /** @type {Record<string, unknown> | undefined} */ customization,
       /** @type {Record<string, boolean> | undefined} */ enabledSites,
@@ -6741,11 +6807,11 @@
         {
           key: 'ytdl',
           name: 'by YTDL',
-          // Local opt-in: a plain HTTP URL for the user's own locally-running
-          // YTDL server (yt-dlp GUI). No network call: we just open it in a
-          // new tab after copying the video URL to the clipboard.
-          // Opt-in only: hidden unless the user enables it in settings.
-          url: `http://localhost:5005`,
+          url: ytdlTarget(
+            /** @type {{ version?: unknown } | undefined} */ (customization?.ytdl)?.version,
+            videoId,
+            videoUrl
+          ),
           isYTDL: true,
           isDirect: false,
         },
@@ -6764,16 +6830,16 @@
   };
 
   /**
-   * Create dropdown options element
    * @param {Array<Record<string, unknown>>} downloadSites - Download sites configuration
    * @param {HTMLElement} button - Button element
    * @param {Function} openDownloadSiteFn - Click handler
    * @param {{ listen: Function }} scope - Feature scope that owns the dropdown and its listeners
+   * @param {(key: string) => string | undefined} [resolveUrl] - Current link of a site
    * @returns {HTMLElement} Dropdown element
    */
-  const createDropdownOptions = (downloadSites, button, openDownloadSiteFn, scope) => {
+  const createDropdownOptions = (downloadSites, button, openDownloadSiteFn, scope, resolveUrl) => {
     const options = createEl('div', {
-      attrs: { class: 'download-options', role: 'menu' },
+      attrs: { class: 'download-options', role: 'menu', popover: 'auto' },
     });
 
     const list = createEl('div', {
@@ -6786,6 +6852,7 @@
           class: 'download-option-item',
           role: 'menuitem',
           tabindex: '0',
+          'data-key': String(site.key || ''),
           'data-url': String(site.url || ''),
           'data-is-ytdl': site.isYTDL ? 'true' : 'false',
           'data-is-direct': site.isDirect ? 'true' : 'false',
@@ -6797,8 +6864,11 @@
 
     const handleOptionActivate = (/** @type {HTMLElement | null} */ item) => {
       if (!item) return;
+      // The menu outlives SPA navigation and settings changes: resolve the
+      // link for the current video and settings when it is used.
+      const url = (item.dataset.key && resolveUrl?.(item.dataset.key)) || item.dataset.url;
       openDownloadSiteFn(
-        item.dataset.url,
+        url,
         item.dataset.isYtdl === 'true',
         item.dataset.isDirect === 'true',
         options,
@@ -6826,6 +6896,14 @@
     });
 
     options.appendChild(list);
+    // Native Escape and outside clicks close the popover; keep the module's
+    // `.visible`/aria state in sync when the platform does it.
+    scope.listen(options, 'toggle', (/** @type {Event} */ event) => {
+      if (/** @type {ToggleEvent} */ (event).newState !== 'closed') return;
+      options.classList.remove('visible');
+      const anchor = lastActiveDownloadAnchor || button;
+      anchor?.setAttribute?.('aria-expanded', 'false');
+    });
     return options;
   };
 
@@ -6856,8 +6934,15 @@
       if (!(button && dropdown)) return;
       clearTimer(button);
       clearTimer(dropdown);
+      const motion = window.YouTubePlusMotion;
+      if (!dropdown.matches(':popover-open')) dropdown.dataset.ypOpening = '';
+      // Back on the button while the menu leaves: it turns round where it is.
+      else if (motion?.leaving?.(dropdown)) motion.enter(dropdown, 'pop', button);
       scheduleDropdownPosition(button, dropdown);
       dropdown.classList.add('visible');
+      if (!dropdown.matches(':popover-open') && typeof dropdown.showPopover === 'function') {
+        dropdown.showPopover();
+      }
       button.setAttribute?.('aria-expanded', 'true');
     };
 
@@ -6869,8 +6954,16 @@
       clearTimer(button);
       clearTimer(dropdown);
       const timerId = setTimeout(() => {
-        dropdown?.classList?.remove?.('visible');
-        button?.setAttribute?.('aria-expanded', 'false');
+        const hide = () => {
+          dropdown.classList.remove('visible');
+          if (dropdown.matches(':popover-open')) dropdown.hidePopover();
+        };
+        button.setAttribute('aria-expanded', 'false');
+        const motion = window.YouTubePlusMotion;
+        // Another menu may have closed it natively: then there is nothing left to play.
+        if (dropdown.matches(':popover-open') && motion?.live?.()) {
+          void motion.exit(dropdown, 'pop', hide);
+        } else hide();
       }, DROPDOWN_HIDE_DELAY_MS);
       setTimer(button, timerId);
     };
@@ -6936,6 +7029,7 @@
       );
 
       // Keydown delegation for Enter/Space on button
+      // lint:custom:ignore local key: activates the download button, not a global shortcut
       ctx.listen(document, 'keydown', (/** @type {KeyboardEvent} */ e) => {
         const target = e.target instanceof Element ? e.target : null;
         const button = /** @type {HTMLElement | null} */ (
@@ -6955,8 +7049,8 @@
         }
       });
 
-      // A click on the button opens the menu (hover opens it too; a click
-      // outside closes the open one). Covers the classic and dock buttons.
+      // A click on the button opens the menu (hover opens it too; the native
+      // popover light-dismiss closes it on a click outside).
       ctx.listen(
         document,
         'click',
@@ -6965,11 +7059,7 @@
           const button = /** @type {HTMLElement | null} */ (
             target?.closest(SELECTORS.BUTTON) || null
           );
-          if (!button) {
-            const open = /** @type {HTMLElement | null} */ ($(`${SELECTORS.DROPDOWN}.visible`));
-            if (open) hideDropdown(lastActiveDownloadAnchor || open, open);
-            return;
-          }
+          if (!button) return;
           const dropdown = activeDropdownFor(button);
           if (dropdown) showDropdown(button, dropdown);
         },
@@ -7001,21 +7091,15 @@
   let downloadDropdownEl = null;
 
   /**
-   * Build (once) and return the shared `.download-options` menu. Missing
-   * settings fall back to the store and then the built-in site defaults.
-   * @param {Record<string, unknown>} [settings]
-   * @returns {HTMLElement | null}
+   * Download sites for the current video and the stored settings.
+   * @param {Record<string, unknown> | undefined} fallback - Settings when the store is absent
+   * @param {(key: string, params?: Record<string, string | number>) => string} tFn
    */
-  const ensureDownloadDropdown = settings => {
-    if (downloadDropdownEl?.isConnected) return downloadDropdownEl;
-    if (!downloadCtx) return null;
+  const currentDownloadSites = (fallback, tFn) => {
     const cfg = /** @type {Record<string, unknown>} */ (
-      settings || window.YouTubePlusSettingsStore?.load?.() || {}
+      window.YouTubePlusSettingsStore?.load?.() || fallback || {}
     );
-    const tFn = /** @type {(key: string, params?: Record<string, string | number>) => string} */ (
-      (key, params) => U?.t?.(key, params) ?? key
-    );
-    const videoId = new URLSearchParams(location.search).get('v');
+    const videoId = U.getVideoIdFromLocation();
     const videoUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : location.href;
     const customization = /** @type {Record<string, unknown>} */ (
       cfg.downloadSiteCustomization || {
@@ -7028,12 +7112,31 @@
     const enabledSites = /** @type {Record<string, boolean>} */ (
       cfg.downloadSites || { externalDownloader: true, ytdl: true, direct: true }
     );
-    const { downloadSites } = createDownloadSitesBuilder(tFn)(
-      customization,
-      enabledSites,
-      videoId,
-      videoUrl
+    return createDownloadSitesBuilder(tFn)(customization, enabledSites, videoId, videoUrl);
+  };
+
+  /**
+   * Current link of one site, or undefined when it is unknown.
+   * @param {string} key
+   * @param {Record<string, unknown> | undefined} fallback
+   * @param {(key: string, params?: Record<string, string | number>) => string} tFn
+   */
+  const currentSiteUrl = (key, fallback, tFn) =>
+    currentDownloadSites(fallback, tFn).baseSites.find(site => site.key === key)?.url;
+
+  /**
+   * Build (once) and return the shared `.download-options` menu. The stored
+   * settings win; `settings` and then the built-in site defaults fill in.
+   * @param {Record<string, unknown>} [settings]
+   * @returns {HTMLElement | null}
+   */
+  const ensureDownloadDropdown = settings => {
+    if (downloadDropdownEl?.isConnected) return downloadDropdownEl;
+    if (!downloadCtx) return null;
+    const tFn = /** @type {(key: string, params?: Record<string, string | number>) => string} */ (
+      (key, params) => U?.t?.(key, params) ?? key
     );
+    const { downloadSites } = currentDownloadSites(settings, tFn);
     if (!downloadSites.length) return null;
 
     const actions = createDownloadActions(
@@ -7045,7 +7148,13 @@
       /** @type {HTMLElement | null} */ (document.querySelector('#yp-vision-download-btn')) ||
       /** @type {HTMLElement | null} */ (document.querySelector(SELECTORS.BUTTON)) ||
       document.body;
-    const dropdown = createDropdownOptions(downloadSites, anchor, actions.openDownloadSite, scope);
+    const dropdown = createDropdownOptions(
+      downloadSites,
+      anchor,
+      actions.openDownloadSite,
+      scope,
+      key => currentSiteUrl(key, settings, tFn)
+    );
     dropdownScope = scope;
     downloadDropdownEl = dropdown;
     if (document.body) {
@@ -7091,7 +7200,7 @@
 
   /**
    * Download Button Manager - Handles download button creation and dropdown management
-   * @param {DownloadButtonManagerConfig} config - Configuration object
+   * @param {DownloadButtonManagerConfig} config
    * @returns {{ addDownloadButton: (controls: HTMLElement) => void } & Record<string, unknown>} Download button manager API
    */
   const createDownloadButtonManager = config => {
@@ -7101,10 +7210,7 @@
     const actions = createDownloadActions(tFn, ytUtils || {});
     const buildDownloadSites = createDownloadSitesBuilder(tFn);
 
-    /**
-     * Add download button to controls
-     * @param {HTMLElement} controls - Controls container
-     */
+    /** @param {HTMLElement} controls - Controls container */
     const addDownloadButton = controls => {
       if (!(controls && downloadCtx)) return;
       if (window.YouTubePlusDesignSystem?.getThemeVariant?.() === 'vision') return;
@@ -7117,7 +7223,7 @@
       const scope = buttonScope;
       removeStrayClassicButtons(controls);
 
-      const videoId = new URLSearchParams(location.search).get('v');
+      const videoId = U.getVideoIdFromLocation();
       const videoUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : location.href;
 
       const customization = /** @type {Record<string, unknown>} */ (
@@ -7146,8 +7252,11 @@
       if (window.YouTubePlusDownloadButton) {
         window.YouTubePlusDownloadButton.rebuildDownloadDropdown = () => {
           try {
-            if (downloadCtx)
+            // A rebuild replaces the menu: its sites and names follow the settings.
+            if (downloadCtx) {
+              disposeDownloadDropdown();
               ensureDownloadDropdown(/** @type {Record<string, unknown>} */ (settings));
+            }
             if (window.YouTubePlusDesignSystem?.getThemeVariant?.() === 'vision') return;
             const controlsEl = $(SELECTORS.RIGHT_CONTROLS);
             if (!controlsEl) return;
@@ -7165,7 +7274,11 @@
         const tempDropdown = document.createElement('div');
         scope.listen(button, 'click', () =>
           actions.openDownloadSite(
-            singleSite.url,
+            currentSiteUrl(
+              singleSite.key,
+              /** @type {Record<string, unknown>} */ (settings),
+              tFn
+            ) || singleSite.url,
             singleSite.isYTDL,
             singleSite.isDirect,
             tempDropdown,
@@ -7188,7 +7301,7 @@
       if (downloadCtx) ensureDownloadDropdown(/** @type {Record<string, unknown>} */ (settings));
       if (window.YouTubePlusDesignSystem?.getThemeVariant?.() === 'vision') return;
       const button = getElement(SELECTORS.BUTTON);
-      let dropdown = $(SELECTORS.DROPDOWN);
+      const dropdown = $(SELECTORS.DROPDOWN);
 
       // If downloads are enabled but the dropdown/button are missing, recreate them
       if (downloadCtx && !(button && dropdown)) {
@@ -7196,8 +7309,6 @@
           const controlsEl = $(SELECTORS.RIGHT_CONTROLS);
           if (controlsEl) {
             addDownloadButton(/** @type {HTMLElement} */ (controlsEl));
-            // re-query after creation
-            dropdown = $(SELECTORS.DROPDOWN);
           }
         } catch (e) {
           logS(e);
@@ -7214,9 +7325,7 @@
     };
   };
 
-  // ============================================================================
   // MODULE INITIALIZATION
-  // ============================================================================
 
   let initialized = false;
 
@@ -7233,39 +7342,29 @@
   // Export public API
   if (typeof window !== 'undefined') {
     window.YouTubePlusDownload = {
-      downloadVideo,
-
-      // Alternative source downloaders
-      downloadViaCobalt,
-      downloadViaDirectStream,
-
-      // Queue-aware download wrapper
-      enqueueDownload,
-
-      // Subtitle functions
-      getSubtitles,
-      downloadSubtitle,
-
-      // Configuration
-      DownloadConfig,
-
       // UI: open modal for user selection
       openModal,
+    };
 
-      // Initialize (called automatically)
+    // @test-only:start
+    /** Internal entry points reached by tests only; stripped from the release. */
+    U?.exposeTestHooks?.('YouTubePlusDownload', {
+      downloadVideo,
+      downloadViaCobalt,
+      downloadViaDirectStream,
+      enqueueDownload,
+      getSubtitles,
+      downloadSubtitle,
+      DownloadConfig,
       init,
-
-      // Security guard (exported for guard-branch tests)
       isHttpUrl,
       isHttpsUrl,
-
-      // POT hook lifecycle (exported for lifecycle tests; session-once install)
       _installPotHooksOnce,
-
-      // Transport primitives (exported for cancel/lifecycle tests)
       gmXmlHttpRequest,
       downloadBlobFromUrl,
-    };
+      getCaptionTrackToElicit,
+    });
+    // @test-only:end
 
     // Export button manager for basic.js
     window.YouTubePlusDownloadButton = {
@@ -7276,10 +7375,18 @@
       refreshVisibility: refreshDownloadVisibility,
       removeClassicButtons,
       injectStyles: injectDownloadStyles,
+      // Replace the shared menu from the stored settings. A classic button
+      // manager widens this hook to rebuild its button as well; the Vision
+      // dock has no classic button and uses this one.
+      rebuildDownloadDropdown: () => {
+        if (!(downloadCtx && downloadDropdownEl)) return;
+        disposeDownloadDropdown();
+        ensureDownloadDropdown();
+      },
     };
   }
 
-  // --- FeatureRegistry descriptor: download (Vision dock surface) ---
+  // FeatureRegistry descriptor: download (Vision dock surface)
   // Hover/click flow through download.js's own document-level delegation
   // (closest('.yp-download-button')); the dock button needs no listeners.
   const descDownloadIconSVG =
@@ -7311,7 +7418,7 @@
       btn.id = 'yp-vision-download-btn';
       btn.className = 'vision-dock-btn yp-download-button';
       const title = U?.t?.('downloadOptions') || 'Download';
-      btn.setAttribute('title', title);
+      btn.setAttribute('data-yp-tip', title);
       btn.setAttribute('aria-label', title);
       btn.setAttribute('tabindex', '0');
       btn.setAttribute('role', 'button');
@@ -7350,6 +7457,9 @@
     start(/** @type {YouTubePlusFeatureContext} */ ctx) {
       downloadCtx = ctx;
       init();
+      // Own the bundle so leaving the player routes releases its rules with
+      // the button; the direct insertion above is the same id and idempotent.
+      ctx.style('download', window.YouTubePlusDesignSystem?.getStyle?.('download') || '');
       setupDropdownHoverBehavior(ctx);
       const controls = document.querySelector(SELECTORS.RIGHT_CONTROLS);
       const isVision = window.YouTubePlusDesignSystem?.getThemeVariant?.() === 'vision';

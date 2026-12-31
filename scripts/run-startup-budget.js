@@ -48,7 +48,21 @@ const BUNDLE_MIN = path.join(ROOT, 'youtube.user.min.js');
 const BUNDLE_UNMINIFIED = path.join(ROOT, 'youtube.user.js');
 const GREASYFORK_CHAR_LIMIT = 2 * 1024 * 1024;
 const FIXTURE_PATH = path.join(ROOT, 'e2e', 'fixtures', 'youtube-mock-full.html');
+const STYLE_BUNDLES_PATH = path.join(ROOT, 'styles', 'bundles.json');
 const DEFAULT_OUT = path.join(ROOT, 'test-results', 'startup-budget.json');
+
+/**
+ * Serve the working-copy dictionary for both delivery URLs, so the measurement
+ * exercises the real fetch path without depending on the network.
+ * @param {any} context
+ */
+async function installStyleRoute(context) {
+  if (!fs.existsSync(STYLE_BUNDLES_PATH)) return;
+  const body = fs.readFileSync(STYLE_BUNDLES_PATH, 'utf8');
+  await context.route('**/styles/bundles.json', route =>
+    route.fulfill({ status: 200, contentType: 'application/json', body })
+  );
+}
 
 /**
  * Strict CI thresholds (fail the run when exceeded). The budget follows the
@@ -238,12 +252,27 @@ async function openMeasurementPage(browser, pageUrl, configName, allOffBlob) {
   const context = await browser.newContext();
   const page = await context.newPage();
   try {
+    await installStyleRoute(context);
     await page.goto(pageUrl(`/watch?v=startup_budget_${configName}`));
+    await page.evaluate(() => {
+      /** @type {any} */ (globalThis).GM_xmlhttpRequest = options => {
+        fetch(options.url, { headers: options.headers || {} })
+          .then(response =>
+            response
+              .text()
+              .then(text => options.onload({ status: response.status, responseText: text }))
+          )
+          .catch(error => {
+            if (options.onerror) options.onerror(error);
+          });
+      };
+    });
     if (configName === 'all-off') {
       if (!allOffBlob) throw new Error('all-off config requested without a calibrated store blob');
       await page.evaluate(
         seeds => {
           localStorage.setItem('youtube_plus_settings', seeds.main);
+          localStorage.setItem('gm_ytp_settings_v3', JSON.stringify(seeds.main));
           for (const [key, value] of Object.entries(seeds.legacy)) {
             localStorage.setItem(key, JSON.stringify(value));
           }
@@ -271,7 +300,21 @@ async function calibrateAllOff(browser, pageUrl, bundleCode) {
   const context = await browser.newContext();
   const page = await context.newPage();
   try {
+    await installStyleRoute(context);
     await page.goto(pageUrl('/watch?v=startup_budget_calibration'));
+    await page.evaluate(() => {
+      /** @type {any} */ (globalThis).GM_xmlhttpRequest = options => {
+        fetch(options.url, { headers: options.headers || {} })
+          .then(response =>
+            response
+              .text()
+              .then(text => options.onload({ status: response.status, responseText: text }))
+          )
+          .catch(error => {
+            if (options.onerror) options.onerror(error);
+          });
+      };
+    });
     await page.evaluate(bundleText => {
       globalThis.__startupBundleCode__ = bundleText;
     }, bundleCode);
@@ -395,21 +438,33 @@ async function runStartupBudget() {
   const bundleCode = stripUserscriptHeader(bundleRaw);
   const bundleHash = crypto.createHash('sha256').update(bundleRaw, 'utf8').digest('hex');
 
-  /** @type {{ file: string, characters: number, greasyForkLimitPercent: number, greasyForkLimitRatio: number } | null} */
+  /** @type {{ file: string, characters: number, greasyForkLimitPercent: number, greasyForkLimitRatio: number, target?: { targetChars: number, targetLimitPercent: number, diffChars: number, percentOfTarget: number, meetsTarget: boolean } } | null} */
   let readableMetrics = null;
   if (fs.existsSync(BUNDLE_UNMINIFIED)) {
     const readableContent = fs.readFileSync(BUNDLE_UNMINIFIED, 'utf8');
     const chars = Array.from(readableContent).length;
     const ratio = chars / GREASYFORK_CHAR_LIMIT;
     const percent = round(ratio * 100);
+    const targetChars = Math.round(1.45 * 1024 * 1024);
+    const targetLimitPercent = 70;
+    const diffChars = chars - targetChars;
+    const percentOfTarget = round((chars / targetChars) * 100);
     readableMetrics = {
       file: path.basename(BUNDLE_UNMINIFIED),
       characters: chars,
       greasyForkLimitPercent: percent,
       greasyForkLimitRatio: round(ratio),
+      target: {
+        targetChars,
+        targetLimitPercent,
+        diffChars,
+        percentOfTarget,
+        meetsTarget: chars <= targetChars,
+      },
     };
+    const diffSign = diffChars >= 0 ? '+' : '';
     console.log(
-      `[Startup budget] Readable bundle size: ${chars} chars (${percent}% of GreasyFork 2MB limit)`
+      `[Startup budget] Readable bundle size: ${chars} chars (${percent}% of GreasyFork 2MB limit, target ≤ 1.45 MB / 70%: ${diffSign}${diffChars} chars [${percentOfTarget}% of target])`
     );
   }
 
@@ -459,6 +514,9 @@ async function runStartupBudget() {
       console.log(
         `[Startup budget] ${configName}: sync ${agg.syncMs.min}–${agg.syncMs.max}ms (p50 ${agg.syncMs.p50}) | css rules ${agg.cssRulesAddedByScript.min}–${agg.cssRulesAddedByScript.max} (p50 ${agg.cssRulesAddedByScript.p50}) | observers ${JSON.stringify(agg.observersAtBoot)} | heap p50 ${agg.heapAfterSettleMb.p50}MB`
       );
+      console.log(
+        `[Startup budget] ${configName} synchronous startup benchmark (${args.runs} runs): p50 ${agg.syncMs.p50}ms (min: ${agg.syncMs.min}ms, max: ${agg.syncMs.max}ms) [metric, not a gate]`
+      );
     }
   } finally {
     await browser.close();
@@ -491,6 +549,8 @@ async function runStartupBudget() {
       // all-features-disabled state; sync is report-only by design.
       syncMsMax: 10,
       cssRulesMax: 300,
+      readableCharsTarget: Math.round(1.45 * 1024 * 1024),
+      readableLimitPercentTarget: 70,
     },
     environment: {
       browser: `Chromium ${browser.version()}`,

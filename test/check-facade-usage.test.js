@@ -61,11 +61,12 @@ describe('check-facade-usage analysis', () => {
   test('baseline file exists and matches current ratchet ceilings', () => {
     const baseline = loadBaseline();
     expect(typeof baseline.total).toBe('number');
-    expect(baseline.total).toBe(45);
-    expect(baseline.byFacade.YouTubePlusDownload).toBe(13);
-    expect(baseline.byFacade.YouTubePlusMain).toBe(12);
-    expect(baseline.byFacade.YouTubePlusPlaylistSearch).toBe(9);
-    expect(baseline.byFacade.YouTubePlusSettingsHelpers).toBe(11);
+    // Every test-only member now lives behind U.exposeTestHooks (stripped from
+    // the release bundles), so no facade member is test-only any more.
+    expect(baseline.total).toBe(0);
+    expect(baseline.byFacade.YouTubePlusDownload).toBe(0);
+    expect(baseline.byFacade.YouTubePlusMain).toBe(0);
+    expect(baseline.byFacade.YouTubePlusSettingsHelpers).toBe(0);
   });
 
   test('script CLI exits 0 under standard execution', () => {
@@ -74,7 +75,7 @@ describe('check-facade-usage analysis', () => {
       encoding: 'utf8',
     });
     expect(out).toContain('Facade usage:');
-    expect(out).toContain('ceiling: 45');
+    expect(out).toContain('ceiling: 0');
   });
 
   test('script CLI --report prints breakdown by facade', () => {
@@ -84,7 +85,6 @@ describe('check-facade-usage analysis', () => {
     });
     expect(out).toContain('YouTubePlusDownload');
     expect(out).toContain('YouTubePlusMain');
-    expect(out).toContain('YouTubePlusPlaylistSearch');
     expect(out).toContain('YouTubePlusSettingsHelpers');
   });
 });

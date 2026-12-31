@@ -1,0 +1,22 @@
+/* thumbnail-hover $ Thumbnail hover preview */
+
+/* Ported from my-internet `websites/youtube.com.css`. YouTube dropped the
+   container's id, so the box is also matched by its place under the stable
+   `ytd-video-preview` tag; its generated class name is not relied on. The zoom
+   uses the standalone `scale` property on purpose: `transform` on these nodes is
+   owned by YouTube's preview positioning, so `transform: scale(...)` would move
+   the preview instead of just enlarging it. enhanced.js reads the zoom factor to
+   keep the enlarged box on screen. */
+:is(#video-preview-container, ytd-video-preview > div):has(#inline-preview-player) {
+  --yp-preview-zoom: 1.25;
+  border-radius: 1.2em;
+  overflow: hidden;
+  scale: 1;
+}
+
+:is(#video-preview-container, ytd-video-preview > div).yp-preview-zoomed:has(#inline-preview-player) {
+  scale: var(--yp-preview-zoom);
+  box-shadow: #0008 0 0 60px;
+}
+
+/* The zoom is played by enhanced.js through the motion engine, over the shared dim. */

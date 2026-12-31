@@ -105,8 +105,14 @@ describe('source package', () => {
     const mandatory = [
       '.github/workflows/ci.yml',
       'coverage-ratchet.json',
+      'code-ratchet.json',
+      'css-ratchet.json',
+      'duplicate-ratchet.json',
+      'facade-ratchet.json',
+      'tsconfig.scripts.json',
       'locales/en.json',
       'locales/ru.json',
+      'styles/bundles.json',
       'test/setup.js',
       'build.js',
       'build.order.json',
@@ -168,6 +174,25 @@ describe('source package', () => {
       const entry = byName.get(f.path);
       expect(entry).toBeTruthy();
       expect(sha256(/** @type {{ payload: Buffer }} */ (entry).payload)).toBe(f.sha256);
+    }
+  });
+
+  test('all configuration, schema, and ratchet files referenced by scripts are packaged', () => {
+    const { entries } = readZip(pack('configs.zip'));
+    const names = new Set(entries.map(e => e.name));
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    const scriptTexts = Object.values(pkg.scripts || {}).join(' ');
+    const jsonMatches = scriptTexts.match(/[A-Za-z0-9._-]+\.json/g) || [];
+    const expectedConfigs = new Set(jsonMatches.filter(f => fs.existsSync(path.join(ROOT, f))));
+    expectedConfigs.add('tsconfig.json');
+    expectedConfigs.add('tsconfig.scripts.json');
+    expectedConfigs.add('code-ratchet.json');
+    expectedConfigs.add('css-ratchet.json');
+    expectedConfigs.add('duplicate-ratchet.json');
+    expectedConfigs.add('facade-ratchet.json');
+    expectedConfigs.add('coverage-ratchet.json');
+    for (const config of expectedConfigs) {
+      expect(names.has(config)).toBe(true);
     }
   });
 

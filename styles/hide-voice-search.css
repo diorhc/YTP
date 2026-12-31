@@ -1,0 +1,6 @@
+/* hide-voice-search $ Hide the voice search button */
+
+/* No voice search button */
+#voice-search-button {
+  display: none !important;
+}

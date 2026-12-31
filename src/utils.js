@@ -1,172 +1,176 @@
-// YouTube+ utils.js - compatibility facade only.
-//
-// This file is a THIN compatibility layer. It exposes the
-// YouTube+ modules and a small set of compat shims under
-// `window.YouTubeUtils`, and runs the cross-cutting side effects that
-// have no better home.
-//
-// Owner modules live in their own files. Add new shared logic to the
-// correct owner, not here:
-//
-//   - logger.js                 -> logging
-//   - design-system.js          -> styles / StyleManager
-//   - i18n.js                   -> translation
-//   - safe-dom.js               -> safe HTML
-//   - settings-helpers.js       -> settings store
-//   - dom-cache.js              -> DOM query / wait / cache
-//   - mutation-coordinator.js   -> mutation lifecycle
-//   - event-delegation.js       -> delegated events
-//   - cleanup-manager.js        -> SPA-resource cleanup
-//   - performance.js            -> diagnostics / profiling
-//
-// utils.js (this file) is allowed to:
-//   1. Proxy to the owner modules (preferred).
-//   2. Expose back-compat aliases for properties that sit on
-//      `window.YouTubeUtils` and may be captured by reference at
-//      module load time, before the owner module is defined.
-//   3. Define local compat shims for utilities that have no owner
-//      yet (debounce, throttle, safeMerge, storage, etc.).
-//   4. Run cross-cutting side effects (navigation lifecycle, SPA
-//      cleanup, dev diagnostics) that no single owner covers.
-//
-// It is NOT allowed to:
-//   - Implement shared logic that belongs in an owner module.
-//   - Add new utilities here to avoid touching the owners.
+// `window.YouTubeUtils`: aliases for the modules that own the logic, helpers
+// without a better home (debounce, storage, formatting) and the page-wide
+// navigation events. Shared logic belongs in the owner module, not here.
 
 // @ts-check
 (function () {
   if (typeof window === 'undefined') return;
 
-  // ---------------------------------------------------------------------------
   // User configuration: YouTubePlusConfig
-  // ---------------------------------------------------------------------------
   // Provides a stable, frozen config object that users can override by
   // setting window.YouTubePlusConfig before the script loads. Read by
-  // performance.js, zoom.js, and createLogger below.
+  // zoom.js and createLogger below.
   if (!window.YouTubePlusConfig) {
     window.YouTubePlusConfig = Object.freeze({
       enabled: true,
-      downloaders: { y2mate: true, xbbuddy: true },
       debug: false,
-      performance: { sampleRate: 0.01 },
       communityWritesEnabled: true,
     });
   }
 
-  // ---------------------------------------------------------------------------
   // Scroll Manager: centralized debounced scroll listener registry
-  // ---------------------------------------------------------------------------
   // Provides addScrollListener / removeAllListeners so modules don't
   // each create their own debounced scroll handlers on the same element.
-  if (!window.YouTubePlusScrollManager) {
-    /** @type {Map<Element, { handler: EventListener, cleanup: Function }[]>} */
-    const scrollListeners = new Map();
+  // Kept off `window`: it is an internal helper with no module consumer, and a
+  // standalone global would also be inherited by the foreign host.
+  // @test-only:start
+  /** @type {Map<Element, { handler: EventListener, cleanup: Function }[]>} */
+  const scrollListeners = new Map();
+  /**
+   * @typedef {Object} ScrollManagerAPI
+   * @property {(target: Element, callback: Function, opts?: { debounce?: number, runInitial?: boolean }) => () => void} addScrollListener - Add a debounced scroll listener
+   * @property {(target: Element) => void} removeAllListeners - Remove all scroll listeners for a target
+   * @property {() => number} size - Diagnostic count of live registrations
+   */
+  /** @type {ScrollManagerAPI} */
+  const scrollManager = {
     /**
-     * @typedef {Object} ScrollManagerAPI
-     * @property {(target: Element, callback: Function, opts?: { debounce?: number, runInitial?: boolean }) => () => void} addScrollListener - Add a debounced scroll listener
-     * @property {(target: Element) => void} removeAllListeners - Remove all scroll listeners for a target
+     * Add a debounced scroll listener to an element.
+     * @param {Element} target - DOM element to listen on
+     * @param {Function} callback - Scroll handler
+     * @param {{ debounce?: number, runInitial?: boolean }} [opts={}]
+     * @returns {() => void} Cleanup function to remove the listener
      */
-    /** @type {ScrollManagerAPI} */
-    window.YouTubePlusScrollManager = {
-      /**
-       * Add a debounced scroll listener to an element.
-       * @param {Element} target - DOM element to listen on
-       * @param {Function} callback - Scroll handler
-       * @param {{ debounce?: number, runInitial?: boolean }} [opts={}] - Options
-       * @returns {() => void} Cleanup function to remove the listener
-       */
-      addScrollListener(
-        /** @type {Element} */ target,
-        /** @type {Function} */ callback,
-        /** @type {Record<string, unknown>} */ opts = {}
-      ) {
-        const debounceMs = /** @type {number} */ (opts.debounce) || 100;
-        /** @type {ReturnType<typeof setTimeout>|null} */
-        let timer = null;
-        const handler = () => {
-          if (timer) clearTimeout(timer);
-          timer = setTimeout(() => callback(), debounceMs);
-        };
-        // Keep the managed registration key: the returned disposer must
-        // release BOTH bookkeepings (CleanupManager entry AND the Map entry
-        // below), otherwise detached DOM targets linger in the registry.
-        const managedKey = /** @type {symbol | null} */ (
-          registerListenerSafe(target, 'scroll', handler, { passive: true })
-        );
-        if (!scrollListeners.has(target)) scrollListeners.set(target, []);
-        /** @type {{ handler: EventListener, cleanup: Function }[]} */ (
-          scrollListeners.get(target)
-        );
-        const bucket = /** @type {{ handler: EventListener, cleanup: Function }[]} */ (
-          scrollListeners.get(target)
-        );
-        const entry = {
-          handler,
-          cleanup: () => {
-            target.removeEventListener('scroll', handler);
-            if (timer) {
-              clearTimeout(timer);
-              timer = null;
-            }
-            if (managedKey && window.YouTubePlusCleanupManager?.unregisterListener) {
-              window.YouTubePlusCleanupManager.unregisterListener(managedKey);
-            }
-            // Remove this entry and drop the empty bucket: a detached
-            // root must not linger in the registry.
-            const list = scrollListeners.get(target);
-            if (list) {
-              const idx = list.indexOf(entry);
-              if (idx !== -1) list.splice(idx, 1);
-              if (list.length === 0) scrollListeners.delete(target);
-            }
-          },
-        };
-        bucket.push(entry);
-        if (opts.runInitial) callback();
-        return entry.cleanup;
-      },
-      /**
-       * Remove all scroll listeners for a given element.
-       * @param {Element} target - DOM element to clean up
-       */
-      removeAllListeners(/** @type {Element} */ target) {
-        const entries = scrollListeners.get(target);
-        if (!entries) return;
-        // Iterate a snapshot: each cleanup() splices its own entry out
-        // of the live bucket (single-handler cleanup never removes neighbours,
-        // and mutation during iteration must not skip elements).
-        for (const e of [...entries]) e.cleanup();
-      },
-      /**
-       * Diagnostic count of live scroll registrations (test/audit support).
-       * @returns {number}
-       */
-      size() {
-        let n = 0;
-        for (const list of scrollListeners.values()) n += list.length;
-        return n;
-      },
-    };
-  }
+    addScrollListener(
+      /** @type {Element} */ target,
+      /** @type {Function} */ callback,
+      /** @type {Record<string, unknown>} */ opts = {}
+    ) {
+      const debounceMs = /** @type {number} */ (opts.debounce) || 100;
+      /** @type {ReturnType<typeof setTimeout>|null} */
+      let timer = null;
+      const handler = () => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => callback(), debounceMs);
+      };
+      // Keep the managed registration key: the returned disposer must
+      // release BOTH bookkeepings (CleanupManager entry AND the Map entry
+      // below), otherwise detached DOM targets linger in the registry.
+      const managedKey = /** @type {symbol | null} */ (
+        registerListenerSafe(target, 'scroll', handler, { passive: true })
+      );
+      if (!scrollListeners.has(target)) scrollListeners.set(target, []);
+      /** @type {{ handler: EventListener, cleanup: Function }[]} */ (scrollListeners.get(target));
+      const bucket = /** @type {{ handler: EventListener, cleanup: Function }[]} */ (
+        scrollListeners.get(target)
+      );
+      const entry = {
+        handler,
+        cleanup: () => {
+          target.removeEventListener('scroll', handler);
+          if (timer) {
+            clearTimeout(timer);
+            timer = null;
+          }
+          if (managedKey && window.YouTubePlusCleanupManager?.unregisterListener) {
+            window.YouTubePlusCleanupManager.unregisterListener(managedKey);
+          }
+          // Remove this entry and drop the empty bucket: a detached
+          // root must not linger in the registry.
+          const list = scrollListeners.get(target);
+          if (list) {
+            const idx = list.indexOf(entry);
+            if (idx !== -1) list.splice(idx, 1);
+            if (list.length === 0) scrollListeners.delete(target);
+          }
+        },
+      };
+      bucket.push(entry);
+      if (opts.runInitial) callback();
+      return entry.cleanup;
+    },
+    /**
+     * Remove all scroll listeners for a given element.
+     * @param {Element} target - DOM element to clean up
+     */
+    removeAllListeners(/** @type {Element} */ target) {
+      const entries = scrollListeners.get(target);
+      if (!entries) return;
+      // Iterate a snapshot: each cleanup() splices its own entry out
+      // of the live bucket (single-handler cleanup never removes neighbours,
+      // and mutation during iteration must not skip elements).
+      for (const e of [...entries]) e.cleanup();
+    },
+    /**
+     * Diagnostic count of live scroll registrations (test/audit support).
+     * @returns {number}
+     */
+    size() {
+      let n = 0;
+      for (const list of scrollListeners.values()) n += list.length;
+      return n;
+    },
+  };
+  // @test-only:end
 
-  // ---------------------------------------------------------------------------
   // Settings modal detection: shared across modules
-  // ---------------------------------------------------------------------------
   if (typeof window.YouTubeUtils === 'undefined')
     window.YouTubeUtils = /** @type {YouTubeUtils} */ ({});
   const _U = window.YouTubeUtils;
+  // @test-only:start
+  _U.ScrollManager = scrollManager;
+  // @test-only:end
   _U.isSettingsModalOpen = () => Boolean(document.querySelector('.yp-settings-modal'));
 
-  // ---------------------------------------------------------------------------
   // Route-matching primitives: shared across modules
-  // ---------------------------------------------------------------------------
   _U.isYouTubeDomain = () => {
     const host = window.location.hostname || '';
     return /(^|\.)youtube\.com$/.test(host) && host !== 'music.youtube.com';
   };
-  _U.isWatchRoute = () => window.location.pathname === '/watch';
+  const LIVE_VIDEO_PATH = /^\/live\/[\w-]{11}(?:\/|$)/;
+  const CHANNEL_LIVE_PATH = /^\/(?:@[^/]+|(?:channel|c|user)\/[^/]+)\/live\/?$/;
+
+  /**
+   * `/@channel/live` plays the channel's current stream and keeps its address.
+   * With no stream on air the same address shows the channel, so only the watch
+   * page in front can tell, and it also holds the video id.
+   * @returns {string} the id, or '' when the page is not such a stream
+   */
+  const getChannelLiveVideoId = () => {
+    if (!CHANNEL_LIVE_PATH.test(window.location.pathname || '')) return '';
+    const watch = document.querySelector('ytd-watch-flexy[video-id]:not([hidden])');
+    const id = watch?.getAttribute('video-id') || '';
+    return /^[\w-]{11}$/.test(id) ? id : '';
+  };
+
+  /**
+   * A watch page whose address is not `/watch`.
+   * @returns {boolean}
+   */
+  _U.isLiveWatchRoute = () =>
+    LIVE_VIDEO_PATH.test(window.location.pathname || '') || Boolean(getChannelLiveVideoId());
+  _U.isWatchRoute = () => window.location.pathname === '/watch' || _U.isLiveWatchRoute();
   _U.isShortsRoute = () => window.location.pathname.startsWith('/shorts');
+  /**
+   * The player of the Shorts page. YouTube keeps the hidden watch player in the
+   * page there, and it comes first in document order.
+   * @returns {HTMLElement | null} null on every other route
+   */
+  _U.getShortsPlayer = () => (_U.isShortsRoute() ? document.getElementById('shorts-player') : null);
+  /**
+   * The short on screen: the one the player sits in. YouTube marks it with
+   * `is-active` only in some versions of the page, and one version has no
+   * element per short: there it is the whole Shorts page.
+   * @returns {Element | null} null on every other route
+   */
+  _U.getShortsReel = () =>
+    _U.isShortsRoute()
+      ? _U.getShortsPlayer()?.closest('ytd-reel-video-renderer') ||
+        document.querySelector('ytd-reel-video-renderer[is-active]') ||
+        document.querySelector('ytd-shorts')
+      : null;
   _U.isChannelRoute = () => {
+    if (_U.isLiveWatchRoute()) return false;
     const p = window.location.pathname || '';
     return (
       p.startsWith('/channel/') ||
@@ -188,7 +192,7 @@
     if (_U.isMusicDomain()) return 'music';
     if (_U.isStudioDomain()) return 'studio';
     const p = window.location.pathname || '/';
-    if (p === '/watch') return 'watch';
+    if (_U.isWatchRoute()) return 'watch';
     if (p.startsWith('/shorts')) return 'shorts';
     if (p === '/') return 'home';
     if (p === '/results') return 'search';
@@ -198,9 +202,7 @@
     return 'other';
   };
 
-  // ---------------------------------------------------------------------------
   // Route-matching factory: replaces per-module isRelevantRoute() duplicates
-  // ---------------------------------------------------------------------------
   /**
    * Creates a route-checking function based on the provided route flags.
    * @param {{ watch?: boolean, shorts?: boolean, channel?: boolean, domain?: boolean, settingsModal?: boolean }} options
@@ -225,9 +227,7 @@
     };
   };
 
-  // ---------------------------------------------------------------------------
   // Shared withErrorBoundary shim: replaces per-module duplication
-  // ---------------------------------------------------------------------------
   /**
    * Returns a withErrorBoundary wrapper bound to the given module name.
    * Falls back to a try/catch shim when the error boundary isn't loaded.
@@ -276,9 +276,7 @@
     return wrapper;
   };
 
-  // ---------------------------------------------------------------------------
   // Non-critical error logging: replaces bare "Non-critical, suppressed" catches
-  // ---------------------------------------------------------------------------
   /**
    * Normalizes any suppressed value into a real Error, keeping Error
    * identity strings/objects/undefined become Errors with a
@@ -307,34 +305,44 @@
    * @param {string} [message]
    */
   _U.logSuppressed = (error, module, message) => {
-    try {
-      const eb = window.YouTubePlusErrorBoundary;
-      if (eb?.logError) {
-        const err = _U.normalizeSuppressedError(error);
-        eb.logError(err, {
-          module,
-          message: message || 'Non-critical, suppressed',
-          // Expected errors are routine; the boundary logs them at debug level.
-          level: 'debug',
-        });
-      }
-    } catch (_e) {
-      /* never break error reporting */
+    const eb = window.YouTubePlusErrorBoundary;
+    if (eb?.logError) {
+      const err = _U.normalizeSuppressedError(error);
+      eb.logError(err, {
+        module,
+        message: message || 'Non-critical, suppressed',
+        // Expected errors are routine; the boundary logs them at debug level.
+        level: 'debug',
+      });
     }
   };
 
-  // ---------------------------------------------------------------------------
+  /**
+   * Builds the `(error, label?)` suppressor bound to a module name. Modules
+   * take their `logS` from here instead of re-implementing the wrapper, so
+   * the original Error still reaches the boundary unchanged. The sink is
+   * resolved per call, and the window alias keeps it reachable when a caller
+   * holds a trimmed `YouTubeUtils` replacement.
+   * @param {string} moduleName
+   * @returns {(error: unknown, label?: string) => void}
+   */
+  const makeLogS = moduleName => {
+    const defaultLabel = moduleName || 'Utils';
+    return (error, label) => {
+      window.YouTubeUtils?.logSuppressed?.(error, label || defaultLabel);
+    };
+  };
+  _U.makeLogS = makeLogS;
+  window.YouTubePlusMakeLogS = makeLogS;
+
   // YouTubePlus* naming aliases: backward-compat bridges
-  // ---------------------------------------------------------------------------
   // New code should use the YouTubePlus* names; the short names are kept as
   // aliases so existing consumers keep working during the migration.
   if (typeof window !== 'undefined') {
     if (!window.YouTubePlusUtils) window.YouTubePlusUtils = window.YouTubeUtils;
   }
 
-  // ---------------------------------------------------------------------------
   // Log and error routing: owner logger.js
-  // ---------------------------------------------------------------------------
   // All log calls go through YouTubePlusLogger. utils.js does not own
   // any logging policy of its own.
 
@@ -374,9 +382,7 @@
     emitCoreLog('warn', module, 'Error details', errorDetails);
   };
 
-  // ---------------------------------------------------------------------------
   // Thin proxies to the owner modules
-  // ---------------------------------------------------------------------------
   // Each proxy below is a small wrapper that defers to its owner
   // module. The wrapper exists so the global is defined even if that
   // module is not yet loaded (utils.js loads first in build order);
@@ -457,10 +463,15 @@
   };
 
   // -- Safe HTML (owner: safe-dom.js) -------------------------------------
-  /** @param {string} html */
+  /**
+   * Escape plain text for an HTML context when safe-dom is unavailable, instead
+   * of handing back an unescaped string that a caller may insert as markup.
+   * @param {string} html
+   * @returns {string}
+   */
   const createHTML = html => {
     if (window.YouTubeSafeDOM?.createHTML) return window.YouTubeSafeDOM.createHTML(html);
-    return String(html ?? '');
+    return escapeHTML(html);
   };
   /**
    * @param {Element} element
@@ -481,34 +492,72 @@
     return window.YouTubeSafeDOM?.sanitizeHTML?.(html) ?? '';
   };
   /**
-   * Quote-safe HTML escaper used when `YouTubeSafeDOM.escapeHTML` is
-   * unavailable (and by modules that interpolate values into quoted
-   * attributes). Escapes a strict superset of the DOM-based
-   * escaper (`& < > " '`); the extra quote entities are required
-   * because consumer templates place the result inside `attr="..."`.
+   * Escape plain text for an HTML or quoted-attribute context. Prefers
+   * `YouTubeSafeDOM.escapeHTML`; the inline escaper keeps the quote entities
+   * consumer templates rely on when safe-dom is unavailable.
    * @param {unknown} input
    * @returns {string}
    */
-  const escapeHTML = input =>
-    typeof input === 'string'
-      ? input
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;')
-          .replace(/'/g, '&#39;')
-      : '';
+  const escapeHTML = input => {
+    if (typeof input !== 'string') return '';
+    const dom = window.YouTubeSafeDOM;
+    if (dom?.escapeHTML) return dom.escapeHTML(input);
+    return input
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  };
+
+  // -- Shared SVG icon set -------------------------------------------------
+  // One stroke family for glyph-free UI: 16px, 2px stroke (the project
+  // majority), currentColor, aria-hidden. Screen readers read the owning
+  // control's aria-label. `heart` is filled so the accent colour reads.
+  const ICON_PATHS = Object.freeze({
+    close: '<path d="M18 6 6 18M6 6l12 12"/>',
+    edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    history: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    comment:
+      '<path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7A8.4 8.4 0 0 1 4 11.5 8.5 8.5 0 0 1 12.5 3 8.5 8.5 0 0 1 21 11.5Z"/>',
+    chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+    chevronRight: '<path d="m9 18 6-6-6-6"/>',
+    arrowLeft: '<path d="M20 12H4M10 6l-6 6 6 6"/>',
+    arrowRight: '<path d="M4 12h16M14 6l6 6-6 6"/>',
+    arrowUp: '<path d="M12 20V4M6 10l6-6 6 6"/>',
+    arrowDown: '<path d="M12 4v16M6 14l6 6 6-6"/>',
+    volumeOff: '<path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="m22 9-6 6M16 9l6 6"/>',
+    volumeOn:
+      '<path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
+    heart:
+      '<path fill="currentColor" stroke="none" d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78Z"/>',
+  });
+
+  /**
+   * Render one icon from the shared set as inline SVG markup.
+   * @param {keyof typeof ICON_PATHS | string} name
+   * @param {number} [size]
+   * @returns {string}
+   */
+  const renderIcon = (name, size = 16) => {
+    const body = ICON_PATHS[/** @type {keyof typeof ICON_PATHS} */ (name)];
+    if (!body) return '';
+    const px = Number.isFinite(size) ? size : 16;
+    return `<svg class="yp-icon yp-icon-${name}" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
+  };
 
   // -- Confirm dialog replacement for native confirm() ----
-  // Own focus-trapped dialog instead of the page-blocking native confirm().
-  // The message is rendered through textContent, never interpolated into HTML.
+  // A modal <dialog>: the browser owns the top layer, Escape, inertness and
+  // focus restoration, so none of that is re-implemented here. The message is
+  // set through textContent, never interpolated into HTML.
   const CONFIRM_DIALOG_CSS = `
-    .yp-confirm-backdrop{position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;}
-    .yp-confirm-dialog{background:#212121;color:#f1f1f1;border:1px solid rgba(255,255,255,.16);border-radius:16px;padding:20px 22px;max-width:340px;box-shadow:0 12px 40px rgba(0,0,0,.5);font-family:Roboto,Arial,sans-serif;font-size:14px;line-height:1.4;}
-    .yp-confirm-message{margin:0 0 16px;white-space:pre-line;word-break:break-word;}
-    .yp-confirm-actions{display:flex;gap:10px;justify-content:flex-end;}
-    .yp-confirm-actions button{min-width:88px;padding:9px 14px;border-radius:18px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);color:inherit;font:inherit;cursor:pointer;}
-    .yp-confirm-actions .yp-confirm-confirm{background:#f1f1f1;color:#0f0f0f;border-color:transparent;}
+    dialog.yp-confirm-dialog{border:0;background:transparent;padding:0;width:100%;max-width:340px;color:var(--yp-text-1);font-family:Roboto,Arial,sans-serif;font-size:var(--yp-fs-md);line-height:1.4;}
+    dialog.yp-confirm-dialog::backdrop{background:var(--yp-scrim);}
+    .yp-confirm-surface{padding:var(--yp-s-5);border-radius:var(--yp-r-lg);}
+    .yp-confirm-message{margin:0 0 var(--yp-s-4);white-space:pre-line;word-break:break-word;}
+    .yp-confirm-actions{display:flex;gap:var(--yp-s-3);justify-content:flex-end;}
+    .yp-confirm-actions button{min-width:88px;padding:var(--yp-s-2) var(--yp-s-4);border-radius:var(--yp-r-pill);border:1px solid var(--yp-line-2);background:var(--yp-fill-2);color:inherit;font:inherit;cursor:pointer;}
+    .yp-confirm-actions .yp-confirm-confirm{background:var(--yp-text-1);color:var(--yp-mat-thick-bg);border-color:transparent;}
   `;
 
   const ensureConfirmDialogStyles = () => {
@@ -522,8 +571,7 @@
   /**
    * Ask the user a destructive-action question. Resolves `true` only when the
    * user activates the confirm button; Escape, the backdrop and the cancel
-   * button resolve `false`. Focus is trapped inside the dialog and restored
-   * to the trigger element afterwards.
+   * button resolve `false`. The browser restores focus to the trigger.
    * @param {{ message: string, confirmLabel?: string, cancelLabel?: string }} [options]
    * @returns {Promise<boolean>}
    */
@@ -543,13 +591,8 @@
         return translated && translated !== key ? translated : fallback;
       };
 
-      const backdrop = document.createElement('div');
-      backdrop.className = 'yp-confirm-backdrop';
-      const dialog = document.createElement('div');
+      const dialog = document.createElement('dialog');
       dialog.className = 'yp-confirm-dialog';
-      dialog.setAttribute('role', 'dialog');
-      dialog.setAttribute('aria-modal', 'true');
-      dialog.tabIndex = -1;
 
       const messageEl = document.createElement('p');
       messageEl.className = 'yp-confirm-message';
@@ -566,65 +609,79 @@
       confirmBtn.textContent = labelOf(options.confirmLabel, 'confirm', 'Confirm');
       actions.appendChild(cancelBtn);
       actions.appendChild(confirmBtn);
-      dialog.appendChild(messageEl);
-      dialog.appendChild(actions);
-      backdrop.appendChild(dialog);
-      document.body.appendChild(backdrop);
+      // The dialog is padding-free so a click on ::backdrop has target === dialog.
+      // Padding lives on this surface, which also owns the material.
+      const surface = document.createElement('div');
+      surface.className = 'yp-mat-thick yp-confirm-surface';
+      surface.appendChild(messageEl);
+      surface.appendChild(actions);
+      dialog.appendChild(surface);
+      document.body.appendChild(dialog);
 
-      const restoreFocusEl =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      const controller = new AbortController();
       /** @type {boolean} */
-      let settled = false;
-      const finish = (/** @type {boolean} */ result) => {
-        if (settled) return;
-        settled = true;
-        controller.abort();
-        backdrop.remove();
-        if (restoreFocusEl && typeof restoreFocusEl.focus === 'function') {
-          try {
-            restoreFocusEl.focus();
-          } catch (_e) {
-            /* detached focus target */
-          }
-        }
-        resolve(result);
-      };
-      const onDialogKeydown = /** @param {KeyboardEvent} e */ e => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          finish(false);
-          return;
-        }
-        if (
-          e.key === 'Tab' &&
-          (e.target === dialog || dialog.contains(/** @type {Node} */ (e.target)))
-        ) {
-          e.preventDefault();
-          const next = document.activeElement === confirmBtn ? cancelBtn : confirmBtn;
-          next.focus();
-        }
-      };
-      dialog.addEventListener('keydown', onDialogKeydown, { signal: controller.signal });
-      document.addEventListener(
-        'keydown',
-        /** @param {KeyboardEvent} e */ e => {
-          if (e.key === 'Escape') finish(false);
+      let confirmed = false;
+      // Escape and the backdrop both close the dialog; `close` is the single
+      // exit, so the promise cannot settle twice.
+      dialog.addEventListener(
+        'close',
+        () => {
+          dialog.remove();
+          resolve(confirmed);
         },
-        { signal: controller.signal }
+        { once: true }
       );
-      cancelBtn.addEventListener('click', () => finish(false), { signal: controller.signal });
-      confirmBtn.addEventListener('click', () => finish(true), { signal: controller.signal });
-      backdrop.addEventListener(
-        'click',
-        e => {
-          if (e.target === backdrop) finish(false);
-        },
-        { signal: controller.signal }
-      );
+      const dismiss = () => {
+        const motion = window.YouTubePlusMotion;
+        if (motion?.dismiss) motion.dismiss(dialog);
+        else dialog.close();
+      };
+      dialog.addEventListener('cancel', e => window.YouTubePlusMotion?.dismiss?.(dialog, e));
+      cancelBtn.addEventListener('click', dismiss);
+      confirmBtn.addEventListener('click', () => {
+        confirmed = true;
+        dismiss();
+      });
+      // A click that lands on the dialog element itself is a click on ::backdrop.
+      dialog.addEventListener('click', e => {
+        if (e.target === dialog) dismiss();
+      });
 
+      dialog.showModal();
+      window.YouTubePlusMotion?.enter(dialog, 'modal');
       cancelBtn.focus();
     });
+
+  // The browser closes a modal dialog on Escape after the key event. YouTube
+  // listens for the same key further out and would close its miniplayer too, so
+  // the event ends here: past the dialog, short of the document.
+  /** @param {Event} e */
+  const keepEscapeInDialog = e => {
+    if (/** @type {KeyboardEvent} */ (e).key !== 'Escape') return;
+    if (document.querySelector('dialog[open][class*="yp-"]')) {
+      e.stopPropagation();
+    }
+  };
+  const listenForDialogEscape = () => {
+    window.YouTubePlusCleanupManager?.registerListener?.(
+      document.documentElement,
+      'keydown',
+      keepEscapeInDialog,
+      undefined,
+      true
+    );
+  };
+  // At document start the root element is not yet the one that stays.
+  if (document.readyState === 'loading') {
+    window.YouTubePlusCleanupManager?.registerListener?.(
+      document,
+      'DOMContentLoaded',
+      listenForDialogEscape,
+      { once: true },
+      true
+    );
+  } else {
+    listenForDialogEscape();
+  }
 
   // -- Settings (owner: settings-helpers.js) ------------------------------
   // SETTINGS_KEY is the storage key. It is exposed for the
@@ -702,9 +759,7 @@
     return null;
   };
 
-  // ---------------------------------------------------------------------------
   // Local compat shims
-  // ---------------------------------------------------------------------------
   // Kept here because no owner module defines them and existing modules
   // capture references at load time. They are NOT a destination for new
   // shared logic - promote them to an owner module if they grow.
@@ -798,7 +853,12 @@
   const isWatchPage = urlLike => {
     try {
       const url = new URL(urlLike || window.location.href);
-      return url.pathname === '/watch' || url.pathname.startsWith('/watch/');
+      if (url.href === window.location.href && _U.isLiveWatchRoute()) return true;
+      return (
+        url.pathname === '/watch' ||
+        url.pathname.startsWith('/watch/') ||
+        LIVE_VIDEO_PATH.test(url.pathname)
+      );
     } catch (_e) {
       // malformed URL
       return false;
@@ -826,6 +886,7 @@
   const isChannelPage = urlLike => {
     try {
       const url = new URL(urlLike || window.location.href);
+      if (url.href === window.location.href && _U.isLiveWatchRoute()) return false;
       const path = url.pathname || '';
       return (
         path.startsWith('/@') ||
@@ -953,105 +1014,207 @@
     },
   };
 
-  // ---------------------------------------------------------------------------
-  // Diagnostics: thin back-compat proxy. Owner performance.js
-  // (ObserverRegistry + window.__ytpDiagnostics live there now). Kept here as
-  // a lazy getter since performance.js loads after utils.js in build order;
-  // zoom.js / enhanced.js still call `U.ObserverRegistry?.track?.()`.
-  // ---------------------------------------------------------------------------
-  if (!Object.getOwnPropertyDescriptor(_U, 'ObserverRegistry')) {
-    Object.defineProperty(_U, 'ObserverRegistry', {
-      get() {
-        return window.YouTubePerformance?.ObserverRegistry;
-      },
-      configurable: true,
-      enumerable: true,
-    });
-  }
-
-  // ---------------------------------------------------------------------------
-  // Navigation & history change notification
-  // ---------------------------------------------------------------------------
-  // Emits 'yp-history-navigate' on URL transitions.
-  // Guarded to install once per session.
-
+  // Navigation: the single source of SPA lifecycle events
+  // YouTube spreads a page transition across several events (yt-navigate-start,
+  // yt-navigate-finish, yt-page-data-updated, popstate, Navigation API). Only
+  // this module subscribes to them; everything else reads the single
+  // 'yp-navigate' event it re-emits with
+  //   { phase: 'start' | 'finish', route, href, videoId }
+  // 'finish' is emitted from a render-complete signal (yt-navigate-finish or
+  // yt-page-data-updated); popstate and the Navigation API only arm a fallback
+  // timer, because they fire before YouTube has drawn the new page.
+  // 'yp-history-navigate' stays as the compatibility alias for 'finish'.
+  // Installed once per page session.
+  const NAV_EVENT = 'yp-navigate';
+  const HISTORY_EVENT = 'yp-history-navigate';
   const HISTORY_KEYS_SYM = Symbol.for('ytp_history_keys');
 
   const installHistoryNavigation = () => {
     window.__ytp_history_wrapped = true;
 
-    const cm = window.YouTubePlusCleanupManager;
-    const historyKeys = /** @type {Record<symbol, symbol[] | undefined>} */ (
-      /** @type {unknown} */ (window)
-    );
-    if (Array.isArray(historyKeys[HISTORY_KEYS_SYM])) {
-      const prevKeys = /** @type {symbol[]} */ (historyKeys[HISTORY_KEYS_SYM]);
-      for (const k of prevKeys) {
-        cm?.unregisterListener?.(k);
+    const host =
+      /** @type {Record<symbol, Array<[EventTarget, string, EventListener]> | undefined>} */ (
+        /** @type {unknown} */ (window)
+      );
+    if (Array.isArray(host[HISTORY_KEYS_SYM])) {
+      for (const [target, type, fn] of host[HISTORY_KEYS_SYM]) {
+        target.removeEventListener(type, fn);
       }
     }
 
-    /** @type {symbol[]} */
-    const keys = [];
-    historyKeys[HISTORY_KEYS_SYM] = keys;
+    /** @type {Array<[EventTarget, string, EventListener]>} */
+    const registered = [];
+    host[HISTORY_KEYS_SYM] = registered;
 
-    let lastEmittedHref = '';
+    // One transition emits at most one 'start' and one 'finish', however many
+    // source events YouTube fires for it.
+    let started = false;
+    let lastFinishPage = '';
+    /** @type {ReturnType<typeof setTimeout> | number | null} */
+    let finishFallbackTimer = null;
 
     /**
-     * @param {'navigate' | 'popstate'} type
+     * @param {'start' | 'finish'} phase
      */
-    const emitHistoryNavigate = type => {
-      const currentHref = typeof location !== 'undefined' ? location.href : '';
-      if (currentHref && currentHref === lastEmittedHref) return;
-      lastEmittedHref = currentHref;
-      window.dispatchEvent(
-        new CustomEvent('yp-history-navigate', {
-          detail: { type },
-        })
-      );
+    const emit = phase => {
+      const href = typeof location !== 'undefined' ? location.href : '';
+      /** @type {YouTubePlusNavigateDetail} */
+      const detail = { phase, route: _U.getRoute(), href, videoId: _U.getVideoIdFromLocation() };
+      window.dispatchEvent(new CustomEvent(NAV_EVENT, { detail }));
     };
 
+    /** @param {'navigate' | 'popstate'} type */
+    const emitHistory = type => {
+      window.dispatchEvent(new CustomEvent(HISTORY_EVENT, { detail: { type, phase: 'finish' } }));
+    };
+
+    // The player of `/@channel/live` can get its video after the last lifecycle
+    // event, and nothing else would announce the watch page then.
+    /** @type {MutationObserver | null} */
+    let liveWatchObserver = null;
+    const stopLiveWatchWait = () => {
+      liveWatchObserver?.disconnect();
+      liveWatchObserver = null;
+    };
+    const waitForLiveWatch = () => {
+      stopLiveWatchWait();
+      if (!CHANNEL_LIVE_PATH.test(window.location.pathname) || _U.isWatchRoute()) return;
+      liveWatchObserver = new MutationObserver(() => {
+        if (_U.isWatchRoute()) onFinish('navigate');
+      });
+      liveWatchObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['video-id', 'hidden'],
+        subtree: true,
+      });
+    };
+
+    const clearFinishFallback = () => {
+      if (finishFallbackTimer !== null) {
+        _U.cleanupManager?.clearTimeout?.(finishFallbackTimer);
+        finishFallbackTimer = null;
+      }
+    };
+
+    const onStart = () => {
+      // The guard runs before the sweep: a bubbling start must not clean the
+      // manager twice, and only the first start of a transition may sweep.
+      if (started) return;
+      started = true;
+      clearFinishFallback();
+      stopLiveWatchWait();
+      _U.cleanupManager?.cleanup?.();
+      // A transition begins: its finish must be emitted even when the URL is
+      // the one that was already shown (a re-navigation to the same video).
+      lastFinishPage = '';
+      emit('start');
+    };
+
+    /** @param {'navigate' | 'popstate'} [type] */
+    const onFinish = (type = 'navigate') => {
+      // A real lifecycle event for this transition cancels the fallback so it
+      // cannot emit a second finish.
+      clearFinishFallback();
+      const href = typeof location !== 'undefined' ? location.href : '';
+      // The route is part of the key: `/@channel/live` becomes a watch page only
+      // once the player has its video.
+      const page = `${_U.getRoute()} ${href}`;
+      if (href && page === lastFinishPage) return;
+      lastFinishPage = page;
+      started = false;
+      emit('finish');
+      emitHistory(type);
+      waitForLiveWatch();
+    };
+
+    /**
+     * Fallback finish for sources that signal a URL change before YouTube has
+     * drawn the page (popstate, Navigation API). Mounting features now would
+     * target a stale DOM, so wait briefly for a real lifecycle event and finish
+     * only if none arrives for this transition.
+     * @param {'navigate' | 'popstate'} type
+     */
+    const scheduleFinishFallback = (/** @type {'navigate' | 'popstate'} */ type) => {
+      clearFinishFallback();
+      finishFallbackTimer =
+        _U.cleanupManager?.timeout?.(() => {
+          finishFallbackTimer = null;
+          onFinish(type);
+        }, 1500) ?? null;
+    };
+
+    /**
+     * Attached natively, not through the CleanupManager: the dispatcher is
+     * boot-layer infrastructure that must survive the per-navigation sweep and
+     * cannot depend on the manager being installed when utils.js loads.
+     * @param {EventTarget} target
+     * @param {string} type
+     * @param {EventListener} fn
+     */
+    const listen = (target, type, fn) => {
+      target.addEventListener(type, fn, { passive: true });
+      registered.push([target, type, fn]);
+    };
+
+    // YouTube lifecycle events bubble to document, so a document listener is
+    // enough; the start guard keeps a bubbling start from sweeping twice, and
+    // the window listener is kept for sources that only reach the window.
+    listen(document, 'yt-navigate-start', () => onStart());
+    listen(window, 'yt-navigate-start', () => onStart());
+    listen(document, 'yt-navigate-finish', () => onFinish('navigate'));
+    listen(window, 'yt-navigate-finish', () => onFinish('navigate'));
+    listen(document, 'yt-page-data-updated', () => onFinish('navigate'));
+    listen(window, 'popstate', () => scheduleFinishFallback('popstate'));
     if (typeof window !== 'undefined' && 'navigation' in window && window.navigation) {
-      const k = cm?.registerListener(
-        /** @type {EventTarget} */ (window.navigation),
-        'navigatesuccess',
-        () => emitHistoryNavigate('navigate'),
-        undefined,
-        true
+      listen(/** @type {EventTarget} */ (window.navigation), 'navigatesuccess', () =>
+        scheduleFinishFallback('navigate')
       );
-      if (k) keys.push(k);
-    }
-    if (typeof document !== 'undefined') {
-      const k = cm?.registerListener(
-        document,
-        'yt-navigate-finish',
-        () => emitHistoryNavigate('navigate'),
-        undefined,
-        true
-      );
-      if (k) keys.push(k);
-    }
-    if (typeof window !== 'undefined') {
-      const k1 = cm?.registerListener(
-        window,
-        'yt-navigate-finish',
-        () => emitHistoryNavigate('navigate'),
-        undefined,
-        true
-      );
-      if (k1) keys.push(k1);
-      const k2 = cm?.registerListener(
-        window,
-        'popstate',
-        () => emitHistoryNavigate('popstate'),
-        undefined,
-        true
-      );
-      if (k2) keys.push(k2);
     }
   };
 
   if (!window.__ytp_history_wrapped) installHistoryNavigation();
+
+  /**
+   * Phase-filtered listener for the 'yp-navigate' event, shared by
+   * `U.onNavigate` and the feature-scope `ctx.onNavigate`. `phase: 'all'`
+   * passes every phase.
+   * @param {(detail: YouTubePlusNavigateDetail) => void} fn
+   * @param {string} phase
+   * @returns {EventListener}
+   */
+  _U.navListener = (fn, phase) =>
+    /** @type {EventListener} */ (
+      event => {
+        const detail = /** @type {YouTubePlusNavigateDetail | undefined} */ (
+          /** @type {CustomEvent} */ (event).detail
+        );
+        if (phase !== 'all' && detail?.phase !== phase) return;
+        fn(/** @type {YouTubePlusNavigateDetail} */ (detail));
+      }
+    );
+
+  /**
+   * Subscribe to SPA navigation phases. `phase` is 'start' (the page is being
+   * left, the URL may not have changed yet) or 'finish' (the URL changed and
+   * the page data is ready), and defaults to 'finish'. `scope: 'session'`
+   * keeps the subscription for the page lifetime instead of one navigation.
+   * Returns an idempotent unsubscribe.
+   * @param {(detail: YouTubePlusNavigateDetail) => void} fn
+   * @param {{ phase?: 'start' | 'finish' | 'all', scope?: 'page' | 'session' }} [opts]
+   * @returns {() => void}
+   */
+  _U.onNavigate = (fn, opts = {}) => {
+    if (typeof fn !== 'function') return () => {};
+    const key = _U.cleanupManager?.registerListener?.(
+      window,
+      NAV_EVENT,
+      _U.navListener(fn, opts.phase || 'finish'),
+      { passive: true },
+      opts.scope === 'session'
+    );
+    if (!key) return () => {};
+    return () => U.cleanupManager?.unregisterListener?.(key);
+  };
 
   /**
    * Format seconds as `H:MM:SS` / `M:SS` for display.
@@ -1075,25 +1238,18 @@
    * @returns {boolean}
    */
   const isEditableTarget = target => {
+    // Single implementation lives with the hotkey dispatcher; this stays as the
+    // fallback for a partial realm where feature-registry has not loaded.
+    const registry = window.YouTubePlusFeatureRegistry;
+    if (registry && typeof registry.isEditableTarget === 'function') {
+      return registry.isEditableTarget(target);
+    }
     const active = /** @type {HTMLElement | null | undefined} */ (target);
     if (!active) return false;
     const tag = (active.tagName || '').toLowerCase();
     return (
       tag === 'input' || tag === 'textarea' || tag === 'select' || active.isContentEditable === true
     );
-  };
-
-  /**
-   * True when the document's active element is editable, preferring an
-   * enhancer's own `isEditableTarget` when it provides one.
-   * @param {{ isEditableTarget?: (target: EventTarget | null | undefined) => boolean } | null | undefined} enhancer
-   * @returns {boolean}
-   */
-  const isEditableActiveElement = enhancer => {
-    const active = document.activeElement;
-    return typeof enhancer?.isEditableTarget === 'function'
-      ? enhancer.isEditableTarget(active)
-      : isEditableTarget(active);
   };
 
   /**
@@ -1129,30 +1285,7 @@
     return null;
   };
 
-  /**
-   * Build the shared experimental-section nav click handler and register its
-   * companion language-change listener. Both stats views use the identical
-   * wiring.
-   * @param {() => void} attachSettingsHandler
-   * @returns {(e: Event) => void}
-   */
-  const createExperimentalNavClickHandler = attachSettingsHandler => {
-    const handleExperimentalNavClick = /** @type {EventListener} */ (
-      e => {
-        const target = /** @type {HTMLElement | null} */ (e.target);
-        const navItem = /** @type {HTMLElement | null} */ (
-          target?.closest?.('.yp-settings-nav-item')
-        );
-        if (navItem?.dataset?.section === 'experimental') attachSettingsHandler();
-      }
-    );
-    registerListenerSafe(document, 'youtube-plus-language-changed', () => attachSettingsHandler());
-    return /** @type {(e: Event) => void} */ (handleExperimentalNavClick);
-  };
-
-  // ---------------------------------------------------------------------------
   // YouTubeUtils surface
-  // ---------------------------------------------------------------------------
   // Back-compat surface: properties modules may capture by reference at
   // module load time.
   if (!window.YouTubeUtils)
@@ -1279,22 +1412,29 @@
 
   // Test-only surface gate: feature modules hand their internal entry
   // points here instead of attaching a testHooks bag to the facade root.
-  // Release pages (flag unset) never receive the bag.
+  // Everything here is removed from the release bundles by build.js.
+  // @test-only:start
   const exposeTestHooks = (
-    /** @type {object} */ facade,
+    /** @type {string} */ facadeName,
     /** @type {Record<string, unknown>} */ hooks
   ) => {
-    if (facade && window.__YTP_TEST_HOOKS__ === true) {
-      /** @type {{ testHooks?: unknown }} */ (facade).testHooks = hooks;
-    }
+    if (window.__YTP_TEST_HOOKS__ !== true || !hooks || typeof facadeName !== 'string') return;
+    const registry = /** @type {Record<string, Record<string, unknown>>} */ (
+      /** @type {unknown} */ (window)
+    );
+    const facade = (registry[facadeName] ||= {});
+    // The bag is the documented surface; the direct merge keeps the members
+    // reachable under their own names for the module's existing tests.
+    /** @type {{ testHooks?: unknown }} */ (facade).testHooks = hooks;
+    Object.assign(facade, hooks);
   };
+  U.exposeTestHooks = exposeTestHooks;
+  // @test-only:end
 
   // Host policy: the single implementation lives in src/host-policy.js, which
-  // the build inlines into the bundle prologue (with the manifest table). utils
-  // only re-exposes the installed policy; tests may install it themselves.
-  if (window.YouTubePlusHostPolicy) {
-    U.hostPolicy = window.YouTubePlusHostPolicy;
-  }
+  // the build inlines into the bundle prologue (with the manifest table).
+  // Consumers read `window.YouTubePlusHostPolicy` directly; there is no
+  // second copy on the utils facade.
 
   // -- Plain property assignments (compat surface) --------------------------
   U.openSafe = openSafe;
@@ -1309,8 +1449,17 @@
   U.navigateTo = url => {
     window.location.assign(url);
   };
+  /**
+   * Full page load that replaces the current history entry, so Back skips
+   * the page being left (a redirect must not trap the Back button).
+   * @param {string} url
+   */
+  U.navigateReplace = url => {
+    window.location.replace(url);
+  };
   U.sanitizeHTML = sanitizeHTML;
   U.escapeHTML = escapeHTML;
+  U.renderIcon = renderIcon;
   U.safeMerge = safeMerge;
   U.renderTemplateClone =
     U.renderTemplateClone ||
@@ -1337,26 +1486,26 @@
   U.onDomReady = onDomReady;
   U.formatTime = formatTime;
   U.isEditableTarget = isEditableTarget;
-  U.isEditableActiveElement = isEditableActiveElement;
   U.registerListenerSafe = /** @type {typeof U.registerListenerSafe} */ (
     /** @type {unknown} */ (registerListenerSafe)
   );
-  U.createExperimentalNavClickHandler =
-    U.createExperimentalNavClickHandler || createExperimentalNavClickHandler;
   U.createVisibilityAwareInterval =
     U.createVisibilityAwareInterval || createVisibilityAwareInterval;
-  U.exposeTestHooks = exposeTestHooks;
 
   // -- Cleanup-tracked timer helpers ---------------------------------------
   // Explicit opt-in for modules that want their timers cleared on SPA
   // navigation. We deliberately do NOT wrap `window.setTimeout` globally
   // See the SPA-navigation section below.
   // These helpers are no-ops when `YouTubePlusCleanupManager` is not yet
-  // available (e.g. during partial bootstrap or in tests).
+  // available (during a partial bootstrap).
   if (typeof U.safeRequestAnimationFrame !== 'function') {
     U.safeRequestAnimationFrame = function (/** @type {FrameRequestCallback} */ cb) {
+      const cm = U.cleanupManager;
+      // The manager drops the id when the frame fires; a bare fallback keeps
+      // working when no manager is installed yet.
+      if (cm?.requestFrame) return cm.requestFrame(cb);
       const id = requestAnimationFrame(cb);
-      U.cleanupManager?.registerAnimationFrame?.(id);
+      cm?.registerAnimationFrame?.(id);
       return id;
     };
   }
@@ -1404,15 +1553,54 @@
     });
   }
 
-  // ---------------------------------------------------------------------------
-  // Video ID extraction helpers: shared across download, time, playall
-  // ---------------------------------------------------------------------------
+  // -- Global hotkeys ------------------------------------------------------
+  // The dispatcher lives in feature-registry.js (it owns the single keydown
+  // listener); these proxies let non-feature code register session-lifetime
+  // shortcuts and let the settings window ask who owns a combination.
+  for (const helper of ['hotkey', 'hotkeyOwners', 'getHotkeyConflicts']) {
+    if (Object.getOwnPropertyDescriptor(U, helper)) continue;
+    Object.defineProperty(U, helper, {
+      configurable: true,
+      enumerable: true,
+      get() {
+        const registry = /** @type {Record<string, unknown> | undefined} */ (
+          /** @type {unknown} */ (window.YouTubePlusFeatureRegistry)
+        );
+        return registry?.[helper];
+      },
+    });
+  }
+
   /**
-   * Extract video ID from a URL string (query param `v` only).
+   * Tell the user that the combination they just configured is already handled
+   * by another function. `ownerLabel` names the function being edited, so its own
+   * registration does not count as a conflict.
+   * @param {YouTubePlusHotkeyCombo | null | undefined} combo
+   * @param {string} ownerLabel
+   */
+  U.warnHotkeyConflict = (combo, ownerLabel) => {
+    const owners = U.hotkeyOwners?.(combo, ownerLabel);
+    if (!owners || owners.length === 0) return;
+    const message = U.t?.('hotkeyConflict', { functions: owners.join(', ') });
+    if (!message) return;
+    U.NotificationManager?.show?.(message, { duration: 5000 });
+  };
+
+  // Video ID extraction helpers: shared across download, time, playall
+  /**
+   * Extract video ID from a URL string. The current address also resolves
+   * when it is a channel's `/live` page, which has no id of its own.
    * @param {string} url
    * @returns {string|null}
    */
-  const getVideoIdFromUrl = url => {
+  const getVideoIdFromUrl = url =>
+    parseVideoId(url) || (url === window.location.href && getChannelLiveVideoId()) || null;
+
+  /**
+   * @param {string} url
+   * @returns {string|null}
+   */
+  const parseVideoId = url => {
     if (!url || typeof url !== 'string') return null;
     const trimmed = url.trim();
     if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
@@ -1482,7 +1670,7 @@
 
   /**
    * Extract video ID from the current page location.
-   * Checks: query `v`, /shorts/, /live/, youtu.be paths.
+   * Checks: query `v`, /shorts/, /live/, youtu.be paths, a channel's live page.
    * @returns {string|null}
    */
   const getVideoIdFromLocation = () => {
@@ -1497,6 +1685,7 @@
       if (liveMatch?.[1]) return liveMatch[1];
       const youtuBeMatch = (window.location.href || '').match(/youtu\.be\/([a-zA-Z0-9_-]{11})/);
       if (youtuBeMatch?.[1]) return youtuBeMatch[1];
+      return getChannelLiveVideoId() || null;
     } catch (_e) {
       // non-critical
     }
@@ -1505,26 +1694,26 @@
   U.getVideoIdFromUrl = getVideoIdFromUrl;
   U.getVideoIdFromLocation = getVideoIdFromLocation;
 
-  // ---------------------------------------------------------------------------
-  // Cross-cutting side effect: SPA navigation cleanup
-  // ---------------------------------------------------------------------------
-  // On `yt-navigate-start`, invoke the cleanup manager. Guarded to run once.
-  //
+  /**
+   * Build a YouTube InnerTube endpoint URL. Callers own the client context
+   * they post; the helper only assembles the base, the optional API key and
+   * the prettyPrint flag.
+   * @param {string} endpoint e.g. 'player' or 'browse'
+   * @param {{ key?: string | null, prettyPrint?: boolean }} [options]
+   * @returns {string}
+   */
+  U.buildInnerTubeUrl = (endpoint, options = {}) => {
+    const query = [];
+    if (options.key) query.push(`key=${encodeURIComponent(options.key)}`);
+    if (options.prettyPrint !== false) query.push('prettyPrint=false');
+    const base = `https://www.youtube.com/youtubei/v1/${endpoint}`;
+    return query.length ? `${base}?${query.join('&')}` : base;
+  };
+
   // `window.setTimeout`, `window.setInterval` and `window.requestAnimationFrame`
   // are NOT wrapped globally: a global wrap also clears timers scheduled by the
   // page or by other userscripts, and modules that captured the native function
   // at load time would not see it. Modules that want their timers cleared on SPA
   // navigation use the explicit `YouTubePlusCleanupManager` registration APIs;
-  // the manager owns the cleanup call below.
-  if (!window.__ytp_nav_cleanup_registered) {
-    window.__ytp_nav_cleanup_registered = true;
-    // yt-navigate-start is dispatched on window; also listen on document for
-    // clients that fire it there. cleanup() is idempotent, so a double
-    // dispatch just sweeps twice.
-    const onNavStart = () => {
-      U.cleanupManager?.cleanup?.();
-    };
-    registerListenerSafe(document, 'yt-navigate-start', onNavStart);
-    registerListenerSafe(window, 'yt-navigate-start', onNavStart);
-  }
+  // the navigation dispatcher above owns the per-navigation sweep.
 })();

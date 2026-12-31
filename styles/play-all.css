@@ -1,0 +1,67 @@
+/* play-all $ Play all button */
+
+.yp-play-all-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--yp-play-all-pad, 12px);
+  height: 32px;
+  border-radius: var(--yp-play-all-radius, 8px);
+  background: var(--yp-play-all-fill, var(--yp-chart-4));
+  color: var(--yp-play-all-text, #fff);
+  font-size: 1.4rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  user-select: none;
+  font-family: Roboto,Arial,sans-serif;
+  letter-spacing: .007em;
+  line-height: 1;
+  vertical-align: middle;
+  border: none;
+  outline:none
+}
+
+.yp-play-all-btn:hover {
+  opacity:.85
+}
+
+.yp-play-all-parent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  --yp-chip-pad: calc(var(--ytd-rich-grid-item-margin, 0px) / 2 + var(--ytd-rich-grid-gutter-margin, 0px));
+}
+
+ytd-rich-grid-renderer[is-compact-grid] .yp-play-all-parent {
+  --yp-chip-pad: calc(var(--ytd-rich-grid-compact-item-margin, 0px) / 2);
+}
+
+ytd-rich-grid-renderer[no-rich-item-gutter-margins] .yp-play-all-parent {
+  --yp-chip-pad: 0px;
+}
+
+/* YouTube pads its chip row at the top only, so the rows share a lower edge.
+ * Its side padding lines the row up with the videos: the button takes that
+ * place, and the row moves up to it, under the button's layer. */
+.yp-play-all-parent>.yp-play-all-btn {
+  position: relative;
+  z-index: 1;
+  align-self: flex-end;
+  margin-inline-start: var(--yp-chip-pad);
+}
+
+.yp-play-all-parent>chip-bar-view-model.ytChipBarViewModelHost {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-inline-start: calc(-1 * var(--yp-chip-pad));
+}
+
+.yp-random-badge-close {
+  font-size: 2rem;
+  vertical-align: top;
+  line-height: 1;
+  display: inline-block;
+}

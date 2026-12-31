@@ -20,6 +20,10 @@
  *     discarded).
  */
 
+/** YouTube's trash icon marks the one removal entry of a row menu. */
+const TRASH =
+  '<svg><path d="M19 3h-4V2a1 1 0 00-1-1h-4a1 1 0 00-1 1v1H5a2 2 0 00-2 2h18Z"></path></svg>';
+
 describe('cancellable playlist item removal', () => {
   beforeEach(() => {
     jest.resetModules();
@@ -62,8 +66,7 @@ describe('cancellable playlist item removal', () => {
 
   const makePopup = ({ visible = true, hiddenAttr = false } = {}) => {
     const popup = document.createElement('ytd-menu-popup-renderer');
-    popup.innerHTML =
-      '<ytd-menu-service-item-renderer>Remove from playlist</ytd-menu-service-item-renderer>';
+    popup.innerHTML = `<ytd-menu-service-item-renderer>${TRASH}Remove from playlist</ytd-menu-service-item-renderer>`;
     const removeOption = popup.firstChild;
     if (hiddenAttr) popup.setAttribute('hidden', '');
     if (visible) document.body.append(popup);

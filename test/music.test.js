@@ -117,12 +117,17 @@ describe('Music Module', () => {
     setupMusicDeps();
   });
 
+  // The listeners sit on the shared document and window: release them with the module.
+  afterEach(() => {
+    const cm = window.YouTubePlusCleanupManager;
+    for (const key of [...cm.listeners.keys()]) cm.unregisterListener(key);
+  });
+
   test('exposes public facade on music.youtube.com', () => {
     require('../src/music.js');
 
     expect(window.YouTubePlusMusic).toBeDefined();
     expect(window.YouTubeMusic).toBe(window.YouTubePlusMusic);
-    expect(typeof window.YouTubePlusMusic.saveSettings).toBe('function');
     expect(typeof window.YouTubePlusMusic.applySettingsChanges).toBe('function');
   });
 
@@ -166,19 +171,6 @@ describe('Music Module', () => {
     expect(lastAdd[0]).toBe('youtube-plus-music-styles');
   });
 
-  test('saveSettings syncs the live-apply snapshot from the canonical store', () => {
-    require('../src/music.js');
-    const api = window.YouTubePlusMusic;
-
-    // Object argument: the module keeps the provided snapshot for live-apply.
-    expect(() => api.saveSettings({ ...musicDefaults, enableMusic: false })).not.toThrow();
-
-    // Empty argument: the snapshot is re-read from the canonical store.
-    getMusicSettings.mockClear();
-    api.saveSettings(null);
-    expect(getMusicSettings).toHaveBeenCalledTimes(1);
-  });
-
   test('falls back to defaults when the settings store is absent', () => {
     require('../src/music.js');
     const api = window.YouTubePlusMusic;
@@ -206,5 +198,154 @@ describe('Music Module', () => {
       })
     );
     expect(styleManagerAdd.mock.calls.length).toBeGreaterThan(callsBefore);
+  });
+
+  describe('Escape in the immersive search', () => {
+    /** The box as YouTube Music draws it: the field stops the key it is given. */
+    const openSearch = ({ suggestions = false } = {}) => {
+      document.body.innerHTML = `<ytmusic-search-box ${suggestions ? 'opened' : ''}><input></ytmusic-search-box>`;
+      const field = document.querySelector('input');
+      field.addEventListener('keydown', event => event.stopPropagation());
+      field.focus();
+      return field;
+    };
+    const press = (field, key, init = {}) =>
+      field.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, ...init }));
+
+    test('leaves the field when no suggestions are open', () => {
+      require('../src/music.js');
+      const field = openSearch();
+      press(field, 'a');
+      expect(document.activeElement).toBe(field);
+      press(field, 'Escape');
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    test('leaves open suggestions to YouTube and an input method its own Escape', () => {
+      require('../src/music.js');
+      let field = openSearch({ suggestions: true });
+      press(field, 'Escape');
+      expect(document.activeElement).toBe(field);
+      field = openSearch();
+      press(field, 'Escape', { isComposing: true });
+      expect(document.activeElement).toBe(field);
+    });
+
+    test('does nothing in another field or with the immersive search off', () => {
+      require('../src/music.js');
+      document.body.innerHTML = '<input>';
+      const other = document.querySelector('input');
+      other.focus();
+      press(other, 'Escape');
+      expect(document.activeElement).toBe(other);
+
+      getMusicSettings.mockReturnValue({ ...musicDefaults, immersiveSearchStyles: false });
+      window.YouTubePlusMusic.applySettingsChanges();
+      const field = openSearch();
+      press(field, 'Escape');
+      expect(document.activeElement).toBe(field);
+    });
+  });
+
+  describe('Song/video switch', () => {
+    const CLIP = 'aaaaaaaaaaa';
+    const NEXT_CLIP = 'bbbbbbbbbbb';
+    /** Images the module asked for, answered by hand. */
+    let requested;
+    let RealImage;
+    let videoId;
+
+    beforeEach(() => {
+      requested = [];
+      videoId = CLIP;
+      RealImage = window.Image;
+      window.Image = global.Image = class {
+        constructor() {
+          requested.push(this);
+        }
+      };
+      document.body.innerHTML =
+        '<ytmusic-player video-mode><div id="song-video"><div id="movie_player"><video></video></div></div></ytmusic-player>';
+      document.querySelector('#movie_player').getVideoData = () => ({ video_id: videoId });
+      window.YouTubePlusSettingsStore.updateMusicSettings = jest.fn();
+      require('../src/music.js');
+    });
+    afterEach(() => {
+      window.Image = global.Image = RealImage;
+    });
+
+    const button = picture => document.querySelector(`[data-picture="${picture}"]`);
+    const cover = () => document.querySelector('.yp-music-cover');
+    const answer = (image, naturalWidth) => {
+      image.naturalWidth = naturalWidth;
+      image.onload();
+    };
+    const trackLoaded = () =>
+      document.querySelector('video').dispatchEvent(new Event('loadedmetadata'));
+
+    test('swaps the picture, saves the choice and leaves the player alone', () => {
+      const playerClick = jest.fn();
+      document.querySelector('ytmusic-player').addEventListener('click', playerClick);
+      expect(button('video').getAttribute('aria-pressed')).toBe('true');
+      expect(requested).toHaveLength(0);
+
+      button('song').click();
+      expect(button('song').getAttribute('aria-pressed')).toBe('true');
+      expect(window.YouTubePlusSettingsStore.updateMusicSettings).toHaveBeenCalledWith({
+        preferSong: true,
+      });
+      // The video stays until the cover has loaded.
+      expect(cover().hasAttribute('src')).toBe(false);
+      answer(requested[0], 1280);
+      expect(cover().src).toBe(`https://i.ytimg.com/vi/${CLIP}/maxresdefault.jpg`);
+      expect(cover().classList.contains('yp-on')).toBe(true);
+
+      button('video').click();
+      expect(cover().classList.contains('yp-on')).toBe(false);
+      expect(playerClick).not.toHaveBeenCalled();
+    });
+
+    test('follows the next clip and ignores a late answer for the previous one', () => {
+      button('song').click();
+      videoId = NEXT_CLIP;
+      trackLoaded();
+      answer(requested[1], 1280);
+      answer(requested[0], 1280);
+      expect(cover().src).toContain(NEXT_CLIP);
+      trackLoaded();
+      expect(requested).toHaveLength(2);
+    });
+
+    test('takes the smaller cover instead of the placeholder, and the video when there is none', () => {
+      button('song').click();
+      answer(requested[0], 120);
+      answer(requested[1], 320);
+      expect(cover().src).toContain('mqdefault');
+
+      videoId = NEXT_CLIP;
+      trackLoaded();
+      requested[2].onerror();
+      requested[3].onerror();
+      expect(cover().hasAttribute('src')).toBe(false);
+    });
+
+    test('joins a player that appears later and leaves when the module is switched off', () => {
+      const player = document.querySelector('ytmusic-player');
+      const fresh = player.cloneNode(true);
+      fresh.querySelectorAll('.yp-music-switch, .yp-music-cover').forEach(el => {
+        el.remove();
+      });
+      player.replaceWith(fresh);
+      trackLoaded();
+      expect(fresh.querySelectorAll('.yp-music-switch')).toHaveLength(1);
+
+      const listeners = window.YouTubePlusCleanupManager.listeners.size;
+      getMusicSettings.mockReturnValue({ ...musicDefaults, enableMusic: false });
+      window.YouTubePlusMusic.applySettingsChanges();
+      expect(document.querySelector('.yp-music-switch, .yp-music-cover')).toBeNull();
+      expect(window.YouTubePlusCleanupManager.listeners.size).toBe(listeners - 2);
+      trackLoaded();
+      expect(document.querySelector('.yp-music-switch')).toBeNull();
+    });
   });
 });

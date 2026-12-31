@@ -36,11 +36,13 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 test('verification accepts a complete package without modifying it', () => {
-  const before = fs.readdirSync(dir).map(file => [file, computeSha256(path.join(dir, file))]);
+  const snapshot = () =>
+    [manifestPath(), ...ARTIFACTS.map(file => path.join(dir, file))]
+      .sort()
+      .map(file => [path.relative(dir, file), computeSha256(file)]);
+  const before = snapshot();
   expect(verifyReleasePackage({ packageDir: dir }).ok).toBe(true);
-  expect(fs.readdirSync(dir).map(file => [file, computeSha256(path.join(dir, file))])).toEqual(
-    before
-  );
+  expect(snapshot()).toEqual(before);
 });
 test.each(ARTIFACTS)('rejects modified bytes in %s', file => {
   fs.appendFileSync(path.join(dir, file), '// modified');
@@ -79,6 +81,35 @@ test('rejects a wrong metadata version even with matching file hash', () => {
     value.artifacts[0].sha256 = computeSha256(target);
   });
   expect(verifyReleasePackage({ packageDir: dir }).errors.join(' ')).toContain('metadata version');
+});
+test('rejects a package that still declares a stylesheet resource', () => {
+  const file = ARTIFACTS[0];
+  const target = path.join(dir, file);
+  fs.writeFileSync(
+    target,
+    fs
+      .readFileSync(target, 'utf8')
+      .replace(
+        '// @grant GM_getValue',
+        '// @grant GM_getValue\n// @resource ytpStyles https://example.com/bundles.json'
+      )
+  );
+  editManifest(value => {
+    value.artifacts[0].sha256 = computeSha256(target);
+  });
+  expect(verifyReleasePackage({ packageDir: dir }).errors.join(' ')).toContain('@resource');
+});
+test('rejects a release artifact with the dev style globals embedded', () => {
+  const file = ARTIFACTS[0];
+  const target = path.join(dir, file);
+  fs.appendFileSync(target, '\nglobalThis.__YouTubePlusEmbeddedStyles__ = Object.freeze({});');
+  editManifest(value => {
+    value.artifacts[0].sha256 = computeSha256(target);
+    value.artifacts[0].bytes = fs.statSync(target).size;
+  });
+  expect(verifyReleasePackage({ packageDir: dir }).errors.join(' ')).toContain(
+    'working-copy styles'
+  );
 });
 test('release tag requires matching version and an identified source commit', () => {
   expect(verifyReleasePackage({ packageDir: dir, tag: 'v9.9.9' }).ok).toBe(false);

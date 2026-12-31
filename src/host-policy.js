@@ -1,6 +1,5 @@
-// Single source of truth for the host policy: which host classes the bundle
-// runs modules on. build.js inlines this file into the bundle prologue with the
-// manifest table, and tests load it directly. It is not itself a gated module.
+// Host policy: which hosts each module runs on. build.js inlines this file into
+// the bundle prologue with the manifest table.
 
 /**
  * Build the host policy from a module name -> hosts table.

@@ -1,0 +1,10 @@
+/* play-all--classic $ Play all button, Classic */
+/* Classic variant only. StyleManager registers this bundle together with its
+ * base bundle while Classic is active, so the rules need no variant selector
+ * of their own. */
+/* A chip among YouTube's chips. The colours are inherited properties, because
+ * the button can sit in the chip bar's shadow root. */
+:root{
+  --yp-play-all-fill: var(--yp-fill-2);
+  --yp-play-all-text: var(--yp-text-1);
+}

@@ -69,8 +69,6 @@
 // @grant               GM_xmlhttpRequest
 // @grant               unsafeWindow
 // @grant               GM_addElement
-// @connect             api.livecounts.io
-// @connect             livecounts.io
 // @connect             cnv.cx
 // @connect             mp3yt.is
 // @connect             returnyoutubedislikeapi.com
@@ -78,7 +76,6 @@
 // @connect             vote.diorhc.space
 // @connect             raw.githubusercontent.com
 // @connect             cdn.jsdelivr.net
-// @connect             greasyfork.org
 // @connect             update.greasyfork.org
 // @connect             youtube.com
 // @connect             www.youtube.com

@@ -1,13 +1,7 @@
-// Report: report submission for the settings modal.
-//
-// Responsibility: populates the settings 'report' section and provides
-//   report submission helpers. Prepares debug info (version, UA, page URL,
-//   settings snapshot) and opens a prefilled GitHub issue or copies to
-//   clipboard.
-// Public surface: window.YouTubePlusReport (settings section provider).
+// Report section of the settings: collects debug info (version, user agent, page
+// URL, settings) and opens a prefilled GitHub issue or copies the text.
 (function () {
-  const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _label = undefined) =>
-    window.YouTubeUtils?.logSuppressed?.(_err, _label || 'Report');
+  const logS = window.YouTubePlusMakeLogS('Report');
   const setTimeout_ = setTimeout;
 
   // Minimal guards for shared utils
@@ -70,61 +64,66 @@
   }
 
   /**
-   * Sanitize HTML to prevent XSS attacks.
-   *
-   * Delegates to the sanitizer `YouTubeSafeDOM.sanitizeHTML`. There is
-   * intentionally NO fallback to `textContent → innerHTML` because that
-   * would be an escape, not a sanitization: if the safe-DOM helper
-   * is unavailable here, that's a load-order bug worth surfacing rather
-   * than silently masking.
-   * @param {string} html - HTML string to sanitize
-   * @returns {string} Sanitized HTML
+   * Key-name/value markers that make a settings entry sensitive. A report must
+   * never leak a credential, so anything matching is dropped before the debug
+   * snapshot is serialized into an issue body.
    */
-  function sanitizeHTML(html) {
-    if (window.YouTubeSafeDOM?.sanitizeHTML) {
-      return window.YouTubeSafeDOM.sanitizeHTML(html);
+  const SENSITIVE_SETTINGS_KEY = /secret|token|owner/i;
+
+  /**
+   * Recursively drop sensitive entries from a settings snapshot. An entry is
+   * dropped when its key name looks sensitive (secret/token/owner) or when a
+   * string value does, which also covers a credential stored under a generic
+   * key such as `voting.key`.
+   * @param {unknown} value
+   * @returns {unknown}
+   */
+  function sanitizeSettingsSnapshot(value) {
+    if (Array.isArray(value)) return value.map(sanitizeSettingsSnapshot);
+    if (!value || typeof value !== 'object') return value;
+    /** @type {Record<string, unknown>} */
+    const out = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (SENSITIVE_SETTINGS_KEY.test(key)) continue;
+      if (typeof entry === 'string' && SENSITIVE_SETTINGS_KEY.test(entry)) continue;
+      out[key] = sanitizeSettingsSnapshot(entry);
     }
-    if (Y?.sanitizeHTML && typeof Y.sanitizeHTML === 'function') {
-      return Y.sanitizeHTML(html);
-    }
-    if (typeof html !== 'string') return '';
-    // No safe-DOM helper is available: refuse rather than silently
-    // fall through to a no-op escape that would change semantics.
-    throw new Error('[report] sanitizeHTML called before YouTubeSafeDOM was ready');
+    return out;
   }
 
   /**
-   * Validate email address format
-   * @param {string} email - Email to validate
-   * @returns {boolean} Whether email is valid
+   * Read the current settings snapshot from the store facade.
+   * @returns {Record<string, unknown> | null}
    */
-  function isValidEmail(email) {
-    if (!email || typeof email !== 'string') return false;
-    // Basic email regex - simple but effective
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    return emailRegex.test(email) && email.length <= 254; // RFC 5321
+  function readSettingsSnapshot() {
+    const store = window.YouTubePlusSettingsStore;
+    if (!store || typeof store.load !== 'function') return null;
+    const snapshot = store.load();
+    return snapshot && typeof snapshot === 'object'
+      ? /** @type {Record<string, unknown>} */ (snapshot)
+      : null;
   }
 
   /**
-   * Validate and sanitize title input
+   * Trim and cap the title. It is plain text that only ever reaches a URL
+   * parameter or the clipboard, so it is never parsed as HTML: `<video>` or
+   * `a < b` must arrive in the issue exactly as typed.
    * @param {string} title - Title to validate
-   * @returns {string} Sanitized title
+   * @returns {string} Plain-text title
    */
   function validateTitle(title) {
     if (!title || typeof title !== 'string') return '';
-    // Limit length and sanitize
-    return sanitizeHTML(title.trim().substring(0, 200));
+    return title.trim().substring(0, 200);
   }
 
   /**
-   * Validate and sanitize description input
+   * Trim and cap the description; plain text, like the title.
    * @param {string} description - Description to validate
-   * @returns {string} Sanitized description
+   * @returns {string} Plain-text description
    */
   function validateDescription(description) {
     if (!description || typeof description !== 'string') return '';
-    // Limit length and sanitize
-    return sanitizeHTML(description.trim().substring(0, 5000));
+    return description.trim().substring(0, 5000);
   }
 
   /**
@@ -136,13 +135,15 @@
    */
   function getDebugInfo() {
     try {
-      const debug = {
+      const debug = /** @type {DebugInfo} */ ({
         version: window.YouTubePlusDebug?.version || 'unknown',
         userAgent: navigator?.userAgent || 'unknown',
-        url: location?.href || 'unknown',
+        // The pathname only: a full href would carry the watch query string
+        // and any hash into the published issue.
+        url: location?.pathname || 'unknown',
         language: document.documentElement?.lang || navigator?.language || 'unknown',
-        settings: typeof Y?.SettingsManager === 'object' ? Y.SettingsManager.load() : null,
-      };
+        settings: sanitizeSettingsSnapshot(readSettingsSnapshot()),
+      });
       return debug;
     } catch (err) {
       logS(err);
@@ -166,18 +167,16 @@
    * @param {string} params.type - Report type (bug/feature/other)
    * @param {string} params.title - Report title
    * @param {string} params.description - Report description
-   * @param {string} params.email - Optional email
    * @param {boolean} params.includeDebug - Include debug info
    * @returns {{title: string, body: string}} Issue payload
    */
-  function buildIssuePayload({ type, title, description, email, includeDebug }) {
+  function buildIssuePayload({ type, title, description, includeDebug }) {
     const debug = includeDebug ? getDebugInfo() : null;
 
     const lines = [];
     const typeLabel =
       type === 'bug' ? t('typeBug') : type === 'feature' ? t('typeFeature') : t('typeOther');
     lines.push(`**Type:** ${typeLabel}`);
-    if (email) lines.push(`**Reporter email (optional):** ${email}`);
     lines.push('\n**Description:**\n');
     lines.push(description || '(no description)');
     if (debug) {
@@ -285,8 +284,7 @@
     section.replaceChildren();
 
     const form = mk('div', {
-      style:
-        'display:flex;flex-direction:column;gap:var(--yt-space-sm);margin-top:var(--yt-space-md);',
+      style: 'display:flex;flex-direction:column;gap:var(--yp-s-2);',
     });
 
     // Hidden native select (kept for form value access); visible UI will be a custom glass-dropdown
@@ -339,7 +337,11 @@
 
     const listEl = mk(
       'ul',
-      { class: 'glass-dropdown__list', role: 'listbox', 'aria-labelledby': 'report-type-toggle' },
+      {
+        class: 'glass-dropdown__list yp-mat-thick',
+        role: 'listbox',
+        'aria-labelledby': 'report-type-toggle',
+      },
       []
     );
     typeOptions.forEach((opt, i) => {
@@ -353,22 +355,14 @@
     typeDropdown.appendChild(toggleBtn);
     typeDropdown.appendChild(listEl);
 
-    const inputStyle =
-      'padding:var(--yt-space-sm);border-radius:var(--yt-radius-sm);background:var(--yt-input-bg);color:var(--yt-text-primary);border:1px solid var(--yt-glass-border);backdrop-filter:var(--yt-glass-blur-light);-webkit-backdrop-filter:var(--yt-glass-blur-light);font-size:14px;transition:border-color .2s ease,box-shadow .2s ease;box-sizing:border-box;';
-
     const titleInput = mk('input', {
       placeholder: t('shortTitle'),
-      style: inputStyle,
-    });
-    const emailInput = mk('input', {
-      placeholder: t('emailOptional'),
-      type: 'email',
-      style: inputStyle,
+      class: 'yp-report-field',
     });
     const descInput = mk('textarea', {
       placeholder: t('descriptionPlaceholder'),
+      class: 'yp-report-field',
       rows: 6,
-      style: `${inputStyle}resize:vertical;font-family:inherit;`,
     });
 
     // checkbox input is created separately so we can listen to changes and show a preview
@@ -379,15 +373,16 @@
     const includeDebug = mk(
       'label',
       {
+        class: 'yp-report-include',
         style:
-          'font-size:13px;display:flex;gap:var(--yt-space-sm);align-items:center;color:var(--yt-text-primary);cursor:pointer;align-self:center;',
+          'font-size:13px;display:flex;gap:var(--yp-s-2);align-items:center;color:var(--yp-text-1);cursor:pointer;',
       },
       [debugCheckboxInput, ` ${t('includeDebug')}`]
     );
 
     const actions = mk('div', {
-      style:
-        'display:flex;gap:var(--yt-space-sm);margin-top:var(--yt-space-sm);flex-wrap:wrap;justify-content:center;',
+      class: 'yp-report-actions',
+      style: 'display:flex;gap:var(--yp-s-2);margin-top:var(--yp-s-2);flex-wrap:wrap;',
     });
     const submitBtn = /** @type {HTMLButtonElement} */ (
       mk('button', { class: 'glass-button' }, [t('openGitHub')])
@@ -395,19 +390,14 @@
     const copyBtn = /** @type {HTMLButtonElement} */ (
       mk('button', { class: 'glass-button' }, [t('copyReport')])
     );
-    const emailBtn = /** @type {HTMLButtonElement} */ (
-      mk('button', { class: 'glass-button' }, [t('prepareEmail')])
-    );
 
     actions.appendChild(submitBtn);
     actions.appendChild(copyBtn);
-    actions.appendChild(emailBtn);
 
     // append hidden select and visible dropdown
     form.appendChild(typeSelect);
     form.appendChild(typeDropdown);
     form.appendChild(titleInput);
-    form.appendChild(emailInput);
     form.appendChild(descInput);
     form.appendChild(includeDebug);
     // Debug preview area: hidden by default, placed directly under the includeDebug checkbox
@@ -417,7 +407,7 @@
       {
         class: 'glass-card',
         style:
-          'overflow:auto;max-height:240px;font-size:11px;display:none;margin-top:var(--yt-space-sm);padding:8px;box-sizing:border-box;',
+          'overflow:auto;max-height:240px;font-size:11px;display:none;margin-top:var(--yp-s-2);padding:8px;box-sizing:border-box;',
       },
       []
     );
@@ -429,7 +419,7 @@
       'div',
       {
         class: 'yp-settings-item-description',
-        style: 'margin-top:var(--yt-space-sm);font-size:12px;color:var(--yt-text-secondary);',
+        style: 'margin-top:var(--yp-s-2);font-size:12px;color:var(--yp-text-2);',
       },
       [t('privacy')]
     );
@@ -466,7 +456,7 @@
       header.appendChild(
         mk('div', {}, [
           'User agent: ',
-          mk('code', { style: 'font-size:11px;color:var(--yt-text-secondary);' }, [
+          mk('code', { style: 'font-size:11px;color:var(--yp-text-2);' }, [
             String(d.userAgent || ''),
           ]),
         ])
@@ -481,7 +471,7 @@
             href: urlStr,
             target: '_blank',
             rel: 'noopener noreferrer',
-            style: 'color:var(--yt-accent);word-break:break-all;',
+            style: 'color:var(--yp-accent);word-break:break-all;',
           },
           [urlStr]
         );
@@ -545,13 +535,12 @@
 
     /**
      * Gather and validate form data
-     * @returns {{type: string, title: string, description: string, email: string, includeDebug: boolean, errors: string[]}}
+     * @returns {{type: string, title: string, description: string, includeDebug: boolean, errors: string[]}}
      */
     function gather() {
       const type = /** @type {HTMLSelectElement} */ (typeSelect).value;
       const rawTitle = /** @type {HTMLInputElement} */ (titleInput).value.trim();
       const rawDescription = /** @type {HTMLTextAreaElement} */ (descInput).value.trim();
-      const rawEmail = /** @type {HTMLInputElement} */ (emailInput).value.trim();
       const includeDebugValue = /** @type {HTMLInputElement} */ (
         includeDebug.querySelector('input')
       ).checked;
@@ -572,16 +561,10 @@
         errors.push(t('descMin'));
       }
 
-      // Validate email if provided
-      if (rawEmail && !isValidEmail(rawEmail)) {
-        errors.push(t('invalidEmail'));
-      }
-
       return {
         type,
         title: validateTitle(rawTitle),
         description: validateDescription(rawDescription),
-        email: rawEmail && isValidEmail(rawEmail) ? rawEmail : '',
         includeDebug: includeDebugValue,
         errors,
       };
@@ -610,7 +593,7 @@
 
     /**
      * Set button to loading state (disabled, dimmed, with loading text)
-     * @param {HTMLButtonElement} btn - Button element
+     * @param {HTMLButtonElement} btn
      * @param {string} loadingLabel - Loading text to display (e.g., t('opening'))
      * @returns {string} Original text content
      */
@@ -624,7 +607,7 @@
 
     /**
      * Reset button after action (restore text, re-enable, fade back in after 2 seconds)
-     * @param {HTMLButtonElement} btn - Button element
+     * @param {HTMLButtonElement} btn
      * @param {string} originalText - Original text to restore
      */
     function resetButton(btn, originalText) {
@@ -685,7 +668,9 @@
 
           const originalText = setButtonLoading(copyBtn, t('copying'));
 
-          const payload = buildIssuePayload(data);
+          // A copied report is pasted by hand into an issue, so it always
+          // carries the debug block; the GitHub button keeps the opt-in checkbox.
+          const payload = buildIssuePayload({ ...data, includeDebug: true });
           const full = `Title: ${payload.title}\n\n${payload.body}`;
 
           copyToClipboard(full)
@@ -726,48 +711,6 @@
       undefined,
       false
     );
-
-    window.YouTubePlusCleanupManager?.registerListener?.(
-      emailBtn,
-      'click',
-      e => {
-        e.preventDefault();
-        if (emailBtn.disabled) return; // Prevent double-click
-
-        try {
-          const data = gather();
-          if (handleValidationErrors(data)) return;
-
-          const originalText = setButtonLoading(emailBtn, t('opening'));
-
-          const payload = buildIssuePayload(data);
-          const subject = payload.title;
-          // No dedicated mail address in userscript; open mail client with prefilled body
-          const mailto = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(
-            payload.body
-          )}`;
-          openMailClient(mailto);
-
-          resetButton(emailBtn, originalText);
-        } catch (err) {
-          logS(err);
-          if (Y.logError) Y.logError('Report', 'Failed to prepare email', err);
-          emailBtn.disabled = false;
-          emailBtn.textContent = t('prepareEmail');
-          emailBtn.style.opacity = '1';
-        }
-      },
-      undefined,
-      false
-    );
-  }
-
-  /** @param {string} url */
-  function openMailClient(url) {
-    const link = document.createElement('a');
-    link.href = url;
-    link.rel = 'noopener noreferrer';
-    link.click();
   }
 
   // Public facade export.

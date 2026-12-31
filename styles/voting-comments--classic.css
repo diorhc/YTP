@@ -1,0 +1,69 @@
+/* voting-comments--classic $ Feature comments modal and panel, Classic */
+/* Classic variant only. StyleManager registers
+ * this bundle together with its base bundle while Classic is active, so the
+ * rules need no variant selector of their own. */
+:root .yp-comments-sidepanel{
+  border-color: var(--yp-mat-thick-line);
+  border-radius: var(--yp-r-md);
+  background: var(--yp-mat-thick-bg);
+  box-shadow: var(--yp-mat-thick-shadow);
+  backdrop-filter: var(--yp-mat-thick-blur);
+  font-family: inherit;
+}
+:root .yp-comments-header{
+  min-height: 56px;
+  padding: 0 14px 0 20px;
+  border-color: var(--yp-line-1);
+}
+:root .yp-comments-heading{
+  font-size: var(--yp-fs-lg);
+}
+:root .yp-comments-close{
+  width: 32px;
+  height: 32px;
+  background: transparent;
+  border: none;
+}
+:root .yp-comments-close:hover{
+  background: var(--yp-fill-2);
+  transform: none;
+}
+:root .yp-comments-list{
+  padding: var(--yp-s-4);
+  gap: var(--yp-s-2);
+}
+:root .yp-comment-item{
+  border-color: transparent;
+  border-radius: var(--yp-r-sm);
+}
+:root .yp-comment-footer{
+  opacity: 1;
+}
+:root .yp-comment-composer{
+  padding: var(--yp-s-3) var(--yp-s-4) var(--yp-s-4);
+}
+:root .yp-composer-box{
+  border-color: var(--yp-line-1);
+  border-radius: var(--yp-r-md);
+}
+:root .yp-composer-box:focus-within{
+  border-color: var(--yp-text-1);
+  background: var(--yp-fill-1);
+}
+:root .yp-comment-add-photo-btn{
+  height: 32px;
+  padding: 0 var(--yp-s-3);
+  border: none;
+  border-radius: var(--yp-r-pill);
+}
+:root .yp-settings-modal #yp-comments-submit{
+  width: 32px;
+  height: 32px;
+  background: var(--yp-text-1);
+  color: var(--yp-text-on-ink);
+  box-shadow: none;
+}
+:root .yp-settings-modal #yp-comments-submit:hover{
+  background: var(--yp-text-1);
+  box-shadow: none;
+}

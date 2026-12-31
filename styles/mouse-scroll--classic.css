@@ -1,0 +1,29 @@
+/* mouse-scroll--classic $ Mouse wheel hint, Classic */
+/* Classic variant only. StyleManager registers this bundle together with its
+ * base bundle while Classic is active, so the rules need no variant selector
+ * of their own. */
+:root #yp-scroll-hud{
+  --yp-text-1: #fff;
+  --yp-hint-bg: rgba(28, 28, 28, 0.6);
+  --yp-hint-blur: blur(18px) saturate(180%);
+  background: var(--yp-hint-bg);
+  backdrop-filter: var(--yp-hint-blur);
+  border: 0;
+  box-shadow: none;
+  color: var(--yp-text-1);
+  font-family: Roboto, Arial, sans-serif;
+  text-shadow: none;
+  --yp-fill-2: rgba(255, 255, 255, 0.24);
+  border-radius: 12px;
+}
+:root[data-yp-style="solid"] #yp-scroll-hud{
+  --yp-hint-bg: #212121;
+  --yp-hint-blur: none;
+}
+:root .yp-scroll-hud-row{
+  font-size: var(--yp-fs-lg);
+  font-weight: 500;
+}
+:root .yp-scroll-hud-fill{
+  background: var(--yp-text-1);
+}

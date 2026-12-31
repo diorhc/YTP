@@ -1,0 +1,87 @@
+/* immersive-search $ Immersive search overlay */
+
+/* yt-Immersive search */
+#masthead yt-searchbox button[aria-label="Search"] {
+  display: none !important;
+}
+
+.ytSearchboxComponentInputBox {
+  border-radius: 2em;
+}
+
+yt-searchbox:has(.ytSearchboxComponentInputBoxHasFocus) {
+  position: relative;
+  left: 0vw;
+  top: -30vh;
+  height: 40px;
+  max-width: 600px;
+  scale: 1;
+}
+
+@media only screen and (min-width: 1400px) {
+  yt-searchbox:has(.ytSearchboxComponentInputBoxHasFocus) {
+    height: 60px;
+    max-width: 700px;
+    scale: 1.1;
+  }
+
+}
+
+yt-searchbox .ytSearchboxComponentInputBox.ytSearchboxComponentInputBoxHasFocus,
+.ytSearchboxComponentInputWrapper:has(.ytSearchboxComponentInputBoxHasFocus) ~ .ytSearchboxComponentSuggestionsContainer {
+  background-color: var(--yp-mat-bg);
+  backdrop-filter: var(--yp-mat-blur);
+  box-shadow: black 0 0 30px;
+}
+
+/* YouTube places the list 44px down, sized for its 40px box; the open box is taller.
+   The id YouTube gives the list changes between builds, so match the class.
+   The box sits at 20vh, so the list stops before the window edge. The list is
+   matched beside the input wrapper: from `yt-searchbox:has()` down, every
+   insertion on the page restyled more than it had to. */
+.ytSearchboxComponentInputWrapper:has(.ytSearchboxComponentInputBoxHasFocus) ~ .ytSearchboxComponentSuggestionsContainer {
+  top: calc(100% + var(--yp-s-2));
+  max-height: calc(72vh - 80px);
+  overflow-y: auto;
+}
+
+.ytd-masthead #center:has(.ytSearchboxComponentInputBoxHasFocus) {
+  height: 100vh;
+  width: 100vw;
+  left: 0;
+  top: 0;
+  position: fixed;
+  justify-content: center;
+  align-items: center;
+}
+
+/* Above the masthead buttons, so the one dim covers everything but the search. */
+.ytd-masthead #center:has(.ytSearchboxComponentInputBoxHasFocus) {
+  z-index: 1;
+}
+
+/* Same dim as the card spotlight; enhanced.js fades it and moves the search box.
+   Sized in viewport units: the masthead's transform is the containing block. */
+div.yp-search-dim {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  background: var(--yp-spotlight);
+  contain: strict;
+}
+
+yt-searchbox .ytSearchboxComponentSuggestionsContainer {
+  transition:
+    opacity var(--yp-dur-4) var(--yp-ease-out),
+    translate var(--yp-dur-4) var(--yp-ease-out);
+}
+
+@starting-style {
+  yt-searchbox .ytSearchboxComponentSuggestionsContainer {
+    opacity: 0;
+    translate: 0 -8px;
+  }
+}

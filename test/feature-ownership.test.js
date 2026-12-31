@@ -31,7 +31,7 @@ describe('feature ownership (schema/command/shortcut at the owner)', () => {
     require('../src/feature-registry.js');
     require('../src/safe-dom.js');
     require('../src/i18n.js');
-    require('../src/design-system.js');
+    require('../src/styles.js');
   });
 
   afterEach(() => {
@@ -48,7 +48,8 @@ describe('feature ownership (schema/command/shortcut at the owner)', () => {
     require('../src/time.js');
     require('../src/thumbnail.js');
     require('../src/download.js');
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
 
     const reg = window.YouTubePlusFeatureRegistry;
     for (const id of ['screenshot', 'zoom', 'speed', 'loop', 'thumbnail', 'download', 'stats']) {

@@ -7,15 +7,16 @@
  *
  * The capability storage prefers the settings store, then the utils storage
  * shim, and survives a throwing backend instead of breaking the module. HTML
- * escaping degrades from the SafeDOM helper to the security helper to the
- * module's own escaping — with a hostile payload rendered as text, never as
- * markup. Aggregate readers report malformed rows and pages as errors, and a
- * media URL from an untrusted origin is dropped before it is rendered.
+ * escaping goes through the shared safe-DOM helper; a hostile payload renders
+ * as text, never as markup. Aggregate readers report malformed rows and pages
+ * as errors, and a media URL from an untrusted origin is dropped before it is
+ * rendered.
  */
 
 describe('Voting storage, escaping and DTO guard branches', () => {
   const createOkResponse = data => ({
     ok: true,
+    headers: new Map(),
     status: 200,
     json: async () => data,
     text: async () => JSON.stringify(data),
@@ -37,6 +38,7 @@ describe('Voting storage, escaping and DTO guard branches', () => {
         onSectionActive: jest.fn(),
         isSettingsModalOpen: jest.fn(() => false),
         safeRequestAnimationFrame: jest.fn(cb => cb(0)),
+        migrations: global.ytpMigrations,
         ...utils,
       },
     });
@@ -123,7 +125,7 @@ describe('Voting storage, escaping and DTO guard branches', () => {
     delete globalThis.GM;
   });
 
-  // ---- capability storage fallbacks ----------------------------------------
+  // capability storage fallbacks
 
   test('without the settings store a fresh capability persists through the utils storage', async () => {
     delete window.YouTubePlusSettingsStore;
@@ -240,15 +242,12 @@ describe('Voting storage, escaping and DTO guard branches', () => {
     expect(sentSecret.length).toBeGreaterThanOrEqual(43);
   });
 
-  // ---- escaping fallbacks ---------------------------------------------------
+  // escaping fallbacks
 
-  test('comment bodies are escaped by the security helper when SafeDOM has none', async () => {
-    installGlobals({ safeDom: { escapeHTML: undefined } });
-    Object.defineProperty(window, 'YouTubeSecurityUtils', {
-      configurable: true,
-      writable: true,
-      value: {
-        escapeHtml: text =>
+  test('comment bodies are escaped through the shared safe-DOM escaper', async () => {
+    installGlobals({
+      safeDom: {
+        escapeHTML: text =>
           String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
       },
     });
@@ -272,15 +271,13 @@ describe('Voting storage, escaping and DTO guard branches', () => {
     expect(body.innerHTML).toContain('&lt;b&gt;bold&lt;/b&gt;');
   });
 
-  test('with no escaping helper a hostile comment payload renders as inert text', async () => {
+  test('a hostile comment payload renders as inert text', async () => {
     installGlobals({
       utils: { setSafeHTML: undefined },
-      safeDom: { escapeHTML: undefined },
-    });
-    Object.defineProperty(window, 'YouTubeSecurityUtils', {
-      configurable: true,
-      writable: true,
-      value: undefined,
+      safeDom: {
+        escapeHTML: text =>
+          String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
+      },
     });
     const payload = '<img src=x onerror="window.__pwned=true">';
     setFetch(
@@ -337,7 +334,7 @@ describe('Voting storage, escaping and DTO guard branches', () => {
     expect(normalizeVoteType(undefined)).toBe(0);
   });
 
-  // ---- DTO guards -----------------------------------------------------------
+  // DTO guards
 
   test('a page claiming more data without a cursor fails closed', async () => {
     setGm(options => {

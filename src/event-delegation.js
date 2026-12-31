@@ -1,21 +1,4 @@
-// Event Delegation: delegated event service.
-//
-// Responsibility:
-//   - own delegated handler registration (on / delegate)
-//   - own delegated handler removal (off / undelegate)
-//   - own selector matching and bookkeeping for registered delegations
-//
-// Public API on `window.YouTubePlusEventDelegation`:
-//   - on(root, type, selector, handler, options?)
-//   - off(root, type, selector, handler)
-//   - delegate(...) / undelegate(...)  // legacy aliases, kept for compatibility
-//   - clear()                          // teardown helper
-//   - getStats()                       // diagnostics
-//   - attachHoverPopover(anchor, panel, opts?)  // hover popover wiring
-//
-// This module is intentionally narrow. It does not own
-// listener/observer/interval cleanup (see cleanup-manager.js)
-// and does not own mutation lifecycle (see mutation-coordinator.js).
+// Delegated event handlers and hover popovers.
 //
 // @ts-check
 (function () {
@@ -24,9 +7,7 @@
 
   const edLogger = window.YouTubeUtils?.logger || null;
 
-  // ---------------------------------------------------------------------------
   // Internal implementation
-  // ---------------------------------------------------------------------------
 
   /**
    * @typedef {Element | Document | Window} DelegationRoot
@@ -214,13 +195,9 @@
         const parent = byType[0];
         const optsByType = this._rootListenerOptions.get(parent);
         for (const [typeKey, listener] of byType[1].entries()) {
-          try {
-            const eventType = typeKey.split(':')[0];
-            const opts = optsByType?.get(typeKey);
-            parent.removeEventListener(eventType, /** @type {EventListener} */ (listener), opts);
-          } catch (_e) {
-            // Element may have been GC'd or detached; safe to ignore.
-          }
+          const eventType = typeKey.split(':')[0];
+          const opts = optsByType?.get(typeKey);
+          parent.removeEventListener(eventType, /** @type {EventListener} */ (listener), opts);
         }
       }
       // release pending per-handler signal subscriptions.
@@ -426,12 +403,7 @@
           }
         : null;
       if (signal && abortListener) {
-        try {
-          signal.addEventListener('abort', abortListener, { once: true });
-        } catch (_e) {
-          // Signal setup failed; the handler still works, only the abort
-          // auto-removal is unavailable; degrade silently.
-        }
+        signal.addEventListener('abort', abortListener, { once: true });
       }
       byHandler.set(handler, { once, signal, abortListener });
     }
@@ -461,11 +433,7 @@
      */
     _detachAbortListener(meta) {
       if (meta.signal && meta.abortListener) {
-        try {
-          meta.signal.removeEventListener('abort', meta.abortListener);
-        } catch (_e) {
-          // Signal may be gone; safe to ignore.
-        }
+        meta.signal.removeEventListener('abort', meta.abortListener);
         meta.abortListener = null;
       }
     }
@@ -490,17 +458,16 @@
     }
   }
 
-  // ---------------------------------------------------------------------------
   // Hover popover helper (dedup: zoom popup, vision zoom popover,
   // loop dropdown/pill, speed dropdown all share this show/hide-with-delay
   // pattern).
-  // ---------------------------------------------------------------------------
 
   /**
    * Attach the shared hover-show / delayed-hide popover behavior.
    * Mouseenter on any listed anchor (or the panel) cancels a pending hide and
    * calls `opts.show()`. Mouseleave schedules a delayed hide that is skipped
-   * when the pointer is still over the panel or the primary anchor.
+   * when the pointer is still over the panel or the primary anchor. The anchor
+   * reports the state in `aria-expanded`, which also keeps its tooltip away.
    * @param {HTMLElement} anchor primary toggle element
    * @param {HTMLElement} panel popover element that receives `.visible`
    * @param {{ show: Function, hide: Function, hideDelay?: number, extraAnchors?: HTMLElement[] }} opts
@@ -530,6 +497,7 @@
     const show = () => {
       cancelPendingHide();
       opts.show();
+      anchor.setAttribute('aria-expanded', 'true');
     };
     const scheduleHide = () => {
       cancelPendingHide();
@@ -537,7 +505,9 @@
         hideTimer = null;
         const stillHovered =
           panel.matches(':hover') || anchors.some(a => a.isConnected && a.matches(':hover'));
-        if (!stillHovered) opts.hide();
+        if (stillHovered) return;
+        opts.hide();
+        anchor.setAttribute('aria-expanded', 'false');
       }, hideDelay);
     };
 
@@ -559,9 +529,7 @@
     };
   };
 
-  // ---------------------------------------------------------------------------
   // Public surface
-  // ---------------------------------------------------------------------------
 
   const delegator = new EventDelegator();
 
@@ -589,13 +557,6 @@
         /** @type {Function} */ handler,
         /** @type {boolean | AddEventListenerOptions} */ options
       ) => delegator.on(root, eventType, selector, handler, options),
-      undelegate: (
-        /** @type {DelegationRoot} */ root,
-        /** @type {string} */ eventType,
-        /** @type {string} */ selector,
-        /** @type {Function} */ handler,
-        /** @type {boolean | AddEventListenerOptions} */ options
-      ) => delegator.off(root, eventType, selector, handler, options),
       getStats: () => delegator.getStats(),
       clear: () => delegator.clear(),
       attachHoverPopover,

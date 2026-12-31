@@ -52,9 +52,10 @@ function setupDeps() {
   require('../src/cleanup-manager.js');
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/safe-dom.js');
   require('../src/i18n.js');
-  require('../src/design-system.js');
+  require('../src/styles.js');
 
   const utils = window.YouTubeUtils;
   utils.confirmDialog = jest.fn(() => Promise.resolve(true));
@@ -96,7 +97,7 @@ afterEach(() => {
 });
 
 describe('timecode settings through the shared blob', () => {
-  test('migrates the legacy settings into modules.timecode when the blob exists', () => {
+  test('migrates the legacy settings into modules.timecode when the blob exists', async () => {
     localStorage.setItem(
       LEGACY,
       JSON.stringify({
@@ -117,6 +118,8 @@ describe('timecode settings through the shared blob', () => {
     expect(cfg.shortcut.key).toBe('c');
     expect(cfg.shortcut.altKey).toBe(true);
 
+    // Boot writes are coalesced into one microtask.
+    await Promise.resolve();
     const mod = JSON.parse(store.get(BLOB)).modules.timecode;
     expect(mod.autoDetect).toBe(false);
     expect(mod.shortcut.key).toBe('c');

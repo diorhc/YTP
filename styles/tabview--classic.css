@@ -1,0 +1,80 @@
+/* tabview--classic $ Tabview layout and tabs, Classic */
+/* Classic variant only. StyleManager registers this bundle together with its
+ * base bundle while classic is active, so the rules need no variant selector
+ * of their own. The look follows YouTube's own tab rows: outline icons, no
+ * fill, and a thin line under the whole open tab that travels between tabs.
+ * `overflow-clip-margin` on the button lets the line reach into the transparent
+ * bottom border, which keeps the button geometry. */
+@supports (color: var(--tabview-tab-btn-define)){
+:root:root ytd-watch-flexy #right-tabs #material-tabs .tab-btn[tyt-tab-content]:not(.tab-btn-hidden){
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 13px var(--yp-s-1) 9px;
+  font-size: var(--yp-fs-md);
+  line-height: 20px;
+  background-color: transparent;
+}
+/* From four tabs on only the open one has a label. All stay equally wide, so
+ * the line covers a full share and nothing moves; a long label may ask for more. */
+:root:root ytd-watch-flexy #right-tabs #material-tabs .tab-btn[tyt-tab-content].active:not(.tab-btn-hidden){
+  flex: 1 1 0;
+  min-width: min-content;
+  max-width: none;
+}
+:root:root ytd-watch-flexy[theater] #right-tabs #material-tabs .tab-btn[tyt-tab-content]:not(.tab-btn-hidden){
+  padding: 8px var(--yp-s-1) 6px;
+}
+:root:root ytd-watch-flexy #right-tabs #material-tabs .tab-btn[tyt-tab-content]>svg{
+  flex: none;
+  width: 20px;
+  height: 20px;
+  opacity: 1;
+}
+:root:root ytd-watch-flexy #right-tabs #material-tabs .tab-btn[tyt-tab-content]>svg>path{
+  display: none;
+}
+:root:root ytd-watch-flexy #right-tabs #material-tabs .tab-btn[tyt-tab-content] .yp-tab-line{
+  display: block;
+  opacity: 1;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+:root:root ytd-watch-flexy #right-tabs #material-tabs .tab-btn[tyt-tab-content]>svg+span{
+  min-width: 0;
+  margin-left: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root:root ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content].active>.yp-tab-pill{
+  inset: auto 0 -4px;
+  height: 2px;
+  border-radius: 0;
+  background-color: var(--yp-text-1);
+}
+:root:root ytd-watch-flexy[theater] #right-tabs .tab-btn[tyt-tab-content].active>.yp-tab-pill{
+  bottom: 0;
+}
+/* A narrow column: the comments tab, the longest name in most languages, gives
+ * way first, so no tab is pushed out of the bar. */
+:root:root #right-tabs #material-tabs{
+  container-type: inline-size;
+}
+@container (width < 360px){
+  :root:root ytd-watch-flexy #right-tabs #material-tabs .tab-btn[tyt-tab-content="#tab-comments"]:not(.tab-btn-hidden){
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  :root:root ytd-watch-flexy #right-tabs #material-tabs .tab-btn[tyt-tab-content].active:not(.tab-btn-hidden){
+    min-width: 0;
+  }
+}
+/* The label brightens on hover; the sliding fill belongs to Vision. */
+:root:root #right-tabs #material-tabs>.yp-hl{
+  display: none;
+}}

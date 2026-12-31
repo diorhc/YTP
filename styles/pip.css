@@ -1,0 +1,49 @@
+/* pip $ Picture-in-picture settings and player button */
+
+.pip-shortcut-editor {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.pip-hidden-select {
+  display: none;
+}
+
+.pip-submenu-layout {
+  margin-left: 12px;
+  margin-bottom: 12px;
+}
+
+.pip-submenu-layout.is-hidden {
+  display: none;
+}
+
+.pip-submenu-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pip-shortcut-item {
+  display: flex;
+}
+
+.pip-submenu-toggle-hidden {
+  display: none;
+}
+
+.pip-shortcut-editor select,
+.pip-key-input {
+  background: var(--yp-fill-1);
+  color: var(--yp-text-1);
+  border: 1px solid var(--yp-mat-line);
+  border-radius: var(--yp-r-sm);
+  padding: 4px;
+}
+
+.pip-key-input {
+  width: 35px;
+  text-align: center;
+}

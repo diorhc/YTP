@@ -35,10 +35,12 @@ describe('Download Module', () => {
       configurable: true,
       writable: true,
       value: {
+        exposeTestHooks: global.ytpExposeTestHooks,
         $: jest.fn(sel => document.querySelector(sel)),
         $$: jest.fn(sel => Array.from(document.querySelectorAll(sel))),
         byId: jest.fn(id => document.getElementById(id)),
         getVideoIdFromUrl: canonUtils.getVideoIdFromUrl,
+        buildInnerTubeUrl: canonUtils.buildInnerTubeUrl,
         getVideoIdFromLocation: canonUtils.getVideoIdFromLocation,
         t: jest.fn(key => key || ''),
         createVisibilityAwareInterval: jest.fn((cb, delay) => {
@@ -192,6 +194,27 @@ describe('Download Module', () => {
     expect(isRelevantRoute('/')).toBe(false);
   });
 
+  test('getCaptionTrackToElicit selects active track instead of hardcoded russian asr track', () => {
+    const api = installModule();
+    const elicit = api?.getCaptionTrackToElicit || api?.testHooks?.getCaptionTrackToElicit;
+    if (typeof elicit !== 'function') {
+      throw new Error('getCaptionTrackToElicit test hook is not exposed in YouTubePlusDownload');
+    }
+    const mockPlayer = {
+      getOption: (mod, opt) => {
+        if (mod === 'captions' && opt === 'tracklist') {
+          return [{ languageCode: 'en' }, { languageCode: 'ru', kind: 'asr' }];
+        }
+        if (mod === 'captions' && opt === 'track') {
+          return { languageCode: 'en' };
+        }
+        return null;
+      },
+    };
+    const track = elicit(mockPlayer);
+    expect(track?.languageCode).toBe('en');
+  });
+
   test('getSubtitles chooses a matching translatable source track instead of the first track', async () => {
     GM_xmlhttpRequest.mockImplementation(options => {
       options.onload({
@@ -294,6 +317,54 @@ describe('Download Module', () => {
 
     clickSpy.mockRestore();
     jest.useRealTimers();
+  });
+
+  test('a binary subtitle response is read through Blob.text', async () => {
+    // jsdom's Blob has no `text`; browsers do, and GM can hand back a Blob when
+    // the caption endpoint answers with a binary body.
+    Object.defineProperty(Blob.prototype, 'text', {
+      configurable: true,
+      writable: true,
+      value: function () {
+        return new Promise(resolve => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.readAsText(this);
+        });
+      },
+    });
+    const payload = new Blob(['<transcript><text start="0" dur="1">Blob cue</text></transcript>']);
+    GM_xmlhttpRequest.mockImplementation(options => {
+      options.onload({ status: 200, responseText: '', response: payload });
+    });
+    const created = [];
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      writable: true,
+      value: blob => {
+        created.push(blob);
+        return 'blob:blob-cue';
+      },
+    });
+    const clickSpy = jest
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+
+    try {
+      const api = installModule();
+      await api.downloadSubtitle({
+        videoId: 'blobCue1',
+        url: 'https://www.youtube.com/api/timedtext?v=blobCue1&lang=en&fmt=srv1',
+        languageCode: 'en',
+        format: 'srt',
+      });
+
+      expect(created).toHaveLength(1);
+      expect(await created[0].text()).toContain('Blob cue');
+    } finally {
+      delete Blob.prototype.text;
+      clickSpy.mockRestore();
+    }
   });
 
   test('downloadSubtitle does not fall back to source track when auto-translate is requested', async () => {
@@ -1273,6 +1344,7 @@ describe('Download Module', () => {
           return Symbol('l');
         }),
         registerAnimationFrame: jest.fn(id => id),
+        requestFrame: jest.fn(cb => global.requestAnimationFrame(cb)),
       };
       // The button runs as a lifecycle feature started by the real registry.
       window.YouTubePlusSettingsStore = { get: jest.fn(), subscribe: jest.fn(() => jest.fn()) };
@@ -2225,6 +2297,60 @@ describe('Download Module', () => {
 
       delete global.GM;
       global.GM_xmlhttpRequest = origGmXhr;
+    });
+
+    test('a fetch fallback response resolves even when the caller has no onload handler', async () => {
+      const api = installModule();
+      const origGmXhr = global.GM_xmlhttpRequest;
+      const origFetch = global.fetch;
+      delete global.GM_xmlhttpRequest;
+      delete global.GM;
+      global.fetch = jest.fn(async () => ({
+        status: 200,
+        statusText: 'OK',
+        url: 'https://fallback.internal/api',
+        text: async () => 'body without callback',
+        blob: async () => new Blob([]),
+      }));
+
+      try {
+        const res = await api.gmXmlHttpRequest({ url: 'https://fallback.internal/api' });
+        expect(res.status).toBe(200);
+        expect(res.responseText).toBe('body without callback');
+      } finally {
+        global.fetch = origFetch;
+        global.GM_xmlhttpRequest = origGmXhr;
+      }
+    });
+
+    test('a caption track without a base URL yields an empty subtitle URL', async () => {
+      const api = installModule();
+
+      global.GM_xmlhttpRequest.mockImplementation(options => {
+        options.onload({
+          status: 200,
+          responseText: JSON.stringify({
+            videoDetails: { title: 'Track without base URL' },
+            captions: {
+              playerCaptionsTracklistRenderer: {
+                captionTracks: [
+                  { languageCode: 'en', name: { simpleText: 'English' } },
+                  {
+                    languageCode: 'de',
+                    baseUrl: 'https://www.youtube.com/api/timedtext?v=noBase1&lang=de',
+                    name: { simpleText: 'Deutsch' },
+                  },
+                ],
+              },
+            },
+          }),
+        });
+      });
+
+      const result = await api.getSubtitles('noBase1');
+
+      expect(result.subtitles[0]).toMatchObject({ languageCode: 'en', url: '', baseUrl: '' });
+      expect(result.subtitles[1].url).toContain('lang=de');
     });
 
     test('getSubtitles extracts fallback from ytInitialPlayerResponse and movie_player', async () => {

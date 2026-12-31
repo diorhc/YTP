@@ -8,8 +8,11 @@
  * (real CleanupManager + real FeatureLifecycle, stand-in YouTubeUtils).
  */
 
-const exposeTestHooks = (facade, hooks) => {
-  if (window.__YTP_TEST_HOOKS__ === true) facade.testHooks = hooks;
+const exposeTestHooks = (facadeName, hooks) => {
+  if (window.__YTP_TEST_HOOKS__ !== true) return;
+  const facade = (window[facadeName] ||= {});
+  facade.testHooks = hooks;
+  Object.assign(facade, hooks);
 };
 
 const PLAYER_HTML =
@@ -50,8 +53,6 @@ describe('Zoom branch coverage', () => {
   let eventDelegation = null;
   /** @type {any} */
   let dockHost = null;
-  /** @type {any} */
-  let observerRegistry = null;
   let currentRoute = 'watch';
   /** When armed, the relevant-route predicate fails from the Nth call on. */
   let routeGate = null;
@@ -84,7 +85,6 @@ describe('Zoom branch coverage', () => {
     relevantRouteCalls = 0;
 
     resizeObservers = installResizeObserver();
-    observerRegistry = { track: jest.fn(), untrack: jest.fn() };
 
     const styleManager = { add: jest.fn(), remove: jest.fn() };
     utils = {
@@ -102,9 +102,9 @@ describe('Zoom branch coverage', () => {
         return currentRoute === 'watch' || currentRoute === 'shorts';
       }),
       getRoute: jest.fn(() => currentRoute),
+      onNavigate: globalThis.ytpOnNavigate,
       loadFeatureEnabled: jest.fn(() => true),
       StyleManager: styleManager,
-      ObserverRegistry: observerRegistry,
       storage: {
         getItem: key => localStorage.getItem(key),
         setItem: (key, value) => {
@@ -1036,7 +1036,7 @@ describe('Zoom branch coverage', () => {
       const btn = document.getElementById('yp-zoom-button');
       expect(btn).not.toBeNull();
       expect(btn.parentElement.className).toBe('ytp-right-controls');
-      expect(btn.getAttribute('title')).toBe('zoom');
+      expect(btn.getAttribute('data-yp-tip')).toBe('zoom');
       jest
         .spyOn(btn, 'getBoundingClientRect')
         .mockReturnValue(
@@ -1135,16 +1135,12 @@ describe('Zoom branch coverage', () => {
     test('the zoom styles are owned by the feature context and added once', () => {
       boot({ style: '.yp-zoom-control{}' });
       mountZoomUI();
-      expect(designSystem.getStyle).toHaveBeenCalledWith('yp-zoom-styles');
-      const addCalls = designSystem.StyleManager.add.mock.calls.filter(
-        c => c[0] === 'yp-zoom-styles'
-      );
+      expect(designSystem.getStyle).toHaveBeenCalledWith('zoom');
+      const addCalls = designSystem.StyleManager.add.mock.calls.filter(c => c[0] === 'zoom');
       expect(addCalls).toHaveLength(1);
       window.YouTubePlusZoom.clearZoomUI();
       window.YouTubePlusZoom.createZoomUI();
-      expect(
-        designSystem.StyleManager.add.mock.calls.filter(c => c[0] === 'yp-zoom-styles')
-      ).toHaveLength(1);
+      expect(designSystem.StyleManager.add.mock.calls.filter(c => c[0] === 'zoom')).toHaveLength(1);
     });
 
     test('the dock button mounts, positions the popover and is disposed', () => {
@@ -1163,7 +1159,7 @@ describe('Zoom branch coverage', () => {
 
       const dispose = window.YouTubePlusZoom.DESCRIPTOR.mountDock(player, dock, { wrap });
       const btn = dock.querySelector('#yp-vision-zoom-btn');
-      expect(btn.getAttribute('title')).toBe('zoom');
+      expect(btn.getAttribute('data-yp-tip')).toBe('zoom');
       expect(eventDelegation.attachHoverPopover).toHaveBeenCalled();
 
       // Unmeasured buttons skip the positioning pass.
@@ -1243,7 +1239,7 @@ describe('Zoom branch coverage', () => {
       player.appendChild(dock);
       window.YouTubePlusZoom.DESCRIPTOR.mountDock(player, dock);
       const btn = dock.querySelector('#yp-vision-zoom-btn');
-      expect(btn.getAttribute('title')).toBe('Zoom');
+      expect(btn.getAttribute('data-yp-tip')).toBe('Zoom');
       expect(btn.getAttribute('aria-label')).toBe('Zoom');
     });
 
@@ -1376,7 +1372,7 @@ describe('Zoom branch coverage', () => {
         localStorage.setItem('ytp_zoom_pan', JSON.stringify({ zoom: 2, panX: 5, panY: 5 }));
         mountZoomUI();
 
-        window.dispatchEvent(new Event('yp:nav-refresh'));
+        window.dispatchEvent(new CustomEvent('yp-navigate', { detail: { phase: 'finish' } }));
         expect(window.YouTubePlusZoom.testHooks.readZoomPan()).toEqual({
           zoom: 1,
           panX: 0,

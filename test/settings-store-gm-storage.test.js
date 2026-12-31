@@ -80,7 +80,7 @@ afterEach(() => {
 });
 
 describe('shared settings blob on the owning host', () => {
-  test('seeds the blob from localStorage and keeps the mirror', () => {
+  test('seeds the blob from localStorage and keeps the mirror', async () => {
     localStorage.setItem(MAIN, JSON.stringify({ enableScreenshot: false }));
     const { store } = installGm();
     installPolicy(true);
@@ -88,6 +88,9 @@ describe('shared settings blob on the owning host', () => {
     const S = loadStore();
 
     expect(S.get('enableScreenshot')).toBe(false);
+    // Boot writes are coalesced into one microtask so the seed and module
+    // normalizations never write the blob more than once.
+    await Promise.resolve();
     const env = blobEnvelope(store);
     expect(env.version).toBe(3);
     expect(env.main.enableScreenshot).toBe(false);
@@ -106,7 +109,21 @@ describe('shared settings blob on the owning host', () => {
     expect(S.get('enablePlayAll')).toBe(false);
   });
 
-  test('a save writes the blob and mirrors it to localStorage', () => {
+  test('a save writes the blob and does not create the localStorage mirror for a profile that never had it', () => {
+    const { store } = installGm({ [BLOB]: blobOf({ enableZoom: true }) });
+    installPolicy(true);
+    const S = loadStore();
+
+    expect(S.set('enableZoom', false)).toBe(true);
+
+    expect(blobEnvelope(store).main.enableZoom).toBe(false);
+    // The mirror is a migration artifact: a profile that never had the key
+    // must not gain one.
+    expect(localStorage.getItem(MAIN)).toBeNull();
+  });
+
+  test('a save keeps an existing localStorage mirror in step', () => {
+    localStorage.setItem(MAIN, JSON.stringify({ enableZoom: true }));
     const { store } = installGm({ [BLOB]: blobOf({ enableZoom: true }) });
     installPolicy(true);
     const S = loadStore();

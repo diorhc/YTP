@@ -1,0 +1,856 @@
+/* settings--vision $ Settings window, Vision */
+/* Vision variant only. StyleManager registers
+ * this bundle together with its base bundle while Vision is active, so the
+ * rules need no variant selector of their own. The glass itself is described in
+ * `ui--vision`, which the download windows share.
+ *
+ * Three pieces of one glass: a bar with the section name, the window with its
+ * tiles, and the section list beside it. The window grows from its middle, so
+ * the list, which stands beside that middle, never moves. */
+:root .yp-settings-modal{
+  --yp-bar: 60px;
+  --yp-bar-gap: 14px;
+  --yp-rail: 60px;
+  --yp-window-max: min(600px,calc(100vh - 150px));
+  --yp-switch-w: 50px;
+  --yp-switch-h: 30px;
+}
+
+:root .yp-settings-modal::backdrop{
+  background: var(--yp-scrim-soft,transparent);
+}
+
+:root .yp-settings-shell{
+  position: relative;
+  width: min(780px,calc(100vw - 184px));
+  max-width: none;
+  max-height: none;
+  gap: 0;
+}
+
+:root .yp-settings-column{
+  max-height: none;
+  gap: var(--yp-bar-gap);
+}
+
+/* The one glass. */
+:root .yp-settings-topbar,
+:root .yp-settings-panel,
+:root .yp-settings-nav-rail{
+  border: none;
+  background: var(--yp-glass);
+  backdrop-filter: var(--yp-glass-blur);
+  box-shadow: var(--yp-rim), var(--yp-lift);
+}
+
+/* ---- Bar ---- */
+:root .yp-settings-topbar{
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+  flex: 0 0 var(--yp-bar);
+  height: var(--yp-bar);
+  padding: 0 26px;
+  border-radius: calc(var(--yp-bar) / 2);
+  box-sizing: border-box;
+}
+
+:root .yp-topbar-save{
+  display: none;
+}
+
+:root .yp-settings-title{
+  display: block;
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  background: transparent;
+  font-size: var(--yp-fs-xl);
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -.01em;
+  text-overflow: ellipsis;
+}
+
+:root .yp-settings-active-label{
+  min-width: 260px;
+  height: 38px;
+  padding: 0 var(--yp-s-5);
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-well);
+  box-shadow: var(--yp-well-edge);
+  box-sizing: border-box;
+  color: var(--yp-text-1);
+  font-size: var(--yp-fs-md);
+  font-weight: 600;
+  line-height: 38px;
+  letter-spacing: 0;
+  text-shadow: none;
+  text-transform: none;
+  opacity: 1;
+}
+
+:root .yp-settings-side-actions{
+  position: absolute;
+  top: 10px;
+  inset-inline-end: 10px;
+  z-index: 3;
+  padding: 0;
+}
+
+:root .yp-settings-side-actions .yp-settings-close{
+  width: 40px;
+  height: 40px;
+  border: none;
+  background: var(--yp-fill-2);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+}
+
+:root .yp-settings-side-actions .yp-settings-close:hover{
+  background: var(--yp-fill-3);
+  color: var(--yp-text-1);
+  transform: none;
+}
+
+:root .yp-settings-side-actions .yp-settings-close:active{
+  transform: scale(.94);
+}
+
+/* ---- Section list: icons, with names while it is pointed at or focused ---- */
+:root .yp-settings-sidebar{
+  position: absolute;
+  top: calc(50% + (var(--yp-bar) + var(--yp-bar-gap)) / 2);
+  inset-inline-start: -76px;
+  z-index: 2;
+  align-items: flex-start;
+  padding: 0;
+  transform: translateY(-50%);
+}
+
+/* The rail opens over the window; the shared highlight would lag behind it. */
+:root .yp-settings-sidebar>.yp-hl{
+  display: none;
+}
+
+:root .yp-settings-nav-rail{
+  interpolate-size: allow-keywords;
+  align-items: stretch;
+  gap: var(--yp-s-1);
+  width: var(--yp-rail);
+  max-width: 260px;
+  padding: var(--yp-s-2);
+  overflow: hidden;
+  border-radius: calc(var(--yp-rail) / 2);
+  box-sizing: border-box;
+  transition: width var(--yp-dur-3) var(--yp-ease-out);
+}
+
+:root .yp-settings-nav-item{
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: var(--yp-s-3);
+  width: 100%;
+  height: 44px;
+  padding: 0 11px;
+  overflow: hidden;
+  border-radius: 22px;
+  box-sizing: border-box;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+:root .yp-settings-nav-item-label{
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity var(--yp-dur-2) var(--yp-ease);
+}
+
+:root .yp-settings-nav-item:hover{
+  background: var(--yp-tile-hover);
+  transform: none;
+}
+
+:root .yp-settings-nav-item.active{
+  color: var(--yp-text-on-ink);
+  box-shadow: none;
+}
+
+:root .yp-settings-nav-item.active>.yp-tab-pill{
+  background: var(--yp-ink);
+  box-shadow: var(--yp-ink-shadow);
+}
+
+:root .yp-settings-nav-item svg,
+:root .yp-settings-nav-item:hover svg,
+:root .yp-settings-nav-item.active svg{
+  width: 22px;
+  height: 22px;
+  opacity: 1;
+  transform: none;
+}
+
+/* Focus that came with a mouse click shows nothing. */
+:root .yp-settings-nav-item[data-yp-quiet-focus]{
+  --yp-focus-ring: none;
+}
+
+:root .yp-settings-nav-rail:has(:focus-visible:not([data-yp-quiet-focus])){
+  width: max-content;
+}
+
+:root .yp-settings-nav-rail:has(:focus-visible:not([data-yp-quiet-focus])) .yp-settings-nav-item-label{
+  opacity: 1;
+}
+
+@media(hover:hover){
+  :root .yp-settings-nav-rail:hover{
+    width: max-content;
+  }
+
+  :root .yp-settings-nav-rail:hover .yp-settings-nav-item-label{
+    opacity: 1;
+  }
+}
+
+/* ---- Window ---- */
+:root .yp-settings-panel{
+  min-height: min(304px,var(--yp-window-max));
+  max-height: var(--yp-window-max);
+  border-radius: var(--yp-r-window);
+}
+
+:root .yp-settings-content{
+  flex: 0 1 auto;
+  max-height: none;
+  padding: var(--yp-s-5);
+  mask-image: linear-gradient(transparent,#000 14px,#000 calc(100% - 28px),transparent);
+}
+
+/* The list loads later: the window takes its full height at once. */
+:root .yp-settings-section[data-section="voting"]{
+  min-height: calc(var(--yp-window-max) - 2 * var(--yp-s-5));
+}
+
+/* A short section: its tiles share the window, which is as tall as the list. */
+:root .yp-settings-section[data-section="experimental"]:not(.hidden){
+  display: flex;
+  flex-direction: column;
+  min-height: calc(min(304px,var(--yp-window-max)) - 2 * var(--yp-s-5));
+}
+
+:root .yp-settings-section[data-section="experimental"]>.yp-settings-item{
+  flex: 1 0 auto;
+}
+
+/* Once the window has opened, a hidden section keeps its computed styles and
+ * layout, so coming to it costs a paint instead of building it anew. It holds
+ * the width it is shown at. The script marks sections one by one when idle.
+ * Stays below the section heights above: it takes them back. */
+@supports(content-visibility:hidden){
+  :root .yp-settings-section.yp-section-ready.hidden{
+    display: block;
+    position: absolute;
+    inset-inline: var(--yp-s-5);
+    height: 0;
+    min-height: 0;
+    content-visibility: hidden;
+  }
+}
+
+/* ---- Tiles ---- */
+:root .yp-settings-item,
+:root .yp-voting-item,
+:root .yp-about-update,
+:root .yp-theme-card{
+  border: none;
+  border-radius: var(--yp-r-tile);
+  background: var(--yp-fill-1);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+}
+
+:root .yp-settings-item:hover,
+:root .yp-voting-item:hover,
+:root .yp-theme-card:hover{
+  background: var(--yp-tile-hover);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+  transform: none;
+}
+
+/* Weak on purpose: the base clears the margin of a section's last row. */
+.yp-settings-item,
+:where(.yp-settings-content) [data-submenu]:not(button){
+  margin: 0 0 var(--yp-s-3);
+}
+
+:root .yp-settings-item{
+  min-height: 60px;
+  padding: 10px 20px;
+  gap: var(--yp-s-4);
+  box-sizing: border-box;
+}
+
+:root .yp-settings-item>div:first-child{
+  min-width: 0;
+}
+
+:root .yp-settings-item-label{
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+:root .yp-settings-item-description{
+  margin-top: 2px;
+  font-size: var(--yp-fs-sm);
+  line-height: 17px;
+}
+
+:root .yp-settings-item-actions{
+  gap: var(--yp-s-3);
+}
+
+:root .yp-settings-item-actions>.yp-settings-checkbox{
+  margin: 0;
+}
+
+:root .yp-submenu-toggle{
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: var(--yp-fill-2);
+  opacity: 1;
+}
+
+:root .yp-submenu-toggle:hover{
+  background: var(--yp-fill-3);
+  transform: none;
+}
+
+/* A submenu continues the tiles in two columns; one inside it is a well. */
+:root .yp-settings-content .glass-card{
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: var(--yp-s-3);
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+:root .yp-settings-content .glass-card .yp-settings-item{
+  min-height: 76px;
+  margin: 0;
+}
+
+:root .yp-settings-content .glass-card [data-submenu]:not(button){
+  margin: 0;
+}
+
+:root .yp-settings-content .glass-card>:is(.yp-settings-item--with-submenu,.loop-hotkeys-row,.speed-hotkeys-row,[data-submenu],.yp-settings-item--wide,:not(.yp-settings-item)){
+  grid-column: 1 / -1;
+}
+
+:root .yp-settings-content .glass-card .glass-card{
+  padding: var(--yp-s-3);
+  border-radius: 26px;
+  background: var(--yp-well);
+}
+
+:root .yp-settings-content .glass-card .glass-card .yp-settings-item{
+  min-height: 56px;
+  border-radius: 14px;
+}
+
+:root .yp-settings-content .download-submenu-container{
+  display: flex;
+  gap: var(--yp-s-4);
+  padding: var(--yp-s-4) 20px 20px;
+  border-radius: var(--yp-r-tile);
+  background: var(--yp-fill-1);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+}
+
+:root .yp-settings-content .download-submenu-container .yp-settings-item{
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* ---- Buttons and fields ---- */
+:root .yp-settings-modal :is(
+  .yp-button,
+  .glass-button,
+  .yp-voting-add-btn,
+  .yp-voting-submit,
+  .yp-voting-cancel,
+  .yp-voting-load-more
+){
+  min-height: 40px;
+  padding: 0 20px;
+  border: none;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-fill-2);
+  box-shadow: none;
+  color: var(--yp-text-1);
+  font-family: inherit;
+  font-size: var(--yp-fs-md);
+  font-weight: 600;
+}
+
+:root .yp-settings-modal :is(
+  .yp-button,
+  .glass-button,
+  .yp-voting-add-btn,
+  .yp-voting-cancel,
+  .yp-voting-load-more
+):hover{
+  background: var(--yp-fill-3);
+  color: var(--yp-text-1);
+  transform: none;
+}
+
+:root .yp-settings-modal .update-open-page-btn{
+  width: 44px;
+  padding: 0;
+}
+
+:root .yp-settings-modal .glass-button.danger{
+  background: var(--yp-danger-soft);
+  color: color-mix(in srgb, var(--yp-danger) 75%, var(--yp-text-1));
+}
+
+/* One main action per section, in the colour of the selected section. An
+ * update that was found takes the role over from the check button. */
+:root .yp-settings-modal .yp-settings-content :is(
+  .yp-about-update-check,
+  .yp-about-update-status .glass-button,
+  .yp-report-actions .glass-button:first-child,
+  .yp-voting-submit
+){
+  background: var(--yp-ink);
+  color: var(--yp-text-on-ink);
+}
+
+:root .yp-settings-modal .yp-settings-content :is(
+  .yp-about-update-check,
+  .yp-about-update-status .glass-button,
+  .yp-report-actions .glass-button:first-child,
+  .yp-voting-submit
+):hover{
+  background: color-mix(in srgb, var(--yp-ink) 86%, var(--yp-text-on-ink));
+  color: var(--yp-text-on-ink);
+}
+
+:root .yp-settings-modal .yp-settings-content .yp-about-update:has(.yp-about-update-status[data-state="update"]) .yp-about-update-check{
+  background: var(--yp-fill-2);
+  color: var(--yp-text-1);
+}
+
+:root .yp-about-update-check{
+  order: 0;
+  width: auto;
+}
+
+:root .yp-settings-modal :is(
+  .yp-report-field,
+  .download-site-input,
+  .loop-hotkey-input,
+  .speed-hotkey-input,
+  .screenshot-key-input,
+  .timecode-key-input,
+  .pip-key-input,
+  .yp-voting-add-form input,
+  .yp-voting-add-form textarea,
+  .glass-dropdown__toggle
+){
+  min-height: 44px;
+  height: auto;
+  padding: 0 var(--yp-s-4);
+  border: 1px solid transparent;
+  border-radius: var(--yp-r-field);
+  background: var(--yp-well);
+  box-shadow: var(--yp-well-edge);
+  color: var(--yp-text-1);
+  font-family: inherit;
+  font-size: var(--yp-fs-md);
+  box-sizing: border-box;
+}
+
+:root .yp-settings-modal .yp-settings-item :is(
+  .glass-dropdown__toggle,
+  .screenshot-key-input,
+  .timecode-key-input,
+  .pip-key-input
+){
+  min-height: 36px;
+  padding: 0 var(--yp-s-3);
+}
+
+:root .yp-settings-modal :is(.yp-settings-section,.yp-voting-add-form) textarea{
+  min-height: 120px;
+  padding: var(--yp-s-3) var(--yp-s-4);
+  line-height: 1.4;
+}
+
+:root .yp-settings-modal :is(input,textarea)::placeholder{
+  color: var(--yp-text-2);
+  opacity: 1;
+}
+
+/* The edge alone shows focus. */
+:root .yp-settings-modal :is(
+  .yp-report-field,
+  .download-site-input,
+  .loop-hotkey-input,
+  .speed-hotkey-input,
+  .screenshot-key-input,
+  .timecode-key-input,
+  .pip-key-input,
+  .yp-voting-add-form input,
+  .yp-voting-add-form textarea
+):focus,
+:root .yp-settings-modal .glass-dropdown__toggle:focus-visible{
+  --yp-focus-ring: none;
+  border-color: var(--yp-text-1);
+  outline: none;
+}
+
+:root .yp-settings-modal .glass-dropdown__list{
+  border-radius: var(--yp-r-field);
+}
+
+:root .yp-settings-modal .glass-dropdown__item[aria-selected="true"]{
+  background: var(--yp-fill-3);
+}
+
+/* ---- Appearance ---- */
+:root .yp-theme-item,
+:root .yp-theme-item:hover{
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: default;
+}
+
+:root .yp-theme-pref-bar,
+:root .yp-theme-style-bar{
+  padding: var(--yp-s-1);
+  gap: 2px;
+  border: none;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-well);
+}
+
+:root .yp-theme-pref-btn,
+:root .yp-theme-style-btn{
+  border-radius: var(--yp-r-pill);
+  color: var(--yp-text-1);
+}
+
+:root .yp-theme-pref-btn.active,
+:root .yp-theme-style-btn.active{
+  color: var(--yp-text-on-ink);
+}
+
+:root .yp-theme-pref-btn.active>.yp-tab-pill,
+:root .yp-theme-style-btn.active>.yp-tab-pill{
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-ink);
+  box-shadow: var(--yp-ink-shadow);
+}
+
+:root .yp-theme-card.active{
+  background: var(--yp-tile-hover);
+  box-shadow: inset 0 0 0 2px var(--yp-text-1);
+}
+
+:root .yp-theme-card:active{
+  transform: scale(.99);
+}
+
+:root .yp-theme-card-icon{
+  border-radius: 12px;
+}
+
+:root .yp-theme-card-title{
+  letter-spacing: 0;
+}
+
+:root .yp-theme-card-desc{
+  font-size: var(--yp-fs-xs);
+}
+
+/* ---- Voting ---- */
+/* ---- Narrow windows: the section list becomes a bar under the window ---- */
+@media(max-width:768px){
+  :root .yp-settings-modal{
+    --yp-window-max: min(600px,calc(100vh - 224px));
+  }
+
+  :root .yp-settings-shell{
+    flex-direction: column;
+    gap: var(--yp-bar-gap);
+    width: calc(100vw - 32px);
+  }
+
+  :root .yp-settings-column{
+    flex: 0 1 auto;
+  }
+
+  :root .yp-settings-topbar{
+    grid-template-columns: minmax(0,1fr) auto 28px;
+  }
+
+  :root .yp-settings-active-label{
+    display: block;
+    min-width: 0;
+  }
+
+  :root .yp-settings-sidebar{
+    position: static;
+    order: 1;
+    align-self: center;
+    width: auto;
+    max-width: 100%;
+    max-height: none;
+    overflow: visible;
+    transform: none;
+  }
+
+  :root .yp-settings-nav-rail,
+  :root .yp-settings-nav-rail:is(:hover,:has(:focus-visible:not([data-yp-quiet-focus]))){
+    flex-direction: row;
+    width: auto;
+    max-width: 100%;
+  }
+
+  :root .yp-settings-nav-item{
+    flex: 0 1 44px;
+    width: 44px;
+    min-width: 0;
+  }
+
+  :root .yp-settings-nav-item-label{
+    display: none;
+  }
+}
+
+@media(max-width:680px){
+  :root .yp-settings-content{
+    padding: var(--yp-s-4);
+  }
+
+  :root .yp-settings-content .glass-card,
+  :root .yp-theme-grid{
+    grid-template-columns: minmax(0,1fr);
+  }
+
+  :root .yp-settings-content .glass-card .yp-settings-item{
+    min-height: 60px;
+  }
+
+  :root .yp-theme-card{
+    min-height: 0;
+  }
+
+  :root .yp-theme-header{
+    flex-wrap: wrap;
+  }
+}
+
+/* ---- Voting ---- */
+:root .yp-settings-voting-header{
+  display: none;
+}
+
+:root .yp-voting-preview{
+  margin-bottom: var(--yp-s-4);
+}
+
+:root .yp-ba-container{
+  border: none;
+  border-radius: var(--yp-r-tile);
+  box-shadow: 0 0 0 1px var(--yp-tile-line);
+}
+
+/* The votes float over the picture, which leaves them room below. */
+:root .yp-ba-container:has(+ .yp-vote-bar-section) img{
+  top: 10px;
+  height: calc(100% - 66px);
+}
+
+:root .yp-ba-container + .yp-vote-bar-section{
+  --yp-bar-ink: #fff;
+  --yp-bar-on-ink: #1c1c1e;
+  --yp-bar-bg: rgba(58,58,62,.82);
+  --yp-bar-hover: rgba(84,84,88,.88);
+  --yp-bar-blur: blur(20px) saturate(1.3);
+  --yp-bar-edge: inset 0 0 0 1px rgba(255,255,255,.18), 0 6px 20px rgba(0,0,0,.18);
+  position: absolute;
+  inset: auto 0 12px;
+  z-index: 4;
+  margin: 0;
+  padding: 0;
+  pointer-events: none;
+}
+
+:root .yp-ba-container + .yp-vote-bar-section :is(.yp-vote-bar-buttons,.yp-voting-comments-icon){
+  background: var(--yp-bar-bg);
+  box-shadow: var(--yp-bar-edge);
+  backdrop-filter: var(--yp-bar-blur);
+  color: var(--yp-bar-ink);
+  pointer-events: auto;
+}
+
+:root .yp-ba-container + .yp-vote-bar-section .yp-voting-comments-icon:hover{
+  background: var(--yp-bar-hover);
+}
+
+:root .yp-ba-container + .yp-vote-bar-section .yp-vote-bar-btn{
+  color: var(--yp-bar-ink);
+}
+
+:root .yp-voting-header{
+  gap: var(--yp-s-4);
+  margin: 0 0 var(--yp-s-3);
+  padding: 0 2px;
+}
+
+:root .yp-voting-header-title{
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+:root .yp-voting-header-desc{
+  display: block;
+  margin-top: 2px;
+  color: var(--yp-text-2);
+  font-size: var(--yp-fs-sm);
+  line-height: 17px;
+}
+
+:root .yp-settings-modal .yp-voting-add-btn{
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  padding-inline: 14px 18px;
+}
+
+/* A drawn plus: the character sits off centre next to the words. */
+:root .yp-voting-add-sign{
+  width: 12px;
+  height: 12px;
+  background:
+    linear-gradient(currentColor,currentColor) center / 100% 2px no-repeat,
+    linear-gradient(currentColor,currentColor) center / 2px 100% no-repeat;
+  font-size: 0;
+}
+
+:root .yp-voting-list{
+  gap: var(--yp-s-3);
+}
+
+:root .yp-voting-item{
+  align-items: center;
+  gap: 20px;
+  min-height: 76px;
+  padding: 14px 16px 14px 20px;
+  box-sizing: border-box;
+}
+
+:root .yp-voting-item-content{
+  display: grid;
+  grid-template-columns: auto minmax(max-content,1fr);
+  gap: var(--yp-s-1) 10px;
+  align-items: start;
+}
+
+:root .yp-voting-item-title{
+  margin: 0;
+  font-size: 15px;
+  line-height: 20px;
+}
+
+/* Zero width keeps a long text out of the column sizes above it. */
+:root .yp-voting-item-desc{
+  grid-row: 2;
+  grid-column: 1 / -1;
+  width: 0;
+  min-width: 100%;
+  color: var(--yp-text-2);
+  font-size: var(--yp-fs-sm);
+  line-height: 17px;
+}
+
+:root .yp-voting-item-content > .yp-voting-item-status-row{
+  grid-row: 1;
+  grid-column: 2;
+  margin: 0;
+}
+
+:root .yp-voting-item-status-row .yp-voting-comments-icon{
+  display: none;
+}
+
+:root .yp-voting-item-status{
+  height: 20px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+:root .yp-voting-pill > .yp-voting-comments-icon{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  order: -1;
+  min-width: 60px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-fill-2);
+  color: var(--yp-text-1);
+  font-size: var(--yp-fs-md);
+  font-weight: 500;
+}
+
+:root .yp-voting-pill > .yp-voting-comments-icon:hover{
+  background: var(--yp-fill-3);
+}
+
+/* Your vote is marked like every other choice. */
+:root :is(.yp-vote-btn,.yp-vote-bar-btn).active[data-vote],
+:root :is(.yp-vote-btn,.yp-vote-bar-btn).active[data-vote]:hover{
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-ink);
+  color: var(--yp-text-on-ink);
+}
+
+:root .yp-ba-container + .yp-vote-bar-section .yp-vote-bar-btn.active{
+  background: var(--yp-bar-ink);
+  color: var(--yp-bar-on-ink);
+}
+
+:root :is(.yp-vote-btn,.yp-vote-bar-btn).active[data-vote="1"]::after{
+  display: none;
+}
+
+@media(max-width:680px){
+  :root .yp-voting-item{
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--yp-s-3);
+  }
+
+  :root .yp-voting-item-votes{
+    align-self: flex-start;
+  }
+}

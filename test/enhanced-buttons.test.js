@@ -80,6 +80,9 @@ function installDeps(opts = {}) {
   delete window.YouTubePlusStats;
   delete window.YouTubePlusSettingsHost;
   delete window.ResizeObserver;
+  delete window.__ytp_history_wrapped;
+  require('../src/cleanup-manager.js');
+  require('../src/utils.js');
 
   mockLocation({
     hostname: 'www.youtube.com',
@@ -214,8 +217,8 @@ function installDeps(opts = {}) {
       onDomReady: jest.fn(cb => {
         if (typeof cb === 'function') cb();
       }),
-      ObserverRegistry: { track: jest.fn(), untrack: jest.fn() },
       cleanupManager,
+      onNavigate: globalThis.ytpOnNavigate,
     },
   });
 
@@ -419,6 +422,41 @@ describe('Enhanced scroll-to-top buttons', () => {
     scrollTo.mockRestore();
   });
 
+  test('the top button enters with pop and leaves with pop', () => {
+    window.YouTubeUtils.loadFeatureEnabled.mockReturnValue(false);
+    const originalScrollTo = window.scrollTo;
+    window.scrollTo = jest.fn();
+    const enter = jest.fn();
+    const exit = jest.fn((_el, _name, done) => {
+      done?.();
+      return Promise.resolve();
+    });
+    Object.defineProperty(window, 'YouTubePlusMotion', {
+      configurable: true,
+      writable: true,
+      value: { live: () => true, enter, exit },
+    });
+    try {
+      makeScrollable(document.body);
+      Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 });
+      fireNavigation();
+      const button = document.getElementById('universal-top-button');
+
+      Object.defineProperty(window, 'scrollY', { configurable: true, value: 400 });
+      window.dispatchEvent(new Event('scroll'));
+      expect(enter).toHaveBeenCalledWith(button, 'pop');
+      expect(button.classList.contains('visible')).toBe(true);
+
+      Object.defineProperty(window, 'scrollY', { configurable: true, value: 10 });
+      window.dispatchEvent(new Event('scroll'));
+      expect(exit).toHaveBeenCalledWith(button, 'pop', expect.any(Function));
+      expect(button.classList.contains('visible')).toBe(false);
+    } finally {
+      window.scrollTo = originalScrollTo;
+      delete window.YouTubePlusMotion;
+    }
+  });
+
   test('a top button activates on Enter and Space but not on other keys', () => {
     window.YouTubeUtils.loadFeatureEnabled.mockReturnValue(false);
     const scrollTo = jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
@@ -544,7 +582,6 @@ describe('Enhanced scroll-to-top buttons', () => {
       expect.objectContaining({ selector: '#right-tabs .tab-content-cld' })
     );
     expect(env.coordinator.unsubscribe).toHaveBeenCalledWith('enhanced::tabChanges');
-    expect(window.YouTubeUtils.ObserverRegistry.untrack).toHaveBeenCalled();
   });
 
   test('navigation away stops the tab observer and the retry schedulers', async () => {
@@ -563,7 +600,6 @@ describe('Enhanced scroll-to-top buttons', () => {
     });
 
     expect(env.coordinator.unsubscribe).toHaveBeenCalledWith('enhanced::tabChanges');
-    expect(window.YouTubeUtils.ObserverRegistry.untrack).toHaveBeenCalled();
     // No new button work is scheduled after leaving the watch page.
     expect(env.retries.length).toBe(schedulerCount);
   });
@@ -752,6 +788,27 @@ describe('Enhanced scroll-to-top buttons on YouTube Music and Studio', () => {
   afterEach(() => {
     jest.useRealTimers();
     jest.restoreAllMocks();
+  });
+
+  test('the music button follows the page that scrolls inside the layout and takes it back up', () => {
+    const layout = document.createElement('ytmusic-app-layout');
+    layout.innerHTML = '<div id="content"><div id="contents"></div></div>';
+    const content = layout.firstElementChild;
+    makeScrollable(content, 2872, 795);
+    content.scrollTo = jest.fn();
+    document.body.appendChild(layout);
+
+    window.YouTubePlusEnhanced.invalidateMusicContainersCache();
+    env.settingsCallbacks.get('enableTabview')();
+    const button = document.getElementById('universal-top-button');
+    expect(button.classList.contains('visible')).toBe(false);
+
+    content.scrollTop = 600;
+    content.dispatchEvent(new Event('scroll'));
+    expect(button.classList.contains('visible')).toBe(true);
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(content.scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
   });
 
   test('the music button stays above the app overlays and follows its containers', () => {

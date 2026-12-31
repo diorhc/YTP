@@ -80,7 +80,7 @@ afterEach(() => {
 });
 
 describe('module namespaces in the shared blob', () => {
-  test('writes the namespace beside main and reports the module paths', () => {
+  test('writes the namespace beside main and reports the module paths', async () => {
     const { store } = installGm({ [BLOB]: blobOf({}) });
     installPolicy(true);
     const S = loadStore();
@@ -93,6 +93,8 @@ describe('module namespaces in the shared blob', () => {
     expect(S.getModuleSettings('timecode')).toEqual({});
     expect(S.updateModuleSettings('timecode', { enabled: true, position: 'bottom' })).toBe(true);
 
+    // Boot writes are coalesced into one microtask.
+    await Promise.resolve();
     const env = blobEnvelope(store);
     expect(env.modules.timecode).toEqual({ enabled: true, position: 'bottom' });
     // The wire format keeps modules out of main.
@@ -127,7 +129,7 @@ describe('module namespaces in the shared blob', () => {
 });
 
 describe('music migration into modules.music', () => {
-  test('seeds modules.music from the legacy key once the blob exists', () => {
+  test('seeds modules.music from the legacy key once the blob exists', async () => {
     const { store } = installGm({
       [LEGACY_MUSIC]: JSON.stringify({ enableMusic: true, hoverStyles: false }),
     });
@@ -135,6 +137,8 @@ describe('music migration into modules.music', () => {
     const S = loadStore();
 
     expect(S.getMusicSettings().hoverStyles).toBe(false);
+    // Boot writes are coalesced into one microtask.
+    await Promise.resolve();
     expect(blobEnvelope(store).modules.music.hoverStyles).toBe(false);
 
     // After the migration the legacy key is not read any more.

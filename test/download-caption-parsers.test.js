@@ -28,10 +28,12 @@ describe('Download caption parsers', () => {
       configurable: true,
       writable: true,
       value: {
+        exposeTestHooks: global.ytpExposeTestHooks,
         $: jest.fn(sel => document.querySelector(sel)),
         $$: jest.fn(sel => Array.from(document.querySelectorAll(sel))),
         byId: jest.fn(id => document.getElementById(id)),
         getVideoIdFromUrl: canonUtils.getVideoIdFromUrl,
+        buildInnerTubeUrl: canonUtils.buildInnerTubeUrl,
         getVideoIdFromLocation: jest.fn(canonUtils.getVideoIdFromLocation),
         t: jest.fn(key => key || ''),
         createVisibilityAwareInterval: jest.fn((cb, delay) => {
@@ -238,6 +240,32 @@ describe('Download caption parsers', () => {
       const out = contents.join('\n');
       expect(out).toContain('00:01:02,000 --> 00:01:04,000');
       expect(out).toContain('00:00:06,250 --> 00:00:08,500');
+    });
+  });
+
+  describe('Tags inside cue text', () => {
+    test('WebVTT tags leave no gap and removing one does not assemble another', async () => {
+      const contents = serveCaptions(
+        'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<v Ann>Hel<c.x>lo</c> <<b>script>there'
+      );
+      const api = installModule();
+
+      await api.downloadSubtitle(request());
+
+      const out = contents.join('\n');
+      expect(out).toContain('Hello script>there');
+      expect(out).not.toMatch(/<[^>]*>/);
+    });
+
+    test('timed <s> pieces of a word are joined, other tags become a space', async () => {
+      const contents = serveCaptions(
+        '<transcript><p t="1000" d="2000"><s t="0">Hel</s><s t="9">lo</s><br>big<i>world</i></p></transcript>'
+      );
+      const api = installModule();
+
+      await api.downloadSubtitle(request());
+
+      expect(contents.join('\n')).toContain('Hello big world');
     });
   });
 

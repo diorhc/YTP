@@ -1,0 +1,627 @@
+/* stats $ Channel and video statistics */
+
+.yp-stats-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap:8px
+}
+
+.yp-stats-icon {
+  width: 20px;
+  height: 20px;
+  fill:currentColor
+}
+
+.yp-stats-btn-text {
+  display: flex;
+  align-items:center
+}
+
+.yp-stats-touch-feedback {
+  border-radius:inherit
+}
+
+.yp-stats-channel-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  width: 360px;
+  box-sizing:border-box
+}
+
+.yp-stats-channel-menu .glass-dropdown {
+  display: block;
+  width:100%
+}
+
+.yp-stats-display-label {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 14px;
+  font-weight:600
+}
+
+.yp-stats-font-label {
+  font-size: 14px;
+  font-weight: 600;
+  margin-top:4px
+}
+
+.yp-stats-font-value {
+  font-size: 14px;
+  margin-bottom:15px
+}
+
+.yp-stats-spinner {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content:center
+}
+
+.yp-stats-change-positive {
+  color:#1ed760
+}
+
+.yp-stats-change-negative {
+  color:#f3727f
+}
+
+.videoStats {
+  width: 36px;
+  height: 36px;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  margin-left: 8px;
+  margin-right: 8px;
+  background: none;
+  transition: transform var(--yp-dur-2) var(--yp-ease), background-color var(--yp-dur-2) var(--yp-ease);
+}
+
+.videoStats:hover {
+  transform:translateY(-2px)
+}
+
+.videoStats svg {
+  width: 18px;
+  height: 18px;
+  fill:var(--yp-text-1)
+}
+
+.shortsStats {
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1;
+  cursor: pointer;
+  box-shadow: var(--yp-mat-shadow);
+  background: var(--yp-mat-bg);
+  border: 1px solid var(--yp-mat-line);
+  
+  
+  margin: 0 auto 10px;
+  align-self: center;
+  color: var(--yp-text-1);
+  padding: 0;
+  transition: background-color var(--yp-dur-4) var(--yp-ease), color var(--yp-dur-4) var(--yp-ease), border-color var(--yp-dur-4) var(--yp-ease), transform var(--yp-dur-2) var(--yp-ease), box-shadow var(--yp-dur-4) var(--yp-ease);
+}
+
+.shortsStats:hover {
+  background:var(--yp-fill-2)
+}
+
+.shortsStats:active {
+  transform:scale(0.96)
+}
+
+.shortsStats svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+  pointer-events:none
+}
+
+.stats-menu-container {
+  position: relative;
+  display:inline-block
+}
+
+.stats-horizontal-menu {
+  position: absolute;
+  display: flex;
+  left: 100%;
+  top: 0;
+  height: 100%;
+  visibility: hidden;
+  opacity: 0;
+  z-index:100;
+  transition: opacity var(--yp-dur-3) var(--yp-ease);
+}
+
+.stats-menu-container:hover .stats-horizontal-menu {
+  visibility: visible;
+  opacity:1
+}
+
+.stats-menu-button {
+  margin-left: 8px;
+  white-space:nowrap
+}
+
+button-view-model {
+  display: inline-flex;
+  align-items: center;
+  justify-content:center
+}
+
+button-view-model.yt-spec-button-view-model {
+  vertical-align:top
+}
+
+.channel-banner-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 15px;
+  z-index: 10;
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  color: white;
+  font-family: var(--yt-stats-font-family,'Rubik',sans-serif);
+  font-size: var(--yt-stats-font-size,24px);
+  box-sizing: border-box;
+  transition: background-color var(--yp-dur-4) var(--yp-ease);
+  }
+
+/* A video banner is twice as tall: a strip of an image banner's proportions
+   leaves the video above it open. YouTube lets clicks fall through the room. */
+.channel-banner-overlay--video {
+  top: auto;
+  bottom: 16px;
+  height: auto;
+  aspect-ratio: 1070 / 172;
+  pointer-events: auto
+}
+
+/* Not inline: YouTube rewrites the element's style when the width changes. */
+.ytPageHeaderViewModelVideoBannerSpacer {
+  position:relative
+}
+
+.settings-button {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  cursor: pointer;
+  z-index: 11;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--yp-fill-2);
+  
+  border: 1px solid var(--yp-line-1);
+  opacity:0.7;
+  transition: transform var(--yp-dur-3) var(--yp-ease), opacity var(--yp-dur-3) var(--yp-ease), background-color var(--yp-dur-3) var(--yp-ease), border-color var(--yp-dur-3) var(--yp-ease);
+}
+
+.channel-banner-overlay:hover .settings-button {
+  opacity:1
+}
+
+.settings-button:hover {
+  transform: rotate(30deg) scale(1.1);
+  opacity: 1;
+  background: var(--yp-fill-3);
+  border-color:var(--yp-line-2)
+}
+
+.settings-button:active {
+  transform:rotate(30deg) scale(0.96)
+}
+
+.settings-button svg {
+  width: 18px;
+  height: 18px;
+  fill: var(--yp-text-1);
+  filter:drop-shadow(var(--yp-shadow-1))
+}
+
+.settings-menu {
+  /* popover=auto: top layer plus native Escape and outside-click dismissal. */
+  inset: auto;
+  position: fixed;
+  margin: 0;
+  top: 52px;
+  right: 12px;
+  color: var(--yp-text-1);
+  padding: 16px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 320px;
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-10px) scale(0.98);
+  pointer-events: none;
+  transition: opacity var(--yp-dur-3) var(--yp-ease), transform var(--yp-dur-3) var(--yp-ease), overlay var(--yp-dur-3) allow-discrete;
+}
+
+.settings-menu:popover-open {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+@starting-style {
+  .settings-menu:popover-open {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.98);
+  }
+}
+
+.settings-menu .yp-settings-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background:var(--yp-fill-1)
+}
+
+.settings-menu .yp-settings-item + .yp-settings-item {
+  margin-top:6px
+}
+
+.settings-menu .yp-settings-item .yp-settings-item-label {
+  color: var(--yp-text-2);
+  font-size: 14px;
+  font-weight:500
+}
+
+.settings-menu label {
+  display: block;
+  color: var(--yp-text-2);
+  font-size: 14px;
+  font-weight: 500;
+  margin-bottom:6px
+}
+
+.settings-menu input[type="range"] {
+  -webkit-appearance: none;
+  width: 100%;
+  height: 4px;
+  background: var(--yp-fill-2);
+  border-radius: 2px;
+  margin: 12px 0 4px 0;
+  cursor:pointer
+}
+
+.settings-menu input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  height: 16px;
+  width: 16px;
+  border-radius: 50%;
+  background: var(--yp-accent);
+  margin-top: -6px;
+  box-shadow: var(--yp-shadow-1);
+  border: 2px solid var(--yp-text-1);
+  cursor:pointer;
+  transition: transform var(--yp-dur-1) var(--yp-ease);
+}
+
+.settings-menu input[type="range"]::-webkit-slider-thumb:hover {
+  transform:scale(1.2)
+}
+
+.settings-menu select {
+  width: 100%;
+  background: var(--yp-fill-1);
+  border: 1px solid var(--yp-fill-1);
+  color: var(--yp-text-1);
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  margin-bottom: 12px;
+  cursor: pointer;
+  outline:none
+}
+
+.settings-menu select:hover {
+  background:var(--yp-fill-2)
+}
+
+.settings-menu select option {
+  background: var(--yp-mat-bg);
+  color:var(--yp-text-1)
+}
+
+.settings-menu input[type="checkbox"]:not(.yp-settings-checkbox) {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--yp-line-2);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  position: relative;
+  margin-right: 12px;
+  vertical-align: middle;
+  transition: background-color var(--yp-dur-3) var(--yp-ease), border-color var(--yp-dur-3) var(--yp-ease), transform var(--yp-dur-1) var(--yp-ease);
+}
+
+.settings-menu input[type="checkbox"]:not(.yp-settings-checkbox):active {
+  transform:scale(0.96)
+}
+
+.settings-menu input[type="checkbox"]:not(.yp-settings-checkbox):checked {
+  background: var(--yp-accent);
+  border-color:var(--yp-accent)
+}
+
+.settings-menu input[type="checkbox"]:not(.yp-settings-checkbox):checked::after {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 1px;
+  width: 4px;
+  height: 10px;
+  border: solid var(--yp-text-1);
+  border-width: 0 2px 2px 0;
+  transform:rotate(45deg)
+}
+
+.stat-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  visibility: hidden;
+  width: 33%;
+  height: 100%;
+  padding: 0 1rem;
+  text-shadow:var(--yp-shadow-1)
+}
+
+.number-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  min-height: 3rem;
+  font-variant-numeric:tabular-nums
+}
+
+.label-container {
+  display: flex;
+  align-items: center;
+  margin-top: .5rem;
+  font-size: 1.2rem;
+  opacity:.9
+}
+
+.label-container svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-right: .5rem;
+  filter:drop-shadow(var(--yp-shadow-1))
+}
+
+.difference {
+  font-size: 1.8rem;
+  height: 2rem;
+  margin-bottom: .5rem;
+  font-variant-numeric:tabular-nums;
+  transition: opacity var(--yp-dur-4) var(--yp-ease);
+}
+
+.spinner-container {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  justify-content: center;
+  align-items:center
+}
+
+.spinner-container .stats-spinner {
+  width: 60px;
+  height: 60px;
+  animation:spin 1s linear infinite
+}
+
+.spinner-container .stats-spinner circle {
+  stroke-dasharray: 80;
+  stroke-dashoffset: 60;
+  animation:dash 1.5s ease-in-out infinite
+}
+
+@media(max-width:768px) {
+  .channel-banner-overlay {
+    flex-direction: row;
+    padding: 6px;
+    min-height:0
+  }
+
+  .channel-banner-overlay .channel-stat {
+    height:auto;
+    padding:0 6px
+  }
+
+  .channel-banner-overlay .channel-stat-number {
+    height:auto;
+    font-size:min(var(--yt-stats-font-size,24px),20px)
+  }
+
+  .channel-banner-overlay .channel-stat-difference {
+    display:none
+  }
+
+  .channel-banner-overlay .channel-stat-label-row {
+    margin-top:2px
+  }
+
+  .channel-banner-overlay .channel-stat-label {
+    font-size:min(2rem,16px)
+  }
+
+  .channel-banner-overlay .channel-stat-icon {
+    width:16px;
+    height:16px;
+    margin-right:6px
+  }
+
+  .channel-banner-overlay .settings-button {
+    top:6px;
+    right:6px
+  }
+
+  .settings-menu {
+    width: 280px;
+    right: 4px;
+    top:48px
+  }
+
+}
+
+.setting-group {
+  margin-bottom:12px
+}
+
+.setting-group:last-child {
+  margin-bottom:0
+}
+
+.setting-value {
+  color: var(--yp-text-2);
+  font-size: 12px;
+  margin-top: 4px;
+  font-variant-numeric:tabular-nums
+}
+
+.country-flag,
+.channel-banner-overlay {
+  outline: 1px solid var(--yp-mat-line);
+  outline-offset:-1px
+}
+
+.country-flag {
+  border-radius:4px
+}
+
+.stats-result-url {
+  margin-top: 8px;
+  font-size: 12px;
+  opacity: .8;
+  word-break:break-all
+}
+
+.stats-card--compact {
+  padding:10px
+}
+
+.stats-card--compact .stats-label {
+  font-size:12px
+}
+
+.stats-card--compact .stats-value {
+  font-size:16px
+}
+
+.stats-thumb-extras--wrap {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top:12px
+}
+
+.channel-stat-digit {
+  display: inline-block;
+  width: .6em;
+  text-align: center;
+  margin:0 .025em
+}
+
+.channel-stat-comma {
+  display: inline-block;
+  width: .3em;
+  text-align:center
+}
+
+.channel-stat-number-row {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  letter-spacing:.025em
+}
+
+.channel-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 33%;
+  height: 100%;
+  padding:0 1rem
+}
+
+.channel-stat--hidden {
+  visibility:hidden
+}
+
+.channel-stat-number-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content:center
+}
+
+.channel-stat-difference {
+  font-size: 2.5rem;
+  height: 2.5rem;
+  margin-bottom:1rem
+}
+
+.channel-stat-number {
+  font-weight: 700;
+  line-height: 1;
+  height: 4rem;
+  letter-spacing: .025em;
+  font-size: var(--yt-stats-font-size,24px);
+  font-family:var(--yt-stats-font-family,'Rubik',sans-serif)
+}
+
+.channel-stat-label-row {
+  display: flex;
+  align-items: center;
+  margin-top:.5rem
+}
+
+.channel-stat-icon {
+  width: 2rem;
+  height: 2rem;
+  margin-right:.75rem
+}
+
+.channel-stat-label {
+  font-size:2rem
+}

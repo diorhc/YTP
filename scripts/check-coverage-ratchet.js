@@ -18,7 +18,7 @@ const SUMMARY = path.join(ROOT, 'coverage', 'coverage-summary.json');
 const BASELINE = path.join(ROOT, 'coverage-ratchet.json');
 // Coverage a browser suite writes; checked only when the report exists.
 const TABVIEW_REPORT = path.join(ROOT, 'test-results', 'tabview-coverage.json');
-const E2E_KEY = 'src/main#executionScript';
+const E2E_KEY = 'src/tabview.js';
 
 // Metrics tracked per file / globally. Lines tracks identically to statements
 // for this codebase (v8), so it is skipped.

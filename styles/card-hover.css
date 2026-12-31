@@ -1,0 +1,81 @@
+/* card-hover $ Card spotlight */
+
+/* For every card while the preview zoom is off, and for Shorts always: not all of
+   them get an inline preview to zoom. One glow, one dim and one sweep serve the
+   whole grid: enhanced.js moves them to the hovered card and plays their motion
+   through the motion engine, so with animations off they only change state. */
+ytd-rich-item-renderer.yp-card-lit,
+ytd-video-renderer.yp-card-lit,
+ytd-grid-video-renderer.yp-card-lit {
+  position: relative;
+  z-index: 4;
+}
+
+/* The inline preview stays bright above the shared dim. YouTube positions its
+   layer from ytd-app, so the #video-preview slot stays static: a positioned slot
+   (0px tall) becomes the layer's containing block and collapses the preview.
+   Raise the positioned layer itself; z-index skips the static wrappers. */
+ytd-app > #video-preview > *,
+ytd-app > #video-preview > * > * {
+  z-index: 5;
+}
+
+/* YouTube shows the preview in a single frame, out of `display: none`, so only a
+   starting style can animate it; the id outranks YouTube's own opacity rule. */
+ytd-video-preview {
+  transition:
+    opacity var(--yp-dur-4) var(--yp-ease-out),
+    scale var(--yp-dur-4) var(--yp-ease-out);
+}
+
+@starting-style {
+  #video-preview ytd-video-preview {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+
+/* A shelf row is transformed: it rises above the dim whole, and its other cards
+   step back on their own. */
+ytd-rich-shelf-renderer div.yp-card-lit-row {
+  position: relative;
+  z-index: 4;
+}
+
+ytd-rich-shelf-renderer ytd-rich-item-renderer {
+  transition: opacity var(--yp-dur-4) var(--yp-ease-out);
+}
+
+ytd-rich-shelf-renderer div.yp-card-lit-row > ytd-rich-item-renderer:not(.yp-card-lit) {
+  opacity: 0.35;
+}
+
+img.yp-card-glow {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  object-fit: cover;
+  border-radius: 24px;
+  filter: blur(38px) saturate(1.7) brightness(1.15);
+  opacity: 0.85;
+  scale: 1.06;
+  contain: strict;
+}
+
+div.yp-card-dim {
+  position: fixed;
+  inset: var(--ytd-masthead-height, 56px) 0 0;
+  z-index: 3;
+  pointer-events: none;
+  background: var(--yp-spotlight);
+  contain: strict;
+}
+
+div.yp-card-sweep {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, #fff3 50%, transparent 65%);
+  translate: -110% 0;
+}

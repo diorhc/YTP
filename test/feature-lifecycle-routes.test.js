@@ -17,13 +17,14 @@ function goTo(url) {
 
 function navigate(url) {
   goTo(url);
-  window.dispatchEvent(new CustomEvent('yp-history-navigate', { detail: { type: 'navigate' } }));
+  window.dispatchEvent(new CustomEvent('yt-navigate-finish'));
 }
 
 function loadChain() {
   require('../src/cleanup-manager.js');
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/safe-dom.js');
   require('../src/event-delegation.js');
   require('../src/i18n.js');

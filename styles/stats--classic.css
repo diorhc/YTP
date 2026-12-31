@@ -1,0 +1,97 @@
+/* stats--classic $ Channel and video statistics, Classic */
+/* Classic variant only. StyleManager registers this bundle together with its
+ * base bundle while Classic is active, so the rules need no variant selector
+ * of their own. */
+/* Shorts: one of YouTube's round action buttons. */
+:root .shortsStats{
+  background: var(--yp-fill-2);
+  border: 0;
+  box-shadow: none;
+}
+:root .shortsStats:hover{
+  background: var(--yp-fill-3);
+}
+:root .shortsStats svg{
+  width: 24px;
+  height: 24px;
+}
+/* The options of the channel banner, drawn like the settings window: plain
+ * rows with switches, then each slider under its name and value. */
+:root .settings-menu.yp-stats-channel-menu{
+  width: 320px;
+  padding: var(--yp-s-3) var(--yp-s-4) var(--yp-s-4);
+  gap: var(--yp-s-2);
+  border-radius: 12px;
+  font-family: Roboto, Arial, sans-serif;
+}
+:root .settings-menu label{
+  margin: 0;
+  color: var(--yp-text-1);
+  font-size: var(--yp-fs-md);
+  font-weight: 400;
+  line-height: 20px;
+}
+:root .settings-menu .yp-stats-display-label{
+  margin-bottom: var(--yp-s-1);
+  font-weight: 500;
+}
+:root .settings-menu .yp-settings-item{
+  min-height: 40px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+}
+:root .settings-menu .yp-settings-item .yp-settings-item-label{
+  color: var(--yp-text-1);
+  font-weight: 400;
+}
+/* Name on the left, value on the right; the dense flow lifts the value, which
+ * comes after its slider, into the free place beside the name. */
+:root .yp-stats-channel-menu>div:last-child{
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-auto-flow: row dense;
+  padding-top: var(--yp-s-3);
+  border-top: 1px solid var(--yp-line-1);
+}
+:root .yp-stats-channel-menu :is(.yp-stats-font-label:first-child,.glass-dropdown,input[type="range"]){
+  grid-column: 1 / -1;
+}
+:root .yp-stats-channel-menu .yp-stats-font-label:first-child{
+  margin-bottom: var(--yp-s-2);
+}
+:root .yp-stats-channel-menu .yp-stats-font-value{
+  grid-column: 2;
+  margin: 0;
+  text-align: end;
+  color: var(--yp-text-2);
+  font-size: var(--yp-fs-md);
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+}
+:root .yp-stats-channel-menu .yp-stats-font-label:not(:first-child){
+  grid-column: 1;
+}
+:root .settings-menu input[type="range"]{
+  margin: var(--yp-s-3) 0 var(--yp-s-4);
+  background: var(--yp-fill-3);
+}
+:root .settings-menu input[type="range"]:last-of-type{
+  margin-bottom: var(--yp-s-2);
+}
+:root .settings-menu input[type="range"]::-webkit-slider-thumb{
+  margin-top: 0;
+  background: var(--yp-text-1);
+  border: 0;
+  box-shadow: none;
+}
+:root .settings-menu input[type="range"]::-moz-range-thumb{
+  width: 16px;
+  height: 16px;
+  background: var(--yp-text-1);
+  border: 0;
+}
+:root .settings-menu input[type="range"]::-moz-range-track{
+  background: transparent;
+}

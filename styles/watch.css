@@ -1,0 +1,209 @@
+/* watch $ Enhanced controls and menus */
+
+ytd-watch-flexy[flexy] #movie_player,
+ytd-watch-flexy[flexy] #movie_player .html5-video-container,
+ytd-watch-flexy[flexy] .html5-main-video {
+  width: 100%!important;
+  max-width: 100%!important;
+}
+
+ytd-watch-flexy[flexy] .html5-main-video {
+  height: auto!important;
+  max-height: 100%!important;
+  object-fit: contain!important;
+  transform: none!important;
+}
+
+ytd-watch-flexy[flexy] #player-container-outer,
+ytd-watch-flexy[flexy] #movie_player {
+  display: flex!important;
+  align-items: center!important;
+  justify-content: center!important;
+}
+
+dislike-button-view-model,
+ytd-toggle-button-renderer,
+yt-button-shape,
+ytd-segmented-like-dislike-button-renderer {
+  min-width: fit-content!important;
+  width: auto!important;
+}
+
+dislike-button-view-model button {
+  min-width: fit-content!important;
+  width: auto!important;
+}
+
+dislike-button-view-model .yt-spec-button-shape-next__button-text-content {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+}
+
+#yp-dislike-text {
+  display: inline-block;
+  visibility: visible;
+  opacity: 1;
+}
+
+#yp-dislike-text.yp-dislike-text--regular {
+  margin-left: 6px;
+  font-size: 1.4rem;
+  line-height: 2rem;
+  font-weight: 500;
+  min-width: 2em;
+  text-align: center;
+}
+
+/* YouTube Music has smaller buttons than the watch page. */
+ytmusic-app #yp-dislike-text.yp-dislike-text--regular {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+#yp-dislike-text.yp-dislike-text--shorts {
+  margin-left: 4px;
+  font-size: 1.2rem;
+  line-height: 1.8rem;
+  font-weight: 500;
+  min-width: 1.5em;
+  text-align: center;
+}
+
+ytd-segmented-like-dislike-button-renderer dislike-button-view-model button {
+  min-width: fit-content!important;
+}
+
+ytd-segmented-like-dislike-button-renderer .yt-spec-button-shape-next__button-text-content {
+  min-width: 2.4rem!important;
+}
+
+ytd-reel-video-renderer dislike-button-view-model #yp-dislike-text.yp-dislike-text--shorts {
+  font-size: 1.2rem;
+  line-height: 1.8rem;
+  margin-left: 4px;
+}
+
+ytd-reel-video-renderer dislike-button-view-model button {
+  padding: 8px 12px!important;
+  min-width: auto!important;
+}
+
+ytd-shorts dislike-button-view-model .yt-spec-button-shape-next__button-text-content {
+  display: inline-flex!important;
+  min-width: auto!important;
+}
+
+.yp-shorts-dislike-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 12px;
+  align-self: center;
+  z-index: 1;
+}
+
+.yp-shorts-dislike-btn {
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  
+  
+  color: var(--yp-text-1);
+  padding: 0;
+  transition: background-color var(--yp-dur-3) var(--yp-ease), color var(--yp-dur-3) var(--yp-ease), border-color var(--yp-dur-3) var(--yp-ease), transform var(--yp-dur-2) var(--yp-ease);
+}
+
+.yp-shorts-dislike-btn:hover {
+  background: var(--yp-fill-2);
+}
+
+.yp-shorts-dislike-btn:active {
+  transform: scale(0.96);
+}
+
+.yp-shorts-dislike-btn.is-active {
+  color: var(--yp-accent);
+  border-color: var(--yp-accent);
+}
+
+.yp-shorts-dislike-btn svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+  pointer-events: none;
+}
+
+.yp-shorts-dislike-wrap #yp-dislike-text.yp-dislike-text--shorts {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  color: var(--yp-text-1);
+  text-align: center;
+}
+
+/* One character of the count; the outgoing one is drawn next to it and clipped. */
+#yp-dislike-text:has(> .yp-roll) {
+  overflow: hidden;
+  vertical-align: bottom;
+}
+
+#yp-dislike-text > .yp-roll {
+  position: relative;
+  display: inline-block;
+}
+
+#yp-dislike-text > .yp-roll[data-prev]::before {
+  content: attr(data-prev);
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  text-align: center;
+}
+
+#yp-dislike-text > .yp-roll[data-roll="down"]::before {
+  bottom: auto;
+  top: 100%;
+}
+
+/* The share of likes on the like/dislike pair: a fill, as in the voting panel,
+   or a thin line inside its lower edge. The share is a registered property, so
+   a vote moves the border smoothly. */
+@property --yp-like-share {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 50%;
+}
+
+[data-yp-like-share] {
+  position: relative;
+  transition: --yp-like-share var(--yp-dur-4) var(--yp-ease);
+}
+
+[data-yp-like-share]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 20px;
+  background: linear-gradient(var(--yp-like-fill-dir, to right), var(--yp-success) var(--yp-like-share), var(--yp-danger) var(--yp-like-share));
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+[data-yp-like-share="fill"] {
+  --yp-like-fill-text: var(--yp-text-1);
+}
+
+[data-yp-like-share="line"]::before {
+  inset: auto 16px 3px;
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--yp-success) var(--yp-like-share), var(--yp-danger) var(--yp-like-share));
+  opacity: 1;
+}

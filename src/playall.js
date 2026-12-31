@@ -1,17 +1,27 @@
-// Play All: LazyLoader registered as 'playall'.
-//
-// Responsibility: "Play All" button injection on playlist pages,
-//   sequential video playback orchestration, and random-shuffle mode
-//   via the `ytp-random` URL parameter.
-// Public surface: window.YouTubePlusPlayall.
+// "Play All" button on playlist pages, with a random mode through the `ytp-random`
+// URL parameter.
 (function () {
   const setTimeout_ = setTimeout.bind(window);
   const U = window.YouTubeUtils;
-  const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _label = undefined) =>
-    U?.logSuppressed?.(_err, _label || 'PlayAll');
+  /**
+   * Shared SVG icons live in utils; a trimmed test double may omit them.
+   * @param {string} name
+   * @param {number} [size]
+   * @returns {string}
+   */
+  const renderIcon = (name, size) => window.YouTubeUtils?.renderIcon?.(name, size) || '';
+  const logS = window.YouTubePlusMakeLogS('PlayAll');
 
   const _createHTML = U.createHTML;
   const RANDOM_PARAM = 'ytp-random';
+
+  // "Already shown" markers for random Play All live in one standalone GM key
+  // (`ytp_playall_v1`), not a key per playlist. The pre-3.0 per-playlist keys are
+  // read once for the migration and never removed.
+  const PLAYALL_GM_KEY = 'ytp_playall_v1';
+  const PLAYALL_SCHEMA_VERSION = 1;
+  const PLAYALL_MAX_LISTS = 50;
+  const PLAYALL_MAX_MARKED = 5000;
 
   /** @type {(() => void)|null} */
   let stopRandomPlayTimers = null;
@@ -47,6 +57,88 @@
   let parentClassEl = null;
 
   const isMobileHost = () => window.location.host === 'm.youtube.com';
+
+  /**
+   * Read the standalone play-all store: watched markers per playlist.
+   * @returns {Map<string, { marked: Record<string, boolean>, updatedAt: number }>}
+   */
+  const readPlayallStore_ = () => {
+    /** @type {Map<string, { marked: Record<string, boolean>, updatedAt: number }>} */
+    const out = new Map();
+    const parsed = window.YouTubePlusSettingsStore?.readGmValue?.(PLAYALL_GM_KEY) ?? null;
+    const lists =
+      parsed && typeof parsed === 'object'
+        ? /** @type {{ lists?: unknown }} */ (parsed).lists
+        : null;
+    if (!lists || typeof lists !== 'object') return out;
+    for (const [id, entry] of Object.entries(lists)) {
+      const candidate = /** @type {{ marked?: unknown, updatedAt?: unknown }} */ (entry);
+      if (candidate?.marked && typeof candidate.marked === 'object') {
+        out.set(id, {
+          marked: /** @type {Record<string, boolean>} */ (candidate.marked),
+          updatedAt: Number(candidate.updatedAt) || 0,
+        });
+      }
+    }
+    return out;
+  };
+
+  /** Trim one playlist's markers to the most recently seen entries. */
+  const trimMarked_ = (/** @type {Record<string, boolean>} */ marked) => {
+    const ids = Object.keys(marked);
+    if (ids.length <= PLAYALL_MAX_MARKED) return marked;
+    /** @type {Record<string, boolean>} */
+    const out = {};
+    for (const id of ids.slice(ids.length - PLAYALL_MAX_MARKED)) out[id] = marked[id];
+    return out;
+  };
+
+  /** @param {Map<string, { marked: Record<string, boolean>, updatedAt: number }>} map */
+  const writePlayallStore_ = map => {
+    window.YouTubePlusSettingsStore?.capMapByUpdatedAt?.(map, PLAYALL_MAX_LISTS);
+    return (
+      window.YouTubePlusSettingsStore?.writeGmValue?.(PLAYALL_GM_KEY, {
+        v: PLAYALL_SCHEMA_VERSION,
+        lists: Object.fromEntries(map),
+      }) === true
+    );
+  };
+
+  /** @param {string} listId @returns {Record<string, boolean>} */
+  const readLegacyMarked_ = listId => {
+    const key = U.migrations?.keyOf?.('playall', listId);
+    const parsed = key ? (U.storage?.get?.(key, null) ?? null) : null;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? /** @type {Record<string, boolean>} */ (parsed)
+      : {};
+  };
+
+  /** @param {string} listId @returns {Record<string, boolean>} */
+  const getMarkedList_ = listId => {
+    const store = readPlayallStore_();
+    const entry = store.get(listId);
+    if (entry) return { ...entry.marked };
+    const legacy = readLegacyMarked_(listId);
+    if (Object.keys(legacy).length > 0) {
+      store.set(listId, { marked: legacy, updatedAt: Date.now() });
+      writePlayallStore_(store);
+    }
+    return { ...legacy };
+  };
+
+  /** @param {string} listId @param {Record<string, boolean>} marked */
+  const setMarkedList_ = (listId, marked) => {
+    const store = readPlayallStore_();
+    store.set(listId, { marked: trimMarked_(marked), updatedAt: Date.now() });
+    writePlayallStore_(store);
+  };
+
+  /** @param {string} listId */
+  const clearMarkedList_ = listId => {
+    const store = readPlayallStore_();
+    store.delete(listId);
+    writePlayallStore_(store);
+  };
 
   const navigate = (/** @type {string} */ targetUrl) => U.navigateTo(targetUrl);
 
@@ -175,7 +267,7 @@
   /**
    * Retry resolving the channel ID from DOM sources up to `maxAttempts` times.
    * Useful during SPA transitions when ytInitialData/meta tags are not yet
-   * updated at the moment yt-navigate-finish fires.
+   * updated at the moment the navigation finishes.
    * @param {number} [maxAttempts]
    * @param {number} [intervalMs]
    * @returns {Promise<string|null>} Channel ID or null
@@ -205,17 +297,13 @@
   if (scriptVersion && /-(alpha|beta|dev|test)$/.test(scriptVersion)) {
     window.YouTubeUtils?.logger?.info?.(
       '%cytp - YouTube Play All\n',
-      'color: var(--yt-playall-accent-purple); font-size: 32px; font-weight: bold',
+      'color: var(--yp-chart-4); font-size: 32px; font-weight: bold',
       'You are currently running a test version:',
       scriptVersion
     );
   }
 
-  // TrustedTypes default policy lives in main.js, so none is registered here.
-
-  const getVideoId = (/** @type {string} */ url) => {
-    return window.YouTubeUtils?.getVideoIdFromUrl?.(url) ?? null;
-  };
+  // TrustedTypes default policy lives in basic.js, so none is registered here.
 
   const queryHTMLElement = (/** @type {string} */ selector) => {
     const el = $(selector);
@@ -289,6 +377,7 @@
           };
           playlistPanel.append(redirector);
           redirector.click();
+          redirector.remove();
         } else {
           // Fallback: use direct navigation if playlist panel not found
           navigate(url);
@@ -399,7 +488,7 @@
         continue;
       }
       if (candidate.tagName !== 'CHIP-BAR-VIEW-MODEL') {
-        playAllLogger?.warn?.('Play All', 'Found parent via selector', selector);
+        playAllLogger?.debug?.('Play All', 'Found parent via selector', selector);
         return {
           parent: candidate,
           chipBarHost: null,
@@ -410,19 +499,19 @@
       if (placement.parent instanceof ShadowRoot) {
         // Insert directly into the chip bar's shadow root so the button
         // renders as a flex item in the same row as the chips.
-        playAllLogger?.warn?.('Play All', 'Using chip-bar shadow root', {
+        playAllLogger?.debug?.('Play All', 'Using chip-bar shadow root', {
           selector,
         });
       } else if (placement.chipBarInsertBefore) {
         // The host has not upgraded yet (or has a closed shadow root).
         // Place the button as a sibling immediately before the chip bar
         // so it stays visible even after the component upgrades.
-        playAllLogger?.warn?.('Play All', 'Using chip-bar host parent', {
+        playAllLogger?.debug?.('Play All', 'Using chip-bar host parent', {
           selector,
           parentTag: placement.parent?.tagName,
         });
       } else {
-        playAllLogger?.warn?.('Play All', 'Using chip-bar host directly', {
+        playAllLogger?.debug?.('Play All', 'Using chip-bar host directly', {
           selector,
           noParent: true,
         });
@@ -448,7 +537,7 @@
       'ytd-rich-grid-renderer, ytm-rich-grid-renderer, div.ytChipBarViewModelChipWrapper'
     );
     if (!grid) {
-      playAllLogger?.warn?.('Play All', 'Grid not found, scheduling retry', {
+      playAllLogger?.debug?.('Play All', 'Grid not found, scheduling retry', {
         retryCount,
       });
       scheduleApplyRetry(
@@ -470,7 +559,7 @@
     if (chipBarInGrid instanceof HTMLElement) {
       if (chipBarInGrid.tagName === 'CHIP-BAR-VIEW-MODEL') {
         const placement = resolveChipBarPlacement(chipBarInGrid);
-        playAllLogger?.warn?.(
+        playAllLogger?.debug?.(
           'Play All',
           placement.parent instanceof ShadowRoot
             ? 'Found chip-bar-view-model inside grid, using shadow root'
@@ -484,7 +573,7 @@
           chipBarInsertBefore: placement.chipBarInsertBefore,
         };
       }
-      playAllLogger?.warn?.('Play All', 'Found chip bar inside grid', {
+      playAllLogger?.debug?.('Play All', 'Found chip bar inside grid', {
         inShadowRoot: Boolean(chipBarInGrid.shadowRoot),
       });
       return {
@@ -494,7 +583,7 @@
       };
     }
     if (retryCount < 8) {
-      playAllLogger?.warn?.('Play All', 'Chip bar not in grid, scheduling retry', {
+      playAllLogger?.debug?.('Play All', 'Chip bar not in grid, scheduling retry', {
         retryCount,
       });
       scheduleApplyRetry(
@@ -510,7 +599,7 @@
       };
     }
     // Last resort: insert a wrapper at the top of the grid
-    playAllLogger?.warn?.('Play All', 'Using grid fallback container');
+    playAllLogger?.debug?.('Play All', 'Using grid fallback container');
     let existingContainer = grid.querySelector('.yp-button-container');
     if (!existingContainer) {
       // static literal HTML wrapped by Trusted Types policy (_createHTML)
@@ -537,26 +626,26 @@
       // Inject the Play All styles into the shadow root so the button renders
       // correctly when inserted there. Prepend the button so it appears as the
       // first flex item in the chip bar row.
-      const playAllCss = window.YouTubePlusDesignSystem?.getStyle?.('yp-play-all-styles');
-      if (playAllCss && !parent.querySelector('style[data-yp-play-all-styles]')) {
+      const playAllCss = window.YouTubePlusDesignSystem?.getStyle?.('play-all');
+      if (playAllCss && !parent.querySelector('style[data-play-all]')) {
         const style = document.createElement('style');
-        style.setAttribute('data-yp-play-all-styles', '');
+        style.setAttribute('data-play-all', '');
         style.textContent = playAllCss;
         parent.appendChild(style);
         shadowStyleEl = style;
       }
       parent.insertBefore(btn, parent.firstChild);
-      playAllLogger?.warn?.('Play All', 'Button inserted into chip-bar shadow root');
+      playAllLogger?.debug?.('Play All', 'Button inserted into chip-bar shadow root');
     } else if (chipBarInsertBefore && chipBarInsertBefore.parentElement === parent) {
       parent.insertBefore(btn, chipBarInsertBefore);
       parent.classList.add('yp-play-all-parent');
       parentClassEl = /** @type {Element} */ (parent);
-      playAllLogger?.warn?.('Play All', 'Button inserted before chip bar', {
+      playAllLogger?.debug?.('Play All', 'Button inserted before chip bar', {
         parentSelector: parent.tagName + (parent.className ? `.${parent.className}` : ''),
       });
     } else {
       parent.appendChild(btn);
-      playAllLogger?.warn?.('Play All', 'Button appended', {
+      playAllLogger?.debug?.('Play All', 'Button appended', {
         parentSelector: parent.tagName + (parent.className ? `.${parent.className}` : ''),
       });
     }
@@ -583,7 +672,7 @@
     }
 
     if (parent === null) {
-      playAllLogger?.warn?.('Play All', 'No chip bar parent, looking for grid');
+      playAllLogger?.debug?.('Play All', 'No chip bar parent, looking for grid');
       const gridResult = resolveGridParent(retryCount);
       if (gridResult.retry) return null;
       parent = gridResult.parent;
@@ -597,12 +686,12 @@
       );
       if (tabContainer instanceof HTMLElement) {
         parent = tabContainer;
-        playAllLogger?.warn?.('Play All', 'Using tab container fallback');
+        playAllLogger?.debug?.('Play All', 'Using tab container fallback');
       }
     }
 
     if (!parent) {
-      playAllLogger?.warn?.('Play All', 'Could not find parent container');
+      playAllLogger?.debug?.('Play All', 'Could not find parent container');
       return null;
     }
 
@@ -666,17 +755,17 @@
   };
 
   const apply = (retryCount = 0) => {
-    playAllLogger?.warn?.('Play All', 'apply() start', {
+    playAllLogger?.debug?.('Play All', 'apply() start', {
       id,
       retryCount,
       path: location.pathname,
     });
     if (!playAllCtx) {
-      playAllLogger?.warn?.('Play All', 'apply() before runtime start, skipping');
+      playAllLogger?.debug?.('Play All', 'apply() before runtime start, skipping');
       return;
     }
     if (id === '') {
-      playAllLogger?.warn?.('Play All', 'apply() id empty, scheduling addButton retry');
+      playAllLogger?.debug?.('Play All', 'apply() id empty, scheduling addButton retry');
       scheduleManagedTimeout(() => {
         if (id === '') addButton();
       }, 200);
@@ -690,19 +779,19 @@
     const existingButton =
       chipBarHost?.querySelector('.yp-play-all-btn') || parent.querySelector('.yp-play-all-btn');
     if (existingButton) {
-      playAllLogger?.warn?.('Play All', 'Button already exists, skipping');
+      playAllLogger?.debug?.('Play All', 'Button already exists, skipping');
       return;
     }
 
     const playAllHref = expectedPlayAllHref_();
-    playAllLogger?.warn?.('Play All', 'Creating button', {
+    playAllLogger?.debug?.('Play All', 'Creating button', {
       id,
       href: playAllHref,
     });
     const btn = document.createElement('a');
     btn.className = 'yp-btn yp-play-all-btn';
     btn.href = playAllHref;
-    btn.title = getPlayAllAriaLabel();
+    btn.setAttribute('data-yp-tip', getPlayAllAriaLabel());
     btn.setAttribute('aria-label', getPlayAllAriaLabel());
     btn.textContent = getPlayAllLabel();
 
@@ -793,7 +882,7 @@
         parsedUrl.hostname !== 'youtube.com' &&
         parsedUrl.hostname !== 'm.youtube.com'
       ) {
-        playAllLogger?.warn?.('Play All', 'Skipping fetch for non-YouTube URL');
+        playAllLogger?.debug?.('Play All', 'Skipping fetch for non-YouTube URL');
         return null;
       }
       const _fetchCtrl = new AbortController();
@@ -826,18 +915,18 @@
   const addButton = async () => {
     detachObserver();
 
-    playAllLogger?.warn?.('Play All', 'addButton() start', {
+    playAllLogger?.debug?.('Play All', 'addButton() start', {
       path: location.pathname,
       supported: isSupportedTabPath(),
     });
 
     if (!playAllCtx) {
-      playAllLogger?.warn?.('Play All', 'addButton() runtime not started');
+      playAllLogger?.debug?.('Play All', 'addButton() runtime not started');
       return;
     }
 
     if (!isSupportedTabPath()) {
-      playAllLogger?.warn?.('Play All', 'addButton() path not supported');
+      playAllLogger?.debug?.('Play All', 'addButton() path not supported');
       return;
     }
 
@@ -857,7 +946,7 @@
     }
 
     const resolvedFromDom = await resolveChannelIdWithRetry(12, 100);
-    playAllLogger?.warn?.('Play All', 'resolveChannelIdWithRetry result', {
+    playAllLogger?.debug?.('Play All', 'resolveChannelIdWithRetry result', {
       resolvedFromDom,
     });
     if (resolvedFromDom) {
@@ -871,9 +960,9 @@
     if (fetchedId) {
       id = fetchedId;
       apply();
-      playAllLogger?.warn?.('Play All', 'Channel ID resolved via fetch, button applied');
+      playAllLogger?.debug?.('Play All', 'Channel ID resolved via fetch, button applied');
     } else {
-      playAllLogger?.warn?.('Play All', 'Could not extract channel ID');
+      playAllLogger?.debug?.('Play All', 'Could not extract channel ID');
     }
   };
 
@@ -969,8 +1058,8 @@
   };
   /** Mount the feature styles on the lifecycle context. @param {FeatureContext} ctx */
   const mountStyles = ctx => {
-    const css = window.YouTubePlusDesignSystem?.getStyle?.('yp-play-all-styles') || '';
-    ctx.style('yp-play-all-styles', css);
+    const css = window.YouTubePlusDesignSystem?.getStyle?.('play-all') || '';
+    ctx.style('play-all', css);
   };
 
   /**
@@ -1000,9 +1089,17 @@
    */
   const wireNavigation = ctx => {
     const register = createEventRegistrar_(ctx);
+    /**
+     * @param {() => void} fn
+     * @param {'start' | 'finish'} phase
+     */
+    const onNavigate = (fn, phase) => {
+      if (typeof ctx?.onNavigate === 'function') return ctx.onNavigate(fn, { phase });
+      return window.YouTubeUtils?.onNavigate?.(fn, { phase }) || (() => {});
+    };
     if (isMobileHost()) {
-      // The "yt-navigate-finish" event does not fire on mobile
-      // Detect URL changes via pushState/replaceState override + popstate (lightweight)
+      // m.youtube.com routes with history.pushState, where the desktop
+      // lifecycle events are unreliable; keep the URL comparison as the trigger.
       let lastUrl = location.href;
       const checkUrlChange = () => {
         if (location.href !== lastUrl) {
@@ -1010,9 +1107,7 @@
           addButton();
         }
       };
-      const _ytpNavHandler = () => scheduleManagedTimeout(checkUrlChange, 50);
-      register(window, 'yp-history-navigate', _ytpNavHandler, { passive: true });
-      register(window, 'popstate', checkUrlChange, { passive: true });
+      onNavigate(() => scheduleManagedTimeout(checkUrlChange, 50), 'finish');
       // Initial call
       addButton();
       return;
@@ -1033,13 +1128,10 @@
       }
     };
 
-    register(document, 'yt-navigate-start', _navStartHandler);
-    register(document, 'yt-navigate-finish', _navFinishHandler);
-    register(document, 'yt-page-data-updated', _navFinishHandler);
-    register(document, 'yt-page-data-fetched', _navFinishHandler);
+    onNavigate(_navStartHandler, 'start');
+    onNavigate(_navFinishHandler, 'finish');
     register(window, 'pageshow', _pageshowHandler);
     register(document, 'visibilitychange', _visChangeHandler);
-    register(window, 'yp:nav-refresh', () => queueDesktopAddButton(false));
 
     // Also attempt to add buttons on initial script run in case the SPA navigation event
     // already happened before this script was loaded (some browsers/firefox timing).
@@ -1053,7 +1145,7 @@
    * @param {FeatureContext} ctx
    */
   const startPlayAllRuntime = ctx => {
-    playAllLogger?.warn?.('Play All', 'startPlayAllRuntime()', {
+    playAllLogger?.debug?.('Play All', 'startPlayAllRuntime()', {
       runtimeStarted: playAllRuntimeStarted,
       path: location.pathname,
     });
@@ -1078,8 +1170,7 @@
        * @typedef {{
        *   params: URLSearchParams,
        *   mode: string,
-       *   list: string,
-       *   storageKey: string
+       *   list: string
        * }} RandomPlayConfig
        */
 
@@ -1097,37 +1188,26 @@
           params,
           mode: 'random',
           list,
-          storageKey: `ytp-random-${list}`,
         };
       };
 
-      const getStorage = (/** @type {string} */ storageKey) => {
-        try {
-          return JSON.parse(U.storage?.getItem(storageKey) || '{}');
-        } catch (_e) {
-          logS(_e);
-          return {};
-        }
-      };
-
-      const isWatched = (/** @type {string} */ storageKey, /** @type {string} */ videoId) =>
-        getStorage(storageKey)[videoId];
-      const markWatched = (/** @type {string} */ storageKey, /** @type {string} */ videoId) => {
-        U.storage?.setItem(
-          storageKey,
-          JSON.stringify({ ...getStorage(storageKey), [videoId]: true })
-        );
+      const isWatched = (/** @type {string} */ listId, /** @type {string} */ videoId) =>
+        getMarkedList_(listId)[videoId] === true;
+      const markWatched = (/** @type {string} */ listId, /** @type {string} */ videoId) => {
+        const marked = getMarkedList_(listId);
+        marked[videoId] = true;
+        setMarkedList_(listId, marked);
         document
           .querySelectorAll(`#wc-endpoint[href*="${videoId}"]`)
           .forEach(element => element.parentElement?.setAttribute('hidden', ''));
       };
 
       /**
-       * @param {string} storageKey
+       * @param {string} listId
        * @returns {string | null}
        */
-      const selectNextRandomVideo_ = storageKey => {
-        const videos = Object.entries(getStorage(storageKey)).filter(([_, watched]) => !watched);
+      const selectNextRandomVideo_ = listId => {
+        const videos = Object.entries(getMarkedList_(listId)).filter(([_, watched]) => !watched);
         if (videos.length === 0) return null;
         let videoIndex = Math.floor(Math.random() * videos.length);
         if (videoIndex < 0) videoIndex = 0;
@@ -1167,6 +1247,7 @@
           }
         }
         redirector.click();
+        redirector.remove();
       };
 
       /**
@@ -1206,7 +1287,7 @@
           playerInstance.pauseVideo();
         }
 
-        const nextVideoId = selectNextRandomVideo_(cfg.storageKey);
+        const nextVideoId = selectNextRandomVideo_(cfg.list);
         if (!nextVideoId) return;
 
         navigateNextRandom_(nextVideoId, cfg, reload);
@@ -1217,8 +1298,6 @@
       /** @type {boolean} */
       let _progressTrackingInitialized = false;
       /** @type {((e: Event) => void) | null} */
-      let _activeKeydownHandler = null;
-      /** @type {(() => void) | null} */
       let _activeTimeupdateHandler = null;
       /** @type {HTMLVideoElement | null} */
       let _activeVideoEl = null;
@@ -1237,11 +1316,6 @@
         keydownRelease = null;
         timeupdateRelease?.();
         timeupdateRelease = null;
-        // Remove delegated keydown/timeupdate so re-entry doesn't stack handlers
-        if (_activeKeydownHandler) {
-          document.removeEventListener('keydown', _activeKeydownHandler, true);
-          _activeKeydownHandler = null;
-        }
         if (_activeTimeupdateHandler && _activeVideoEl) {
           _activeVideoEl.removeEventListener('timeupdate', _activeTimeupdateHandler);
           _activeTimeupdateHandler = null;
@@ -1310,7 +1384,7 @@
         }
         if (!videoId) return;
 
-        if (!isWatched(cfg.storageKey, videoId)) {
+        if (!isWatched(cfg.list, videoId)) {
           storage[videoId] = false;
         }
 
@@ -1323,8 +1397,8 @@
         }
 
         element.setAttribute('data-yp-random-link', 'true');
-        const entryKey = getVideoId(element.href);
-        if (entryKey && isWatched(cfg.storageKey, entryKey)) {
+        const entryKey = U?.getVideoIdFromUrl?.(element.href) ?? null;
+        if (entryKey && isWatched(cfg.list, entryKey)) {
           element.parentElement?.setAttribute('hidden', '');
         }
       };
@@ -1367,14 +1441,17 @@
        */
       const setupRandomBadge_ = (playlistContainer, cfg) => {
         const header = playlistContainer.querySelector('h3 a');
-        if (header?.tagName !== 'A') return;
+        if (header?.tagName !== 'A' || header.querySelector('.yp-random-badge')) return;
         const anchorHeader = /** @type {HTMLAnchorElement} */ (/** @type {unknown} */ (header));
         anchorHeader.insertAdjacentHTML(
           'beforeend',
           _createHTML(
-            ` <span class="yp-badge yp-random-badge">Play All <span class="yp-random-badge-close">&times;</span></span>`
+            ' <span class="yp-badge yp-random-badge"><span class="yp-random-badge-close"></span></span>'
           )
         );
+        anchorHeader.querySelector('.yp-random-badge')?.prepend(`${getPlayAllLabel()} `);
+        const badgeIconHost = anchorHeader.querySelector('.yp-random-badge-close');
+        if (badgeIconHost) U.setSafeHTML?.(badgeIconHost, renderIcon('close', 16));
         if (badgeAnchorPrevHref === null) {
           badgeAnchorPrevHref = anchorHeader.getAttribute('href');
         }
@@ -1384,7 +1461,7 @@
           const badgeClick = /** @type {EventListener} */ (
             event => {
               event.preventDefault();
-              U.storage?.removeItem(cfg.storageKey);
+              clearMarkedList_(cfg.list);
               const params = new URLSearchParams(location.search);
               params.delete('ytp-random');
               navigate(`${window.location.pathname}?${params.toString()}`);
@@ -1408,38 +1485,24 @@
        * @param {RandomPlayConfig} cfg
        */
       const setupKeydownHandler_ = cfg => {
-        const _keydownHandler = (/** @type {Event} */ event) => {
-          if (!(event instanceof KeyboardEvent)) return;
-          if (event.shiftKey && event.key.toLowerCase() === 'n') {
-            event.stopImmediatePropagation();
-            event.preventDefault();
-            const videoId = getVideoId(location.href);
-            if (videoId) markWatched(cfg.storageKey, videoId);
-            playNextRandom(cfg, true);
-          }
+        const _keydownHandler = () => {
+          const videoId = U?.getVideoIdFromUrl?.(location.href) ?? null;
+          if (videoId) markWatched(cfg.list, videoId);
+          playNextRandom(cfg, true);
         };
-        if (_activeKeydownHandler) {
-          document.removeEventListener('keydown', _activeKeydownHandler, true);
-          _activeKeydownHandler = null;
-        }
-        _activeKeydownHandler = _keydownHandler;
-        if (randomScope?.listen) {
-          keydownRelease = randomScope.listen(document, 'keydown', _keydownHandler, {
-            capture: true,
-          });
-        } else if (_cm?.registerListener) {
-          keydownRelease = null;
-          _cm.registerListener(document, 'keydown', _keydownHandler, true);
-        } else {
-          keydownRelease = null;
-          window.YouTubePlusCleanupManager?.registerListener?.(
-            document,
-            'keydown',
-            _keydownHandler,
-            true,
-            true
-          );
-        }
+        keydownRelease?.();
+        // Shift+N as before: this shortcut deliberately ignores extra modifiers
+        // (the loose matching the module has always had).
+        keydownRelease =
+          ctx?.hotkey?.({ key: 'n', shiftKey: true, modifiers: 'at-least' }, _keydownHandler, {
+            label: 'playall-random',
+            stopPropagation: true,
+          }) ??
+          U?.hotkey?.({ key: 'n', shiftKey: true, modifiers: 'at-least' }, _keydownHandler, {
+            label: 'playall-random',
+            stopPropagation: true,
+          }) ??
+          null;
       };
 
       /**
@@ -1483,7 +1546,7 @@
         if (!state || isAdPlaying()) return;
 
         if (state.current / state.duration >= 0.9 && videoId) {
-          markWatched(cfg.storageKey, videoId);
+          markWatched(cfg.list, videoId);
         }
 
         if (state.current >= state.duration - 2) {
@@ -1492,10 +1555,9 @@
       };
 
       /**
-       * @param {string | null} videoId
        * @param {RandomPlayConfig} cfg
        */
-      const hijackNextButton_ = (videoId, cfg) => {
+      const hijackNextButton_ = cfg => {
         const nextButton = $('#ytd-player .ytp-next-button.ytp-button:not([ytp-random="applied"])');
         if (!(nextButton instanceof HTMLElement)) return;
 
@@ -1506,7 +1568,9 @@
 
         newButton.setAttribute('ytp-random', 'applied');
         const nextClick = () => {
-          if (videoId) markWatched(cfg.storageKey, videoId);
+          // The button outlives the video it was taken over on.
+          const videoId = U?.getVideoIdFromUrl?.(location.href) ?? null;
+          if (videoId) markWatched(cfg.list, videoId);
           playNextRandom(cfg);
         };
         if (randomScope?.listen) {
@@ -1535,13 +1599,13 @@
         }
 
         const handleProgress = () => {
-          const videoId = getVideoId(location.href);
+          const videoId = U?.getVideoIdFromUrl?.(location.href) ?? null;
           syncRandomUrlParam_(cfg.mode);
           const player = getPlayer();
           // The next button is taken over only once the player reports progress.
           if (!getValidProgressState_(player)) return;
           checkAutoplayProgress_(player, videoId, cfg);
-          hijackNextButton_(videoId, cfg);
+          hijackNextButton_(cfg);
         };
 
         _activeTimeupdateHandler = handleProgress;
@@ -1563,14 +1627,20 @@
         _progressTrackingInitialized = true;
       };
 
+      /**
+       * YouTube keeps the panel across the videos of one playlist, while every
+       * navigation releases the per-video wiring: the mark alone proves nothing.
+       * @param {Element} panel
+       */
+      const isPanelWired_ = panel =>
+        panel.hasAttribute('ytp-random') && _progressTrackingInitialized;
+
       const applyRandomPlay = (/** @type {RandomPlayConfig} */ cfg) => {
         if (!playAllCtx) return;
         if (!window.location.pathname.endsWith('/watch')) return;
 
         const playlistContainer = $('#secondary ytd-playlist-panel-renderer');
-        if (playlistContainer === null || playlistContainer.hasAttribute('ytp-random')) {
-          return;
-        }
+        if (playlistContainer === null || isPanelWired_(playlistContainer)) return;
 
         playlistContainer.setAttribute('ytp-random', 'applied');
 
@@ -1585,17 +1655,17 @@
         appendRandomNotice_(playlistContainer.querySelector('#header'));
 
         /** @type {Record<string, boolean>} */
-        const storage = getStorage(cfg.storageKey);
+        const storage = getMarkedList_(cfg.list);
         const uniq = collectPlaylistAnchors_(playlistContainer);
         uniq.forEach(element => processPlaylistAnchor_(element, cfg, storage));
 
         delegatePlaylistClicks_(playlistContainer);
-        U.storage?.setItem(cfg.storageKey, JSON.stringify(storage));
+        setMarkedList_(cfg.list, storage);
 
-        const currentVideoId = getVideoId(location.href);
+        const currentVideoId = U?.getVideoIdFromUrl?.(location.href) ?? null;
         if (
           cfg.params.get('ytp-random-initial') === '1' ||
-          (currentVideoId && isWatched(cfg.storageKey, currentVideoId))
+          (currentVideoId && isWatched(cfg.list, currentVideoId))
         ) {
           playNextRandom(cfg);
           return;
@@ -1615,17 +1685,6 @@
         const performApply = () => {
           const cfg = getRandomConfig();
           if (!cfg) return false;
-
-          // Storage needs to now be { [videoId]: bool }
-          try {
-            const current = U.storage?.getItem(cfg.storageKey);
-            if (current && Array.isArray(JSON.parse(current))) {
-              U.storage?.removeItem(cfg.storageKey);
-            }
-          } catch (_e) {
-            logS(_e);
-            U.storage?.removeItem(cfg.storageKey);
-          }
 
           applyRandomPlay(cfg);
           // Consider done when playlist panel is found
@@ -1652,19 +1711,8 @@
 
       onNavigate();
       const _navFinishRandom = () => scheduleManagedTimeout(onNavigate, 200);
-      if (ctx?.listen) {
-        ctx.listen(document, 'yt-navigate-finish', _navFinishRandom, { passive: true });
-      } else if (_cm?.registerListener) {
-        _cm.registerListener(document, 'yt-navigate-finish', _navFinishRandom);
-      } else {
-        window.YouTubePlusCleanupManager?.registerListener?.(
-          document,
-          'yt-navigate-finish',
-          _navFinishRandom,
-          undefined,
-          true
-        );
-      }
+      if (typeof ctx?.onNavigate === 'function') ctx.onNavigate(_navFinishRandom);
+      else window.YouTubeUtils?.onNavigate?.(_navFinishRandom, { phase: 'finish' });
     })();
   };
 
@@ -1689,9 +1737,14 @@
 
   // Feature facade
   const YouTubePlusPlayall = {};
+  if (typeof window !== 'undefined') {
+    window.YouTubePlusPlayall = YouTubePlusPlayall;
+  }
+
   // Test-only surface: internal entry points and state accessors live here,
   // not on the facade root.
-  U?.exposeTestHooks?.(YouTubePlusPlayall, {
+  // @test-only:start
+  U?.exposeTestHooks?.('YouTubePlusPlayall', {
     init: startPlayAllRuntime,
     cleanup: () => {
       resetPlayAllRuntime();
@@ -1732,12 +1785,11 @@
     },
     isAdPlaying,
     getPlayer,
+    getMarkedList: getMarkedList_,
+    setMarkedList: setMarkedList_,
     scheduleApplyRandomPlay: () => scheduleApplyRandomPlay?.(),
     stopRandomPlayTimers: () => stopRandomPlayTimers?.(),
     navigate,
   });
-
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusPlayall = YouTubePlusPlayall;
-  }
+  // @test-only:end
 })();

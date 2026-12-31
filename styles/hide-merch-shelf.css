@@ -1,0 +1,6 @@
+/* hide-merch-shelf $ Hide merch shelf */
+
+#merch-shelf,
+ytd-merch-shelf-renderer {
+  display: none !important;
+}

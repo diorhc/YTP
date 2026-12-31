@@ -29,11 +29,12 @@ function loadCore() {
   require('../src/cleanup-manager.js');
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/safe-dom.js');
   require('../src/mutation-coordinator.js');
   require('../src/event-delegation.js');
   require('../src/i18n.js');
-  require('../src/design-system.js');
+  require('../src/styles.js');
   require('../src/feature-registry.js');
 }
 
@@ -80,9 +81,7 @@ describe('P2E — session-registration lifetime (real modules)', () => {
     document.body.innerHTML = '';
   });
 
-  // -------------------------------------------------------------------
   // Loop hotkey (time.js registerHotkeys)
-  // -------------------------------------------------------------------
   test('loop hotkey: survives repeated sweeps with exactly one toggle per keypress', () => {
     const cm = window.YouTubePlusCleanupManager;
     require('../src/time.js');
@@ -106,9 +105,7 @@ describe('P2E — session-registration lifetime (real modules)', () => {
     }
   });
 
-  // -------------------------------------------------------------------
   // Screenshot hotkey (screenshot.js registerHotkey)
-  // -------------------------------------------------------------------
   test('screenshot hotkey survives repeated sweeps with exactly one capture per keypress', () => {
     const cm = window.YouTubePlusCleanupManager;
     require('../src/screenshot.js');
@@ -147,9 +144,7 @@ describe('P2E — session-registration lifetime (real modules)', () => {
     }
   });
 
-  // -------------------------------------------------------------------
   // Speed hotkeys (speedcontrol.js registerHotkeys)
-  // -------------------------------------------------------------------
   test('speed hotkeys survive repeated sweeps with exactly one step per keypress', () => {
     const cm = window.YouTubePlusCleanupManager;
     require('../src/speedcontrol.js');
@@ -177,9 +172,7 @@ describe('P2E — session-registration lifetime (real modules)', () => {
     expect(keydownEntries.length).toBeLessThanOrEqual(3);
   });
 
-  // -------------------------------------------------------------------
   // Timecode (setupKeyboard / setupNavigation / route engine)
-  // -------------------------------------------------------------------
   test('timecode keyboard shortcut and navigation reaction survive repeated sweeps', () => {
     const cm = window.YouTubePlusCleanupManager;
     // P2E fixture fix: the runtime looks up the YouTube app root via
@@ -243,9 +236,7 @@ describe('P2E — session-registration lifetime (real modules)', () => {
     }
   });
 
-  // -------------------------------------------------------------------
   // Voting (once-wired delegated/page-session listeners)
-  // -------------------------------------------------------------------
   test('voting delegated click reactions survive repeated sweeps', () => {
     const cm = window.YouTubePlusCleanupManager;
     if (!window.YouTubePlus) window.YouTubePlus = {};
@@ -291,16 +282,14 @@ describe('P2E — session-registration lifetime (real modules)', () => {
     }
   });
 
-  // -------------------------------------------------------------------
   // Adblocker (once-init page-session listeners)
-  // -------------------------------------------------------------------
   test('adblocker navigation reaction survives repeated sweeps', async () => {
     const cm = window.YouTubePlusCleanupManager;
     require('../src/adblocker.js');
     const ad = window.YouTubePlusAdBlocker;
 
     ad.cache.lastCacheTime = 12345;
-    window.dispatchEvent(new Event('yp-history-navigate'));
+    window.dispatchEvent(new CustomEvent('yp-navigate', { detail: { phase: 'finish' } }));
     await new Promise(resolve => setTimeout(resolve, 70));
     expect(ad.cache.lastCacheTime).toBe(0);
 
@@ -308,15 +297,13 @@ describe('P2E — session-registration lifetime (real modules)', () => {
     for (let i = 0; i < 20; i++) {
       cm.cleanup();
       ad.cache.lastCacheTime = 999 + i;
-      window.dispatchEvent(new Event('yp-history-navigate'));
+      window.dispatchEvent(new CustomEvent('yp-navigate', { detail: { phase: 'finish' } }));
       await new Promise(resolve => setTimeout(resolve, 70));
       expect(ad.cache.lastCacheTime).toBe(0);
     }
   });
 
-  // -------------------------------------------------------------------
   // Shorts keyboard (feature-owned listener; route guard inside the handler)
-  // -------------------------------------------------------------------
   test('shorts keyboard shortcut survives repeated sweeps with single seek per keypress', () => {
     const cm = window.YouTubePlusCleanupManager;
     global.mockLocation({
@@ -351,44 +338,32 @@ describe('P2E — session-registration lifetime (real modules)', () => {
     }
   });
 
-  // -------------------------------------------------------------------
-  // Endscreen (settings checkbox delegation)
-  // -------------------------------------------------------------------
-  test('endscreen settings change reaction survives repeated sweeps', () => {
+  // Endscreen (settings row mount on modal open)
+  // The checkboxes save through the settings window's own change handler
+  // (they carry data-setting); the module owns only the row's mount.
+  test('endscreen settings row mounts on every modal open across repeated sweeps', async () => {
     const cm = window.YouTubePlusCleanupManager;
-    const store = window.YouTubePlusSettingsStore;
     global.mockLocation({
       hostname: 'www.youtube.com',
       pathname: '/watch',
       href: WATCH_HREF,
     });
-    document.body.innerHTML = '<div class="enhanced-submenu"><div class="glass-card"></div></div>';
-
     require('../src/endscreen.js');
 
-    // The settings UI mounts shortly after the modal-open event.
-    document.dispatchEvent(new Event('youtube-plus-settings-modal-opened'));
-    return new Promise(resolve => setTimeout(resolve, 80)).then(() => {
-      const checkbox = document.querySelector('.endscreen-settings .yp-settings-checkbox');
-      expect(checkbox).toBeTruthy();
-
-      checkbox.checked = false;
-      checkbox.dispatchEvent(new Event('change', { bubbles: true }));
-      expect(store.get('endscreen')).toBe(false);
-
-      // 20 sweeps: reaction must survive each sweep.
-      for (let i = 0; i < 20; i++) {
-        cm.cleanup();
-        checkbox.checked = i % 2 === 0;
-        checkbox.dispatchEvent(new Event('change', { bubbles: true }));
-        expect(store.get('endscreen')).toBe(checkbox.checked);
-      }
-    });
+    const slot = '<div class="hide-submenu"><div class="endscreen-settings-slot"></div></div>';
+    for (let i = 0; i < 20; i++) {
+      if (i) cm.cleanup();
+      document.body.innerHTML = slot;
+      document.dispatchEvent(new Event('youtube-plus-settings-modal-opened'));
+      await new Promise(resolve => setTimeout(resolve, 40));
+      const row = document.querySelector('.hide-submenu .endscreen-settings');
+      expect(row).toBeTruthy();
+      expect(row.querySelector('input[data-setting="endscreen"]')).toBeTruthy();
+      expect(row.querySelectorAll('input[data-setting^="endscreenParts."]')).toHaveLength(5);
+    }
   });
 
-  // -------------------------------------------------------------------
   // Cross-cutting: double cleanup stays safe with session registrations
-  // -------------------------------------------------------------------
   test('double cleanup remains idempotent with session-scoped registrations', () => {
     const cm = window.YouTubePlusCleanupManager;
     // P2E fixture fix: read the facade AFTER the module load — reading

@@ -1,14 +1,16 @@
-// YouTube Timecode Panel (self-initializing IIFE).
-//
-// Responsibility: clickable timestamp links in video descriptions,
-//   progress-bar chapter markers, and timecode navigation helpers.
-//   Uses `__ytpTimeInitDone__` guard for idempotent boot.
-// Public surface: window.YouTubePlusTimecode.
+// Timecode panel, clickable timestamps and chapter markers on the progress bar.
 (function () {
   // Shared helpers from YouTubeUtils (boot shorthand)
   const U = window.YouTubeUtils;
-  const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _label = undefined) =>
-    U?.logSuppressed?.(_err, _label || 'Timecode');
+  /**
+   * Shared SVG icons live in utils; a trimmed test double may omit them.
+   * @param {string} name
+   * @param {number} [size]
+   * @returns {string}
+   */
+  const renderIcon = (name, size) => window.YouTubeUtils?.renderIcon?.(name, size) || '';
+  const logS = window.YouTubePlusMakeLogS('Timecode');
+  const escapeHTML = window.YouTubeSafeDOM.escapeHTML;
 
   const { $, $$, byId, setTimeout_ } = U?.helpers ?? {};
   const throttle = U?.throttle;
@@ -40,7 +42,6 @@
    * @typedef {Object} TimecodeSettings
    * @property {boolean} autoDetect
    * @property {TimecodeShortcut} shortcut
-   * @property {string} storageKey
    * @property {boolean} autoSave
    * @property {boolean} autoTrackPlayback
    * @property {TimecodePanelPosition | null} panelPosition
@@ -55,7 +56,6 @@
   const config = {
     autoDetect: true,
     shortcut: { key: 'T', shiftKey: true, altKey: false, ctrlKey: false },
-    storageKey: 'youtube_timecode_settings',
     autoSave: true,
     autoTrackPlayback: true,
     panelPosition: null,
@@ -130,7 +130,7 @@
   /** @type {(() => void) | null} */
   let timeUpdateRelease = null;
 
-  const TIMECODE_STYLE_ID = 'timecode-panel-styles';
+  const TIMECODE_STYLE_ID = 'timecode';
 
   const isRelevantRoute = U.createIsRelevantRoute({ watch: true });
 
@@ -151,10 +151,7 @@
       return;
     }
 
-    const rafId = window.YouTubePlusCleanupManager?.registerAnimationFrame?.(
-      requestAnimationFrame(init)
-    );
-    YouTubeUtils.cleanupManager?.registerAnimationFrame?.(rafId);
+    window.YouTubePlusCleanupManager?.requestFrame?.(init);
   };
 
   const parseLeadingTimestampToken = (/** @type {string} */ input) => {
@@ -200,7 +197,6 @@
     return rest;
   };
 
-  // Utilities
   /**
    * Load settings from storage with error handling
    * @returns {void}
@@ -248,8 +244,9 @@
 
   /** @returns {Record<string, unknown> | null | undefined} legacy key payload */
   const readLegacySettings = () => {
+    const key = U?.migrations?.keyOf?.('timecode');
     return /** @type {Record<string, unknown> | null | undefined} */ (
-      U?.storage?.get(config.storageKey)
+      key ? U?.storage?.get(key) : null
     );
   };
 
@@ -296,7 +293,8 @@
       return;
     }
     try {
-      U?.storage?.set(config.storageKey, settingsToSave);
+      const key = U?.migrations?.keyOf?.('timecode');
+      if (key) U?.storage?.set(key, settingsToSave);
     } catch (error) {
       logS(error);
       timecodeLogger?.error?.('Timecode', 'Error saving settings', error);
@@ -378,20 +376,36 @@
   };
 
   /**
-   * Apply saved panel position to a panel element
    * @param {HTMLElement | null | undefined} panel - The panel element to position
    * @returns {void}
    */
   const applySavedPanelPosition = panel => {
     if (!(panel && config.panelPosition)) return;
 
-    window.YouTubePlusCleanupManager?.registerAnimationFrame?.(
-      requestAnimationFrame(() => {
-        const pos = config.panelPosition;
-        if (!pos) return;
-        applyClampedPosition(panel, pos.left, pos.top, false);
-      })
-    );
+    window.YouTubePlusCleanupManager?.requestFrame?.(() => {
+      const pos = config.panelPosition;
+      if (!pos) return;
+      applyClampedPosition(panel, pos.left, pos.top, false);
+    });
+  };
+
+  /**
+   * Keep the panel over the tabview column. At its default 320px width the
+   * panel left a strip of #secondary text visible beside it; matching the
+   * column's box hides the column as one surface instead of fragments.
+   * @param {HTMLElement | null | undefined} panel
+   * @returns {void}
+   */
+  const alignPanelToSecondary = panel => {
+    if (!(panel instanceof HTMLElement) || window.innerWidth <= 768) return;
+    const secondary = document.querySelector('#secondary');
+    if (!(secondary instanceof HTMLElement)) return;
+    const rect = secondary.getBoundingClientRect();
+    if (rect.width < 240 || rect.height < 120) return;
+    panel.style.boxSizing = 'border-box';
+    panel.style.width = `${Math.round(rect.width)}px`;
+    panel.style.left = 'auto';
+    panel.style.right = `${Math.max(0, Math.round(window.innerWidth - rect.right))}px`;
   };
 
   /**
@@ -563,7 +577,10 @@
     const time = parseTime(timeMatch.token);
     if (time === null) return null;
 
-    let label = stripLeadingTimePrefix(trimmed.slice(timeMatch.length))
+    // "0:00 - Intro": the dash belongs to the time, not to the name.
+    let label = stripLeadingTimePrefix(
+      trimmed.slice(timeMatch.length).replace(/^\s*[-–—:]+\s*/, '')
+    )
       .trim()
       .replace(/^\d+[.)]\s*/, '')
       .replace(/\s+/g, ' ')
@@ -756,8 +773,6 @@
       }
     }
   };
-  const getCurrentVideoId = () => U.getVideoIdFromLocation();
-
   // Detection
   const checkDetectionCache_ = (/** @type {string} */ videoId, /** @type {boolean} */ force) => {
     const cacheKey = `detect_${videoId}`;
@@ -823,7 +838,7 @@
     const { force = false } = options;
     if (!(force || config.autoDetect)) return [];
 
-    const videoId = getCurrentVideoId();
+    const videoId = U.getVideoIdFromLocation();
     if (!videoId) return [];
 
     const { cacheKey, cached } = checkDetectionCache_(videoId, force);
@@ -898,7 +913,9 @@
 
   const extractChapterItem_ = (/** @type {Element} */ item) => {
     const timeSelectors = ['.time-info', '.timestamp', '#time', 'span[id*="time"]'];
-    const titleSelectors = ['.marker-title', '.chapter-title', '#details', 'h4', '.title'];
+    // The heading before `#details`: YouTube keeps a hidden second copy of the
+    // title and the time in there, which would read "Intro Intro 0:00".
+    const titleSelectors = ['.marker-title', '.chapter-title', 'h3', '#details', 'h4', '.title'];
 
     const timeText = queryFirstText_(item, timeSelectors);
     if (!timeText) return null;
@@ -1019,6 +1036,7 @@
           config.shortcut.altKey = value.includes('alt');
           config.shortcut.shiftKey = value.includes('shift');
           saveSettings();
+          U.warnHotkeyConflict?.(config.shortcut, 'timecode');
         },
         undefined,
         false
@@ -1034,6 +1052,7 @@
           if (keyInput.value) {
             config.shortcut.key = keyInput.value.toUpperCase();
             saveSettings();
+            U.warnHotkeyConflict?.(config.shortcut, 'timecode');
           }
         },
         undefined,
@@ -1074,7 +1093,7 @@
 
     const panel = document.createElement('div');
     panel.id = 'timecode-panel';
-    panel.className = '';
+    panel.className = 'yp-mat';
     if (config.autoTrackPlayback) panel.classList.add('auto-tracking');
 
     window.YouTubeUtils.renderTemplateClone(
@@ -1087,13 +1106,13 @@
             <span id="timecode-current-time"></span>
           </h3>
           <div id="timecode-header-controls">
-            <button id="timecode-reload" title="${t('reload')}" aria-label="${t('reload')}">
+            <button id="timecode-reload" data-yp-tip="${escapeHTML(t('reload'))}" aria-label="${escapeHTML(t('reload'))}">
               <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21.5 2v6h-6M2.5 22v-6h6"/>
-                <path d="M19.13 11.48A10 10 0 0 0 12 2C6.48 2 2 6.48 2 12c0 .34.02.67.05 1M4.87 12.52A10 10 0 0 0 12 22c5.52 0 10-4.48 10-10 0-.34-.02-.67-.05-1"/>
+                <path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.7"/>
+                <path d="M20 4v4.7h-4.7"/>
               </svg>
             </button>
-            <button id="timecode-close" title="${t('close')}" aria-label="${t('close')}">
+            <button id="timecode-close" data-yp-tip="${escapeHTML(t('close'))}" aria-label="${escapeHTML(t('close'))}">
               <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M6 6L18 18M18 6L6 18"/>
               </svg>
@@ -1102,20 +1121,20 @@
         </div>
         <div id="timecode-list"></div>
         <div id="timecode-empty">
-          <div>${t('noTimecodesFound')}</div>
-          <div class="timecode-empty-hint">${t('clickToAdd')}</div>
+          <div>${escapeHTML(t('noTimecodesFound'))}</div>
+          <div class="timecode-empty-hint">${escapeHTML(t('clickToAdd'))}</div>
         </div>
         <div id="timecode-form">
-          <input type="text" id="timecode-form-time" placeholder="${t('timePlaceholder')}">
-          <input type="text" id="timecode-form-label" placeholder="${t('labelPlaceholder')}">
+          <input type="text" id="timecode-form-time" placeholder="${escapeHTML(t('timePlaceholder'))}">
+          <input type="text" id="timecode-form-label" placeholder="${escapeHTML(t('labelPlaceholder'))}">
           <div id="timecode-form-buttons">
-            <button type="button" id="timecode-form-cancel">${t('cancel')}</button>
-            <button type="button" id="timecode-form-save" class="save">${t('saveButton')}</button>
+            <button type="button" id="timecode-form-cancel">${escapeHTML(t('cancel'))}</button>
+            <button type="button" id="timecode-form-save" class="save">${escapeHTML(t('saveButton'))}</button>
           </div>
         </div>
         <div id="timecode-actions">
-          <button id="timecode-add-btn">${t('add')}</button>
-          <button id="timecode-export-btn" class="${config.export ? '' : 'is-hidden'}">${t('export')}</button>
+          <button id="timecode-add-btn">${escapeHTML(t('add'))}</button>
+          <button id="timecode-export-btn" class="${config.export ? '' : 'is-hidden'}">${escapeHTML(t('export'))}</button>
           <button id="timecode-track-toggle" class="${config.autoTrackPlayback ? 'active' : ''}">${config.autoTrackPlayback ? t('tracking') : t('track')}</button>
         </div>
       `
@@ -1371,9 +1390,7 @@
     form.classList.add('visible');
     timeInput.value = formatTime(currentTime);
     labelInput.value = existingLabel;
-    window.YouTubePlusCleanupManager?.registerAnimationFrame?.(
-      requestAnimationFrame(() => labelInput.focus())
-    );
+    window.YouTubePlusCleanupManager?.requestFrame?.(() => labelInput.focus());
   };
 
   const hideTimecodeForm = () => {
@@ -1430,7 +1447,6 @@
     hideTimecodeForm();
   };
 
-  // Export
   const exportTimecodes = () => {
     const timecodes = getCurrentTimecodes();
     if (!timecodes.length) {
@@ -1443,7 +1459,7 @@
     );
     if (exportBtn) {
       exportBtn.textContent = t('copied');
-      exportBtn.style.backgroundColor = 'var(--yt-timecode-export-success-bg)';
+      exportBtn.style.backgroundColor = 'var(--yp-success)';
       setTimeout_(function () {
         exportBtn.textContent = t('export');
         exportBtn.style.backgroundColor = '';
@@ -1500,6 +1516,8 @@
 
             // Remove time prefix from label if it starts with the same time
             rawLabel = stripLeadingTimePrefix(rawLabel);
+            // Lists saved by earlier versions still hold "- Intro".
+            rawLabel = rawLabel.replace(/^[-–—]+\s+/, '');
 
             // Remove duplicate text in label (final safety check)
             const beforeDedup = rawLabel;
@@ -1533,14 +1551,14 @@
             return `
           <div class="timecode-item ${tc.isChapter ? 'has-chapter' : ''}" data-time="${tc.time}" data-index="${i}">
             <div class="timecode-time">${timeStr}</div>
-            ${safeLabel ? `<div class="timecode-label" title="${safeLabel}">${safeLabel}</div>` : ''}
+            ${safeLabel ? `<div class="timecode-label" data-yp-tip="${safeLabel}">${safeLabel}</div>` : ''}
             <div class="timecode-progress"></div>
             ${
               isEditable
                 ? `
               <div class="timecode-actions">
-                <button class="timecode-action edit" data-action="edit" title="${t('edit')}">✎</button>
-                <button class="timecode-action delete" data-action="delete" title="${t('delete')}">✕</button>
+                <button class="timecode-action edit" data-action="edit" data-yp-tip="${escapeHTML(t('edit'))}" aria-label="${escapeHTML(t('edit'))}">${renderIcon('edit', 16)}</button>
+                <button class="timecode-action delete" data-action="delete" data-yp-tip="${escapeHTML(t('delete'))}" aria-label="${escapeHTML(t('delete'))}">${renderIcon('close', 16)}</button>
               </div>
             `
                 : ''
@@ -1551,16 +1569,18 @@
         )
         .join('')
     );
+    window.YouTubePlusMotion?.wave(list.querySelectorAll('.timecode-item'));
   };
 
   const updateActiveItem = (/** @type {HTMLElement | null} */ activeItem) => {
     const items = state.dom.list?.querySelectorAll('.timecode-item');
     if (!items) return;
 
-    items.forEach((/** @type {Element} */ item) => item.classList.remove('active', 'pulse'));
-    if (activeItem) {
-      activeItem.classList.add('active', 'pulse');
-      setTimeout(() => activeItem.classList.remove('pulse'), 800);
+    const previous = state.dom.list?.querySelector('.timecode-item.active');
+    items.forEach((/** @type {Element} */ item) => item.classList.remove('active'));
+    if (activeItem) activeItem.classList.add('active');
+    if (previous instanceof Element && previous !== activeItem) {
+      window.YouTubePlusMotion?.slidePill(previous, activeItem);
     }
   };
 
@@ -1620,14 +1640,15 @@
      */
     const updateActiveItemState = (items, activeIndex) => {
       if (state.activeIndex === activeIndex) return;
+      const previous =
+        state.activeIndex !== null && state.activeIndex >= 0 ? items[state.activeIndex] : null;
       // Clear the active class from the item that held it
-      if (state.activeIndex !== null && state.activeIndex >= 0 && items[state.activeIndex]) {
-        items[state.activeIndex].classList.remove('active');
-      }
+      if (previous) previous.classList.remove('active');
       // Set new active state
       if (activeIndex >= 0 && items[activeIndex]) {
         items[activeIndex].classList.add('active');
         scrollItemIntoView(items[activeIndex]);
+        if (previous) window.YouTubePlusMotion?.slidePill(previous, items[activeIndex]);
       }
       state.activeIndex = activeIndex;
     };
@@ -1651,7 +1672,7 @@
       );
       if (progressEl) {
         const clampedProgress = Math.min(100, Math.max(0, progress));
-        progressEl.style.width = `${clampedProgress}%`;
+        progressEl.style.setProperty('--p', String(clampedProgress / 100));
       }
     };
 
@@ -1766,8 +1787,8 @@
         pendingEvent = event;
         if (moveRaf) return;
 
-        moveRaf = window.YouTubePlusCleanupManager?.registerAnimationFrame?.(
-          requestAnimationFrame(() => {
+        moveRaf =
+          window.YouTubePlusCleanupManager?.requestFrame?.(() => {
             moveRaf = null;
             if (!(state.dragging && pendingEvent)) return;
             const deltaX = pendingEvent.clientX - startX;
@@ -1777,8 +1798,7 @@
             panel.style.left = `${left}px`;
             panel.style.top = `${top}px`;
             panel.style.right = 'auto';
-          })
-        );
+          }) ?? null;
       };
 
       const handleUp = () => {
@@ -1787,6 +1807,7 @@
         state.dragging = false;
         if (moveRaf) {
           cancelAnimationFrame(moveRaf);
+          window.YouTubePlusCleanupManager?.unregisterAnimationFrame?.(moveRaf);
           moveRaf = null;
         }
         for (const off of upRelease) off?.();
@@ -1811,48 +1832,89 @@
   };
 
   // Storage
+  const TIMECODES_GM_KEY = 'ytp_timecodes_v1';
+  const TIMECODES_SCHEMA_VERSION = 1;
+  const TIMECODES_MAX_VIDEOS = 500;
+
+  /**
+   * Read the standalone timecodes map (one GM key, not a key per video).
+   * @returns {Map<string, { items: unknown[], updatedAt: number }>}
+   */
+  const readTimecodeStore_ = () => {
+    /** @type {Map<string, { items: unknown[], updatedAt: number }>} */
+    const out = new Map();
+    const parsed = window.YouTubePlusSettingsStore?.readGmValue?.(TIMECODES_GM_KEY) ?? null;
+    const videos =
+      parsed && typeof parsed === 'object'
+        ? /** @type {{ videos?: unknown }} */ (parsed).videos
+        : null;
+    if (!videos || typeof videos !== 'object') return out;
+    for (const [id, entry] of Object.entries(videos)) {
+      const candidate = /** @type {{ items?: unknown, updatedAt?: unknown }} */ (entry);
+      if (candidate && Array.isArray(candidate.items)) {
+        out.set(id, { items: candidate.items, updatedAt: Number(candidate.updatedAt) || 0 });
+      }
+    }
+    return out;
+  };
+
+  /** @param {Map<string, { items: unknown[], updatedAt: number }>} map */
+  const writeTimecodeStore_ = map => {
+    window.YouTubePlusSettingsStore?.capMapByUpdatedAt?.(map, TIMECODES_MAX_VIDEOS);
+    return (
+      window.YouTubePlusSettingsStore?.writeGmValue?.(TIMECODES_GM_KEY, {
+        v: TIMECODES_SCHEMA_VERSION,
+        videos: Object.fromEntries(map),
+      }) === true
+    );
+  };
+
   const saveTimecodesToStorage = (
     /** @type {Array<{ time: number, label?: string, isChapter?: boolean, isUserAdded?: boolean }>} */ timecodes
   ) => {
-    const videoId = getCurrentVideoId();
+    const videoId = U.getVideoIdFromLocation();
     if (!videoId) return;
 
-    try {
-      const minimal = timecodes.map(tc => ({
-        t: tc.time,
-        l: tc.label?.trim() || '',
-        c: tc.isChapter,
-        u: tc.isUserAdded,
-      }));
-      U.storage?.setItem(`yt_tc_${videoId}`, JSON.stringify(minimal));
-    } catch (_e) {
-      logS(_e);
-    }
+    const minimal = timecodes.map(tc => ({
+      t: tc.time,
+      l: tc.label?.trim() || '',
+      c: tc.isChapter,
+      u: tc.isUserAdded,
+    }));
+    // Read-modify-write: other tabs may have saved entries since our last read.
+    const store = readTimecodeStore_();
+    if (minimal.length === 0) store.delete(videoId);
+    else store.set(videoId, { items: minimal, updatedAt: Date.now() });
+    writeTimecodeStore_(store);
   };
 
   const loadTimecodesFromStorage = () => {
-    const videoId = getCurrentVideoId();
+    const videoId = U.getVideoIdFromLocation();
     if (!videoId) return null;
 
-    try {
-      const data = U.storage?.getItem(`yt_tc_${videoId}`);
-      return data
-        ? JSON.parse(data)
-            .map((/** @type {{ t: number, l?: string, c?: boolean, u?: boolean }} */ tc) => ({
-              time: tc.t,
-              label: tc.l,
-              isChapter: tc.c,
-              isUserAdded: tc.u,
-            }))
-            .sort(
-              (/** @type {{ time: number }} */ a, /** @type {{ time: number }} */ b) =>
-                a.time - b.time
-            )
-        : null;
-    } catch (_e) {
-      logS(_e);
-      return null;
+    const store = readTimecodeStore_();
+    let items = store.get(videoId)?.items ?? null;
+    if (!items) {
+      // Lazy migration of the per-video legacy key (kept until 4.0.0).
+      const legacyKey = U?.migrations?.keyOf?.('timecodeItems', videoId);
+      const legacy = /** @type {unknown} */ (legacyKey ? U.storage?.get?.(legacyKey, null) : null);
+      if (Array.isArray(legacy) && legacy.length > 0) {
+        items = legacy;
+        store.set(videoId, { items, updatedAt: Date.now() });
+        writeTimecodeStore_(store);
+      }
     }
+    if (!items) return null;
+    return /** @type {Array<{ t: number, l?: string, c?: boolean, u?: boolean }>} */ (items)
+      .map(tc => ({
+        time: tc.t,
+        label: tc.l,
+        isChapter: tc.c,
+        isUserAdded: tc.u,
+      }))
+      .sort(
+        (/** @type {{ time: number }} */ a, /** @type {{ time: number }} */ b) => a.time - b.time
+      );
   };
 
   const getCurrentTimecodes = () => {
@@ -1878,6 +1940,7 @@
   };
 
   // Toggle panel
+  let panelMotionToken = 0;
   const toggleTimecodePanel = (/** @type {boolean | undefined} */ show = undefined) => {
     // Close any existing panels first (cleanup)
     $$('#timecode-panel').forEach(panel => {
@@ -1887,10 +1950,29 @@
     const panel = state.dom.panel || createTimecodePanel();
     if (show === undefined) show = panel.classList.contains('hidden');
 
-    panel.classList.toggle('hidden', !show);
+    const token = ++panelMotionToken;
+
+    if (show) {
+      panel.classList.remove('hidden');
+      // Removing `hidden` starts the panel's own CSS slide; the pop primitive
+      // is the only movement this surface is allowed, so cancel that transition.
+      window.YouTubePlusMotion?.stop(panel, { css: true });
+      window.YouTubePlusMotion?.enter(panel, 'pop');
+    } else {
+      const hide = () => {
+        if (token === panelMotionToken) panel.classList.add('hidden');
+      };
+      const motion = window.YouTubePlusMotion;
+      if (!panel.classList.contains('hidden') && motion?.live?.())
+        void motion.exit(panel, 'pop', hide);
+      else hide();
+    }
 
     if (show) {
       applySavedPanelPosition(panel);
+      alignPanelToSecondary(panel);
+      // A saved position is applied in its own frame; re-align after it.
+      window.YouTubePlusCleanupManager?.requestFrame?.(() => alignPanelToSecondary(panel));
 
       const saved = loadTimecodesFromStorage();
       if (saved?.length) {
@@ -1909,11 +1991,12 @@
 
   // Navigation handling
   const setupNavigation = () => {
-    let currentVideoId = getCurrentVideoId();
+    let currentVideoId = U.getVideoIdFromLocation();
 
     const handleNavigationChange = () => {
-      const newVideoId = getCurrentVideoId();
-      if (newVideoId === currentVideoId || window.location.pathname !== '/watch') return;
+      const newVideoId = U.getVideoIdFromLocation();
+      const onWatch = window.location.pathname === '/watch' || U.isLiveWatchRoute?.();
+      if (newVideoId === currentVideoId || !onWatch) return;
 
       currentVideoId = newVideoId;
       state.activeIndex = null;
@@ -1940,34 +2023,23 @@
     };
 
     if (timecodeCtx) {
-      timecodeCtx.listen(document, 'yt-navigate-finish', handleNavigationChange);
+      timecodeCtx.onNavigate(handleNavigationChange);
     }
   };
 
   // Keyboard shortcuts
   const setupKeyboard = () => {
-    const keydownHandler = (/** @type {Event} */ evt) => {
-      const e = /** @type {KeyboardEvent} */ (evt);
-      const target = /** @type {HTMLElement | null} */ (e.target);
-      if (target?.matches?.('input, textarea, [contenteditable]')) return;
-
-      const { key, shiftKey, altKey, ctrlKey } = config.shortcut;
-      if (
-        e.key.toUpperCase() === key &&
-        e.shiftKey === shiftKey &&
-        e.altKey === altKey &&
-        e.ctrlKey === ctrlKey
-      ) {
-        e.preventDefault();
-        toggleTimecodePanel();
-      }
-    };
-
-    if (timecodeCtx) {
-      // Owned by the feature: typing the hotkey only works while the
-      // toggle is on, and the listener follows the lifecycle stop.
-      timecodeCtx.listen(document, 'keydown', keydownHandler);
-    }
+    if (!timecodeCtx) return;
+    // Owned by the feature: the shortcut only works while the toggle is on,
+    // and input fields are skipped by the shared hotkey dispatcher.
+    timecodeCtx.hotkey(
+      () => {
+        const { key, shiftKey, altKey, ctrlKey } = config.shortcut;
+        return { key: key || 'T', shiftKey: !!shiftKey, altKey: !!altKey, ctrlKey: !!ctrlKey };
+      },
+      () => toggleTimecodePanel(),
+      { label: 'timecode' }
+    );
   };
 
   // Cleanup on unload
@@ -2013,6 +2085,7 @@
         if (!state.dom.panel) return;
         const rect = state.dom.panel.getBoundingClientRect();
         applyClampedPosition(state.dom.panel, rect.left, rect.top, true);
+        alignPanelToSecondary(state.dom.panel);
       }, 200),
       { passive: true }
     );
@@ -2034,11 +2107,15 @@
     const settingsModalHandler = () => {
       attachTimecodeHandlers();
     };
+    // Session scope: this wiring is guarded to run once and must outlive every
+    // navigation, unlike the per-start wiring in init().
     if (YouTubeUtils.cleanupManager?.registerListener) {
       YouTubeUtils.cleanupManager.registerListener(
         document,
         'youtube-plus-settings-modal-opened',
-        settingsModalHandler
+        settingsModalHandler,
+        undefined,
+        true
       );
     } else {
       window.YouTubePlusCleanupManager?.registerListener?.(
@@ -2064,7 +2141,7 @@
         }
       };
       if (YouTubeUtils.cleanupManager?.registerListener) {
-        YouTubeUtils.cleanupManager.registerListener(document, 'click', clickHandler, true);
+        YouTubeUtils.cleanupManager.registerListener(document, 'click', clickHandler, true, true);
       } else {
         window.YouTubePlusCleanupManager?.registerListener?.(
           document,
@@ -2237,7 +2314,8 @@
 
   // Test-only surface: internal entry points and state accessors live here,
   // not on the facade root.
-  U?.exposeTestHooks?.(publicAPI, {
+  // @test-only:start
+  U?.exposeTestHooks?.('YouTubePlusTimecode', {
     detectTimecodes,
     extractTimecodes,
     getYouTubeChapters,
@@ -2251,6 +2329,7 @@
     clampPanelPosition,
     applyClampedPosition,
     applySavedPanelPosition,
+    alignPanelToSecondary,
     savePanelPosition,
     saveTimecodesToStorage,
     loadTimecodesFromStorage,
@@ -2272,12 +2351,16 @@
     timecodeFeature,
     timecodeLogger,
   });
+  // @test-only:end
 
-  // Cleanup on beforeunload
+  // Cleanup when the page is discarded. Not `beforeunload`: external-app
+  // links fire it on a page that stays open.
   window.YouTubePlusCleanupManager?.registerListener?.(
     window,
-    'beforeunload',
-    cleanup,
+    'pagehide',
+    (/** @type {PageTransitionEvent} */ event) => {
+      if (!event?.persisted) cleanup();
+    },
     undefined,
     true
   );

@@ -1,0 +1,22 @@
+/* top-button--classic $ Back-to-top button, Classic */
+/* Classic variant only. StyleManager registers this bundle together with its
+ * base bundle while Classic is active, so the rules need no variant selector
+ * of their own. */
+:root .top-button{
+  background: var(--yp-mat-bg);
+  border-color: transparent;
+  box-shadow: var(--yp-shadow-1);
+}
+:root .top-button:hover{
+  background: color-mix(in srgb, var(--yp-text-1) 12%, var(--yp-mat-bg));
+  transform: none;
+}
+:root .top-button:hover svg{
+  transform: none;
+}
+:root .top-button:focus{
+  outline-color: transparent;
+}
+:root .top-button:focus-visible{
+  outline-color: var(--yp-text-1);
+}

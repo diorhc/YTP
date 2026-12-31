@@ -1,14 +1,9 @@
-/**
- * Modal Event Handlers
- * Extracted from createSettingsModal to reduce complexity
- */
+/** Event handlers of the settings modal. */
 
 (function () {
   // DOM cache helper from YouTubeUtils
   const U = window.YouTubeUtils;
-  const logS = (/** @type {unknown} */ err, /** @type {string|undefined} */ label = undefined) =>
-    U?.logSuppressed?.(err, label || 'ModalHandlers');
-  const qs = U?.$ || document.querySelector.bind(document);
+  const logS = window.YouTubePlusMakeLogS('ModalHandlers');
 
   /**
    * Safely set a setting by path (supports dot notation)
@@ -41,10 +36,7 @@
     cur[lastKey] = value;
   };
 
-  /**
-   * Save settings safely
-   * @param {() => void} saveSettings - Save function
-   */
+  /** @param {() => void} saveSettings */
   const safelySaveSettings = (/** @type {() => void} */ saveSettings) => {
     try {
       saveSettings();
@@ -54,59 +46,12 @@
     }
   };
 
-  /**
-   * Handle Download button live toggle
-   * @param {Object} context - Context object with methods
-   */
-  const handleDownloadButtonToggle = (/** @type {SettingsModalContext} */ context) => {
-    const { settings, getElement, addDownloadButton } = context;
-    const controls = getElement('.ytp-right-controls');
-    const existing = getElement('.yp-download-button', false);
-
-    if (settings.enableDownload) {
-      // create button if missing
-      if (controls && !existing) addDownloadButton(controls);
-    } else {
-      // remove button + dropdown if present
-      if (existing) existing.remove();
-      const dropdown = qs('.download-options');
-      if (dropdown) dropdown.remove();
-    }
-  };
-
-  /**
-   * Handle Speed Control live toggle
-   * @param {Object} context - Context object with methods
-   */
-  const handleSpeedControlToggle = (/** @type {SettingsModalContext} */ context) => {
-    const { settings, getElement, addSpeedControlButton } = context;
-    const isEnabled = Boolean(settings?.enableSpeedControl);
-
-    // The feature module owns visibility & options display
-    if (window.YouTubePlusSpeedControl?.refreshVisibility) {
-      window.YouTubePlusSpeedControl.refreshVisibility(isEnabled);
-    }
-
-    const controls = getElement('.ytp-right-controls');
-    const existing = getElement('.speed-control-btn', false);
-
-    if (isEnabled) {
-      if (controls && !existing && typeof addSpeedControlButton === 'function') {
-        addSpeedControlButton(controls);
-      }
-    } else {
-      if (existing) existing.remove();
-      const speedOptions = qs('.speed-options');
-      if (speedOptions) speedOptions.remove();
-    }
-  };
-
   const setTimeout_ = setTimeout.bind(window);
 
   /**
-   * Reload the page so YouTube re-renders natively in the newly-chosen
-   * theme. Preserves current playback position
-   * on /watch pages so the reload doesn't lose the user's place in a video.
+   * Reload the page so YouTube re-renders natively in the newly-chosen theme,
+   * preserving the playback position on /watch pages. Owned here because it is
+   * a window-level reaction of the settings dialog, not a settings write.
    * @param {SettingsModalContext} context
    */
   const scheduleThemeReload = (/** @type {SettingsModalContext} */ context) => {
@@ -135,11 +80,8 @@
     };
 
     const cm = U?.cleanupManager;
-    if (cm?.timeout) {
-      cm.timeout(doReload, 1200);
-    } else {
-      setTimeout_(doReload, 1200);
-    }
+    if (cm?.timeout) cm.timeout(doReload, 1200);
+    else setTimeout_(doReload, 1200);
   };
 
   /**
@@ -160,7 +102,12 @@
   ) => {
     const submenu = modal.querySelector(submenuSelector);
     if (submenu instanceof HTMLElement) {
-      submenu.style.display = checked ? 'block' : 'none';
+      const reveal = () => {
+        submenu.style.display = checked ? 'block' : 'none';
+      };
+      const box = submenu.parentElement;
+      if (box && window.YouTubePlusMotion) window.YouTubePlusMotion.height(box, reveal);
+      else reveal();
     }
     const toggleBtn = modal.querySelector(toggleBtnSelector);
     if (toggleBtn instanceof HTMLElement) {
@@ -177,50 +124,21 @@
   };
 
   /**
-   * Apply setting changes live to the UI
-   * @param {string} setting - Setting key
+   * Apply setting changes live to the UI. Feature and style owners react to
+   * their own settings key (FeatureLifecycle / the unified settings event), so
+   * this only refreshes the shared page surfaces.
+   * @param {string} _setting - Setting key (owners read it themselves)
    * @param {Object} context - Context object with methods
    */
   const applySettingLiveSteps_ = (
-    /** @type {string} */ setting,
+    /** @type {string} */ _setting,
     /** @type {SettingsModalContext} */ context
   ) => {
-    const { settings, refreshDownloadButton } = context;
+    const { refreshDownloadButton } = context;
 
     // Update page elements (show/hide buttons, dropdowns)
     if (context.updatePageBasedOnSettings) {
       context.updatePageBasedOnSettings();
-    }
-
-    // Dispatch to specific handlers
-    if (setting === 'enableDownload') {
-      handleDownloadButtonToggle(context);
-    } else if (setting === 'enableSpeedControl') {
-      handleSpeedControlToggle(context);
-    } else if (setting === 'styles.themePreference') {
-      // Write PREF cookie via design-system, then reload so YouTube
-      // re-renders natively in the chosen theme.
-      const ds = window.YouTubePlusDesignSystem;
-      const pref = settings?.styles?.themePreference || 'device';
-      if (ds && typeof ds.applyThemePreference === 'function') {
-        ds.applyThemePreference(pref);
-      }
-      scheduleThemeReload(context);
-    } else if (setting === 'styles.themeVariant' || setting === 'styles.themeStyle') {
-      // Apply theme variant and material style immediately via design-system
-      const ds = window.YouTubePlusDesignSystem;
-      if (ds && typeof ds.applyThemeVariant === 'function') {
-        ds.applyThemeVariant(
-          settings?.styles?.themeVariant || 'vision',
-          settings?.styles?.themeStyle || 'glass'
-        );
-      }
-      // Rebuild the player button surface for the new variant:
-      // Classic buttons in `.ytp-right-controls` and the Vision Dock are
-      // mounted per-variant, so a live variant switch must
-      // remount them instead of waiting for next SPA navigation.
-      window.YouTubePlusBasic?.YouTubeEnhancer?.addCustomButtons?.();
-      window.YouTubePlusZoom?.rebuildUI?.();
     }
 
     // Ensure visibility state updates
@@ -247,13 +165,12 @@
   };
 
   /**
-   * Handle simple setting checkbox toggle
    * @param {HTMLElement} target - Checkbox element
    * @param {string} setting - Setting key
-   * @param {YoutubePlusSettings} settings - Settings object
+   * @param {YoutubePlusSettings} settings
    * @param {SettingsModalContext} context - Context object with methods
-   * @param {() => void} saveSettings - Function to save settings
-   * @param {HTMLElement} modal - Modal element
+   * @param {() => void} saveSettings
+   * @param {HTMLElement} _modal - Modal element (form syncs live in settings-modal)
    */
   const handleSimpleSettingToggle = (
     /** @type {HTMLInputElement} */ target,
@@ -261,23 +178,10 @@
     /** @type {YoutubePlusSettings} */ settings,
     /** @type {SettingsModalContext} */ context,
     /** @type {() => void} */ saveSettings,
-    /** @type {HTMLElement} */ modal
+    /** @type {HTMLElement} */ _modal
   ) => {
     const checked = /** @type {HTMLInputElement} */ (target).checked;
     setSettingByPath(settings, setting, checked);
-
-    if (setting === 'styles.sideVideosColumnsEnabled' && checked) {
-      const currentValue = Number(settings.styles?.sideVideosColumns);
-      if (!Number.isFinite(currentValue) || currentValue <= 0) {
-        setSettingByPath(settings, 'styles.sideVideosColumns', 1);
-        const select = modal.querySelector(
-          '.style-side-videos-submenu select[data-setting="styles.sideVideosColumns"]'
-        );
-        if (select instanceof HTMLSelectElement) {
-          select.value = '1';
-        }
-      }
-    }
 
     // Apply settings immediately
     applySettingLive(setting, context);
@@ -293,43 +197,56 @@
         '.style-side-videos-submenu[data-submenu="style-side-videos"]',
         '.yp-submenu-toggle[data-submenu="style-side-videos"]',
       ],
+      'styles.theaterEnhancements': [
+        '.theater-submenu',
+        '.yp-submenu-toggle[data-submenu="theater"]',
+      ],
       enableSpeedControl: ['.speed-submenu', '.yp-submenu-toggle[data-submenu="speed"]'],
       enableEnhanced: ['.enhanced-submenu', '.yp-submenu-toggle[data-submenu="enhanced"]'],
+      enableMouseScroll: [
+        '.mouse-scroll-submenu',
+        '.yp-submenu-toggle[data-submenu="mouse-scroll"]',
+      ],
+      enableDislikes: ['.dislikes-submenu', '.yp-submenu-toggle[data-submenu="dislikes"]'],
       enableLoop: ['.loop-submenu', '.yp-submenu-toggle[data-submenu="loop"]'],
       enableScreenshot: ['.screenshot-submenu', '.yp-submenu-toggle[data-submenu="screenshot"]'],
       enablePip: ['.pip-submenu', '.yp-submenu-toggle[data-submenu="pip"]'],
-      performanceMode: [
-        '.performance-mode-submenu',
-        '.yp-submenu-toggle[data-submenu="performance-mode"]',
-      ],
+      enableHide: ['.hide-submenu', '.yp-submenu-toggle[data-submenu="hide"]'],
+      'styles.hideShorts': ['.shorts-submenu', '.yp-submenu-toggle[data-submenu="shorts"]'],
+      endscreen: ['.endscreen-submenu', '.yp-submenu-toggle[data-submenu="endscreen"]'],
     };
     const submenu = submenuMap[/** @type {keyof typeof submenuMap} */ (setting)];
     if (submenu) {
-      toggleSubmenuVisibility(modal, submenu[0], submenu[1], checked);
+      toggleSubmenuVisibility(_modal, submenu[0], submenu[1], checked);
     }
   };
 
   /**
-   * Swap the active settings nav item and make its section the visible one.
-   * Returns the activated section id.
+   * Switch the active nav item and hand the section swap to the motion engine.
+   * The outgoing section stays on screen until its exit frame ends; `apply` is
+   * the first moment the new section is visible and measurable.
    * @param {HTMLElement} navItem
    * @param {HTMLElement} modal
-   * @returns {string | undefined}
+   * @param {boolean} animate false while the modal is opening: it has its own entrance
+   * @returns {{ section: string | undefined, applied: Promise<void>, animated: boolean }}
    */
-  const activateSettingsSection = (navItem, modal) => {
+  const swapSettingsSection_ = (navItem, modal, animate) => {
     const section = navItem.dataset?.section;
+    const lastPill = modal.querySelector('.yp-settings-nav-item.active > .yp-tab-pill');
+    const sections = Array.from(modal.querySelectorAll('.yp-settings-section'));
+    const previousIndex = sections.findIndex(s => !s.classList.contains('hidden'));
     modal.querySelectorAll('.yp-settings-nav-item').forEach(item => {
       item.classList.remove('active');
       item.setAttribute('aria-selected', 'false');
       item.setAttribute('tabindex', '-1');
     });
-    modal.querySelectorAll('.yp-settings-section').forEach(s => {
-      s.classList.add('hidden');
-    });
 
     navItem.classList.add('active');
     navItem.setAttribute('aria-selected', 'true');
     navItem.setAttribute('tabindex', '0');
+    if (animate) {
+      window.YouTubePlusMotion?.slidePill(lastPill, navItem.querySelector(':scope > .yp-tab-pill'));
+    }
 
     // Update topbar centered label
     const activeLabel = modal.querySelector('#yp-active-section-label');
@@ -337,141 +254,126 @@
       activeLabel.textContent = navItem.dataset?.label || '';
     }
 
-    const targetSection = modal.querySelector(`.yp-settings-section[data-section="${section}"]`);
-    if (targetSection) {
-      targetSection.classList.remove('hidden');
+    const targetSection = /** @type {HTMLElement | null} */ (
+      modal.querySelector(`.yp-settings-section[data-section="${section}"]`)
+    );
+    if (!targetSection) return { section, applied: Promise.resolve(), animated: false };
+
+    /** Hide the outgoing section and show the incoming one only when the exit ends. */
+    const apply = () => {
+      for (const candidate of sections) {
+        candidate.classList.toggle('hidden', candidate !== targetSection);
+      }
+    };
+    const motion = window.YouTubePlusMotion;
+    const stage = targetSection.parentElement;
+    if (!(animate && motion && stage)) {
+      apply();
+      return { section, applied: Promise.resolve(), animated: false };
+    }
+    const applied = motion.swap(stage, targetSection, {
+      axis: 'y',
+      dir: sections.indexOf(targetSection) >= previousIndex ? 1 : -1,
+      apply,
+      box: stage,
+      waves: targetSection.querySelectorAll('.yp-settings-item,.yp-settings-section-title'),
+    });
+    return { section, applied, animated: true };
+  };
+
+  /**
+   * Swap the active settings nav item and make its section the visible one.
+   * Returns the activated section id.
+   * @param {HTMLElement} navItem
+   * @param {HTMLElement} modal
+   * @param {(() => void)} [onApplied] Runs once the new section is visible.
+   * @param {{ animate?: boolean }} [options] `animate: false` shows the section at once.
+   * @returns {string | undefined}
+   */
+  const activateSettingsSection = (navItem, modal, onApplied, { animate = true } = {}) => {
+    const { section, applied, animated } = swapSettingsSection_(navItem, modal, animate);
+    if (onApplied) {
+      if (animated) applied.then(onApplied, onApplied);
+      else onApplied();
     }
     return section;
   };
 
   /**
-   * Handle sidebar navigation
-   * @param {HTMLElement} navItem - Navigation item element
-   * @param {HTMLElement} modal - Modal element
+   * Handle sidebar navigation: swap the active item and make its section visible.
+   * Feature activation waits until the new section has real layout.
+   * @param {HTMLElement} navItem
+   * @param {HTMLElement} modal
+   * @returns {Promise<void>}
    */
   const handleSidebarNavigation = (
     /** @type {HTMLElement} */ navItem,
     /** @type {HTMLElement} */ modal
   ) => {
-    const section = activateSettingsSection(navItem, modal);
+    const { section, applied, animated } = swapSettingsSection_(navItem, modal, true);
 
-    // Init before/after slider when voting section becomes visible
-    if (section === 'voting' && window.YouTubePlusVoting?.initSlider) {
-      // Use rAF so the section is truly visible before measuring dimensions
-      window.YouTubePlusCleanupManager?.registerAnimationFrame?.(
-        requestAnimationFrame(() => window.YouTubePlusVoting.initSlider())
-      );
-    }
-
-    // Persist active nav section so it can be restored on next modal open
-    // Storage can be disabled or full.
-    try {
-      U?.storage?.setItem?.('ytp-plus-active-nav-section', /** @type {string} */ (section));
-    } catch (_e) {
-      logS(_e);
-    }
-
-    // Broadcast the section change so feature modules can opt into
-    // "only do work while this section is visible" without going
-    // through a central registry. Modules that registered via
-    // `YouTubeUtils.onSectionActive(id, onEnter, onLeave)` listen
-    // for this event and respond.
-    document.dispatchEvent(
-      new CustomEvent('youtube-plus-settings-section-activated', {
-        detail: {
-          section,
-          label: navItem.dataset?.label || '',
-        },
-        bubbles: true,
-      })
-    );
-  };
-
-  /**
-   * Mirror the music switch state onto its submenu card.
-   * @param {HTMLElement} target - Checkbox or toggle element
-   * @param {boolean} enabled - Whether the music setting is checked
-   */
-  const syncMusicSubmenuVisibility_ = (target, enabled) => {
-    const root = /** @type {HTMLElement|null} */ (
-      target.closest('.yp-settings-section') || target.closest('.yp-settings-panel')
-    );
-    if (!root) return;
-    const submenu = root.querySelector('.music-submenu[data-submenu="music"]');
-    if (submenu instanceof HTMLElement) {
-      submenu.style.display = enabled ? 'block' : 'none';
-    }
-    const toggleBtn = root.querySelector('.yp-submenu-toggle[data-submenu="music"]');
-    if (toggleBtn instanceof HTMLElement) {
-      if (enabled) {
-        toggleBtn.removeAttribute('disabled');
-        toggleBtn.style.display = 'inline-flex';
-      } else {
-        toggleBtn.setAttribute('disabled', '');
-        toggleBtn.style.display = 'none';
+    const afterApply = () => {
+      // Init before/after slider when voting section becomes visible
+      if (section === 'voting' && window.YouTubePlusVoting?.initSlider) {
+        // Use rAF so the section is truly visible before measuring dimensions
+        window.YouTubePlusCleanupManager?.requestFrame?.(() =>
+          window.YouTubePlusVoting.initSlider()
+        );
       }
-      toggleBtn.setAttribute('aria-expanded', enabled ? 'true' : 'false');
-    }
+
+      // Persist active nav section so it can be restored on next modal open
+      U?.storage?.setItem?.('ytp-plus-active-nav-section', /** @type {string} */ (section));
+
+      // Broadcast the section change so feature modules can opt into
+      // "only do work while this section is visible" without going
+      // through a central registry. Modules that registered via
+      // `YouTubeUtils.onSectionActive(id, onEnter, onLeave)` listen
+      // for this event and respond.
+      document.dispatchEvent(
+        new CustomEvent('youtube-plus-settings-section-activated', {
+          detail: {
+            section,
+            label: navItem.dataset?.label || '',
+          },
+          bubbles: true,
+        })
+      );
+    };
+
+    if (animated) applied.then(afterApply, afterApply);
+    else afterApply();
+    return applied;
   };
 
   /**
-   * Handle YouTube Music settings toggle
+   * Keys that live in the music module namespace and are owned by music.js.
+   * @type {ReadonlySet<string>}
+   */
+  const MUSIC_SETTING_KEYS = new Set([
+    'enableMusic',
+    'immersiveSearchStyles',
+    'hoverStyles',
+    'playerSidebarStyles',
+    'centeredPlayerStyles',
+    'playerBarStyles',
+    'centeredPlayerBarStyles',
+    'miniPlayerStyles',
+    'scrollToTopStyles',
+  ]);
+
+  /**
+   * Write a YouTube Music setting through the store. The music module owns the
+   * styles and re-applies them from the resulting settings event, so the modal
+   * only writes the value (no direct module calls).
    * @param {HTMLElement} target - Checkbox element
    * @param {string} setting - Setting key
    */
   const handleMusicSettingToggle = (target, setting) => {
-    const defaults = {
-      enableMusic: true,
-      immersiveSearchStyles: true,
-      hoverStyles: true,
-      playerSidebarStyles: true,
-      centeredPlayerStyles: true,
-      playerBarStyles: true,
-      centeredPlayerBarStyles: true,
-      miniPlayerStyles: true,
-      scrollToTopStyles: true,
-    };
-
-    const allowedKeys = new Set(Object.keys(defaults));
-    if (!allowedKeys.has(setting)) return;
-
+    if (!MUSIC_SETTING_KEYS.has(setting)) return;
     const checked = /** @type {HTMLInputElement} */ (target).checked;
-
-    // Delegate to the music settings store helpers when available
-    const store = window.YouTubePlusSettingsStore;
-    const helpers =
-      /** @type {Partial<YouTubePlusSettingsStore & YouTubePlusSettingsHelpers> | null} */ (
-        window.YouTubePlusSettingsHelpers || window.YouTubePlusSettingsStore
-      );
-    let musicSettings;
-
-    if (helpers?.updateMusicSettings && helpers?.getMusicSettings) {
-      helpers.updateMusicSettings({ [setting]: checked });
-      musicSettings = helpers.getMusicSettings();
-    } else if (store?.updateMusicSettings && store?.getMusicSettings) {
-      // The store music bridge is the single writer; the change lands in the
-      // shared blob (or the legacy key it mirrors) and the module re-applies it.
-      store.updateMusicSettings({ [setting]: checked });
-      musicSettings = store.getMusicSettings();
-    }
-    // Without the store bridge the toggle stays on this page and is not persisted.
-    musicSettings = musicSettings ?? { ...defaults, [setting]: checked };
-
-    // UI: toggle visibility of music submenu card when main switch changes
-    if (setting === 'enableMusic') {
-      syncMusicSubmenuVisibility_(target, !!checked);
-    }
-
-    // Apply changes if YouTubeMusic / YouTubePlusMusic module is available
-    const musicModule = window.YouTubePlusMusic || window.YouTubeMusic;
-    if (musicModule) {
-      if (typeof musicModule.saveSettings === 'function') {
-        musicModule.saveSettings(musicSettings);
-      }
-      if (typeof musicModule.applySettingsChanges === 'function') {
-        musicModule.applySettingsChanges();
-      }
-    }
+    // The store music bridge is the single writer: the change lands in the
+    // shared blob (or the legacy key it mirrors) and the module re-applies it.
+    window.YouTubePlusSettingsStore?.updateMusicSettings?.({ [setting]: checked });
   };
 
   /**
@@ -479,19 +381,7 @@
    * @param {string} setting - Setting key
    * @returns {boolean} True if it's a music setting
    */
-  const isMusicSetting = (/** @type {string} */ setting) => {
-    return (
-      setting === 'enableMusic' ||
-      setting === 'immersiveSearchStyles' ||
-      setting === 'hoverStyles' ||
-      setting === 'playerSidebarStyles' ||
-      setting === 'centeredPlayerStyles' ||
-      setting === 'playerBarStyles' ||
-      setting === 'centeredPlayerBarStyles' ||
-      setting === 'miniPlayerStyles' ||
-      setting === 'scrollToTopStyles'
-    );
-  };
+  const isMusicSetting = (/** @type {string} */ setting) => MUSIC_SETTING_KEYS.has(setting);
 
   /**
    * Initialise a custom glass-style dropdown (button + listbox).
@@ -534,6 +424,7 @@
     toggle.setAttribute('aria-expanded', 'false');
     list.setAttribute('role', 'listbox');
     list.setAttribute('tabindex', '-1');
+    list.setAttribute('popover', 'auto');
 
     /** @type {HTMLElement[]} */
     let items = Array.from(
@@ -546,48 +437,98 @@
     let idx = items.findIndex(it => it.getAttribute('aria-selected') === 'true');
     if (idx < 0) idx = 0;
 
+    /** @type {{ destroy: () => void } | null} */
+    let listHighlight = null;
     const isOpen = () => toggle.getAttribute('aria-expanded') === 'true';
+    let openDown = true;
+    /**
+     * The listbox renders in the top layer, so it is positioned against the
+     * viewport from the toggle's rect: downward unless there is no room.
+     * @param {boolean} decide pick the direction (on open) or keep it (follow)
+     */
+    const place = decide => {
+      const rect = toggle.getBoundingClientRect();
+      list.style.left = `${Math.round(rect.left)}px`;
+      list.style.width = `${Math.round(rect.width)}px`;
+      if (decide) {
+        // The rendered height (layout box, transforms ignored): item metrics
+        // differ between engines, so an estimate misjudged the room.
+        const listHeight = list.offsetHeight || Math.min(items.length * 36, 220);
+        const roomBelow = window.innerHeight - rect.bottom;
+        openDown = roomBelow >= listHeight + 8 || roomBelow >= rect.top;
+        list.classList.toggle('glass-dropdown__list--down', openDown);
+      }
+      if (openDown) {
+        list.style.top = `${Math.round(rect.bottom + 8)}px`;
+        list.style.bottom = 'auto';
+      } else {
+        list.style.top = 'auto';
+        list.style.bottom = `${Math.round(window.innerHeight - rect.top + 8)}px`;
+      }
+    };
+    // While open, the list follows its toggle: the settings can scroll, a
+    // section can shift or animate, the window can resize, and a fixed list
+    // would stay behind. One rect read per frame, only while a list is open.
+    // Each open starts one loop; closing or reopening retires any earlier loop.
+    let followRun = 0;
+    const toggleFrame = () => {
+      const rect = toggle.getBoundingClientRect();
+      return `${Math.round(rect.left)},${Math.round(rect.top)},${Math.round(rect.width)},${window.innerHeight}`;
+    };
+    const stopFollowing = () => {
+      followRun += 1;
+    };
+    const startFollowing = () => {
+      const run = ++followRun;
+      let last = toggleFrame();
+      const step = () => {
+        if (run !== followRun || !isOpen() || !toggle.isConnected) return;
+        const frame = toggleFrame();
+        if (frame !== last) {
+          last = frame;
+          place(false);
+        }
+        window.YouTubePlusCleanupManager?.requestFrame?.(step);
+      };
+      window.YouTubePlusCleanupManager?.requestFrame?.(step);
+    };
     const openList = () => {
       toggle.setAttribute('aria-expanded', 'true');
       dropdown.setAttribute('aria-expanded', 'true');
-      list.style.display = 'block';
-      list.classList.add('is-open');
       items = Array.from(list.querySelectorAll('.glass-dropdown__item'));
       items.forEach(it => {
         if (!it.hasAttribute('role')) it.setAttribute('role', 'option');
       });
 
-      // Auto-detect direction: if there is not enough room above the dropdown
-      // inside the nearest scrollable ancestor, open downward instead.
-      list.classList.remove('glass-dropdown__list--down');
-      let scrollParent = dropdown.parentElement;
-      while (scrollParent && scrollParent !== document.body) {
-        const overflowY = window.getComputedStyle(scrollParent).overflowY;
-        if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'hidden') {
-          break;
-        }
-        scrollParent = scrollParent.parentElement;
+      list.classList.add('is-open');
+      if (!list.matches(':popover-open') && typeof list.showPopover === 'function') {
+        list.showPopover();
       }
-      if (scrollParent) {
-        const toggleRect = toggle.getBoundingClientRect();
-        const parentRect = scrollParent.getBoundingClientRect();
-        const listRect = list.getBoundingClientRect();
-        const spaceAbove = toggleRect.top - parentRect.top;
-        const estimatedListHeight =
-          listRect.height > 0 ? listRect.height : Math.min(items.length * 36, 220);
-        if (spaceAbove < estimatedListHeight + 8) {
-          list.classList.add('glass-dropdown__list--down');
-        }
-      }
+      place(true);
+      startFollowing();
+      window.YouTubePlusMotion?.enter(list, 'pop');
+      const motion = window.YouTubePlusMotion;
+      listHighlight?.destroy();
+      listHighlight = motion?.live?.()
+        ? motion.highlight(list, { item: '.glass-dropdown__item', hover: true })
+        : null;
 
       opts?.onOpen?.();
     };
     const closeList = () => {
+      stopFollowing();
       toggle.setAttribute('aria-expanded', 'false');
       dropdown.setAttribute('aria-expanded', 'false');
-      list.style.display = 'none';
-      list.classList.remove('is-open');
-      list.classList.remove('glass-dropdown__list--down');
+      listHighlight?.destroy();
+      listHighlight = null;
+      const hide = () => {
+        list.classList.remove('is-open');
+        list.classList.remove('glass-dropdown__list--down');
+        if (list.matches(':popover-open')) list.hidePopover();
+      };
+      const motion = window.YouTubePlusMotion;
+      if (motion?.live?.()) void motion.exit(list, 'pop', hide);
+      else hide();
     };
 
     /**
@@ -607,7 +548,11 @@
         .querySelectorAll('.glass-dropdown__item')
         .forEach(li => li.removeAttribute('aria-selected'));
       item.setAttribute('aria-selected', 'true');
-      if (label) label.textContent = item.textContent ?? '';
+      if (label) {
+        const nextLabel = item.textContent ?? '';
+        if (window.YouTubePlusMotion?.live?.()) window.YouTubePlusMotion.roll(label, nextLabel);
+        else label.textContent = nextLabel;
+      }
       if (hidden) {
         hidden.dispatchEvent(new Event('change', { bubbles: true }));
       }
@@ -637,7 +582,11 @@
       if ('_value' in dropdown) {
         /** @type {HTMLElement & { value?: string }} */ (dropdown).value = currentVal;
       }
-      if (label) label.textContent = items[idx].textContent ?? '';
+      if (label) {
+        const nextLabel = items[idx].textContent ?? '';
+        if (window.YouTubePlusMotion?.live?.()) window.YouTubePlusMotion.roll(label, nextLabel);
+        else label.textContent = nextLabel;
+      }
       opts?.onChange?.(currentVal);
     };
 
@@ -666,10 +615,11 @@
 
     // Owned by the dropdown: removing its dialog releases this listener too.
     window.YouTubePlusCleanupManager?.registerListener?.(
-      document,
-      'click',
-      (/** @type {Event} */ e) => {
-        if (!dropdown.contains(/** @type {Node} */ (e.target))) closeList();
+      list,
+      'toggle',
+      (/** @type {Event} */ event) => {
+        const toggleEvent = /** @type {ToggleEvent} */ (event);
+        if (toggleEvent.newState === 'closed' && isOpen()) closeList();
       },
       /** @type {AddEventListenerOptions & { owner?: HTMLElement }} */ ({ owner: dropdown }),
       true
@@ -865,50 +815,6 @@
   // Export handlers
   if (typeof window !== 'undefined') {
     /**
-     * Create a focus trap within a container element.
-     * Cycles Tab/Shift+Tab through focusable elements inside `container`.
-     * Returns a cleanup function to remove the listener.
-     * @param {HTMLElement} container - The modal/dialog element to trap focus in
-     * @returns {() => void} Cleanup function
-     */
-    const createFocusTrap = (/** @type {HTMLElement} */ container) => {
-      const FOCUSABLE =
-        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-      const handler = (/** @type {KeyboardEvent} */ e) => {
-        if (e.key !== 'Tab') return;
-        const focusable = Array.from(container.querySelectorAll(FOCUSABLE)).filter(
-          el => /** @type {HTMLElement} */ (el).offsetParent !== null
-        );
-        if (focusable.length === 0) return;
-
-        const first = /** @type {HTMLElement} */ (focusable[0]);
-        const last = /** @type {HTMLElement} */ (focusable[focusable.length - 1]);
-
-        if (e.shiftKey) {
-          if (document.activeElement === first) {
-            e.preventDefault();
-            last.focus();
-          }
-        } else {
-          if (document.activeElement === last) {
-            e.preventDefault();
-            first.focus();
-          }
-        }
-      };
-
-      window.YouTubePlusCleanupManager?.registerListener?.(
-        container,
-        'keydown',
-        handler,
-        undefined,
-        false
-      );
-      return () => container.removeEventListener('keydown', handler);
-    };
-
-    /**
      * Dispatches generic settings-modal click actions (sidebar nav, save,
      * external downloader save/reset). Extracted from Basic's enhancer object.
      * @param {HTMLElement} target - Click target
@@ -916,8 +822,10 @@
      * @param {YouTubePlusModalHandlers & YouTubePlusModalDownloadHandlers} handlers - Modal handlers facade (core + download members)
      * @param {SettingsModalContext} context - Settings + disposition callbacks
      * @param {(key: string, params?: Record<string, string | number>) => string} translate - Translation function
+     * @param {() => void} [closeModal] - Completes the modal session; the single
+     *   owner of the close event and DOM removal.
      */
-    function handleModalClickActions(target, modal, handlers, context, translate) {
+    function handleModalClickActions(target, modal, handlers, context, translate, closeModal) {
       const saveSettings = context.saveSettingsBound || context.saveSettings;
       const showNotification = context.showNotificationBound || context.showNotification;
 
@@ -935,18 +843,13 @@
       // Save button
       if (
         target.id === 'yp-save-settings' ||
-        target.id === 'yp-save-settings-classic' ||
         target.id === 'yp-save-settings-icon' ||
-        target.closest('#yp-save-settings') ||
-        target.closest('#yp-save-settings-classic')
+        target.closest('#yp-save-settings')
       ) {
         saveSettings?.();
-        document.dispatchEvent(
-          new CustomEvent('youtube-plus-settings-modal-closed', {
-            bubbles: true,
-          })
-        );
-        modal.remove();
+        // The session owns the close event and the DOM removal; closing here
+        // directly would orphan the session's listeners and drop the event.
+        closeModal?.();
         showNotification?.(translate('settingsSaved'));
         return;
       }
@@ -982,14 +885,24 @@
       /** @type {NodeListOf<HTMLElement>} */ nodes,
       /** @type {(node: HTMLElement) => boolean} */ isMatch
     ) {
+      const pillOf = (/** @type {Element | undefined} */ node) =>
+        node?.querySelector(':scope > .yp-tab-pill');
+      const list = Array.from(nodes);
+      const lastPill = pillOf(list.find(node => node.classList.contains('active')));
       nodes.forEach(node => {
         const isActive = isMatch(node);
         node.classList.toggle('active', isActive);
         node.setAttribute('aria-checked', isActive ? 'true' : 'false');
       });
+      window.YouTubePlusMotion?.slidePill(lastPill, pillOf(list.find(isMatch)));
     }
 
     /** Sync the style-button row against a retained material style. */
+    /** A short press-and-settle on the option that just became active. */
+    function popThemeChoice_(/** @type {Element | null} */ choice) {
+      window.YouTubePlusMotion?.play(choice, [{ scale: 0.94 }, { scale: 1 }], { easing: 'pop' });
+    }
+
     function syncThemeStyleButtons_(
       /** @type {HTMLElement} */ modal,
       /** @type {string|undefined} */ layout,
@@ -1013,6 +926,7 @@
         card => card.dataset.value === layout
       );
       syncThemeStyleButtons_(modal, layout, style);
+      popThemeChoice_(modal.querySelector('.yp-theme-card.active'));
     }
 
     /** Reflect the chosen preference button highlight inside its bar. */
@@ -1073,23 +987,31 @@
       const setting = themeOption.dataset.settingCard;
       const value = themeOption.dataset.value;
       if (setting && typeof value === 'string') {
+        // A layout opens in its own material: Classic is solid, Vision is glass.
+        // Choosing the active card again keeps the material the user picked.
+        if (setting === 'styles.themeVariant' && settings?.styles?.themeVariant !== value) {
+          handlers.setSettingByPath(
+            settings,
+            'styles.themeStyle',
+            value === 'classic' ? 'solid' : 'glass'
+          );
+        }
         handlers.setSettingByPath(settings, setting, value);
-        if (setting === 'styles.themePreference') {
-          const group = themeOption.closest('.yp-theme-pref-bar');
-          if (group) {
-            activateThemePrefButton_(group, themeOption);
-          }
-        } else if (setting === 'styles.themeVariant') {
-          const grid = themeOption.closest('.yp-theme-grid');
-          if (grid) {
-            activateThemeVariantCards_(
-              grid,
-              modal,
-              themeOption,
-              value,
-              settings?.styles?.themeStyle || 'glass'
-            );
-          }
+        // A card and a preference button sit in different groups; sync whichever
+        // one the clicked card belongs to.
+        const group = themeOption.closest('.yp-theme-pref-bar');
+        if (group) {
+          activateThemePrefButton_(group, themeOption);
+        }
+        const grid = themeOption.closest('.yp-theme-grid');
+        if (grid) {
+          activateThemeVariantCards_(
+            grid,
+            modal,
+            themeOption,
+            value,
+            settings?.styles?.themeStyle || 'glass'
+          );
         }
         handlers.applySettingLive(setting, context);
         saveSettings?.();
@@ -1130,9 +1052,9 @@
       activateSettingsSection,
       handleSidebarNavigation,
       applySettingLive,
+      scheduleThemeReload,
       handleMusicSettingToggle,
       isMusicSetting,
-      createFocusTrap,
       initGlassDropdown,
       handleModalClickActions,
       handleThemeOptionsClick,

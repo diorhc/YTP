@@ -10,12 +10,13 @@ function loadChain() {
   require('../src/cleanup-manager.js');
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/safe-dom.js');
   require('../src/mutation-coordinator.js');
   require('../src/event-delegation.js');
   require('../src/i18n.js');
   require('../src/feature-registry.js');
-  require('../src/design-system.js');
+  require('../src/styles.js');
 }
 
 const SHORTS_HREF = 'https://www.youtube.com/shorts/abc123';
@@ -130,6 +131,51 @@ describe('Shorts keyboard controls', () => {
     expect(hooks().isOnShortsPage()).toBe(false);
   });
 
+  test('a stored shortcut map that is not an object is ignored', () => {
+    load(JSON.stringify({ shortcuts: 'nope' }));
+    expect(hooks().getSettings().shortcuts.mute.key).toBe('m');
+  });
+
+  test('a stored entry for an unknown action is ignored', () => {
+    load(JSON.stringify({ shortcuts: { notAnAction: { key: 'z' } } }));
+    expect(hooks().getSettings().shortcuts.mute.key).toBe('m');
+  });
+
+  test('a shapeless stored entry is ignored', () => {
+    load(JSON.stringify({ shortcuts: { mute: 'not-an-object' } }));
+    expect(hooks().getSettings().shortcuts.mute.key).toBe('m');
+  });
+
+  test('the module still loads without the utils helpers shorthand', () => {
+    jest.resetModules();
+    document.body.innerHTML = '<video></video>';
+    global.mockLocation({
+      hostname: 'www.youtube.com',
+      pathname: '/shorts/abc123',
+      href: SHORTS_HREF,
+    });
+    loadChain();
+    delete window.YouTubeUtils.helpers;
+
+    expect(() => require('../src/shorts.js')).not.toThrow();
+    expect(window.YouTubePlusShorts).toBeDefined();
+  });
+
+  test('the numpad keys follow the configured volume keys', () => {
+    load(JSON.stringify({ shortcuts: { volumeUp: { key: 'z' }, volumeDown: { key: 'y' } } }));
+    const v = video();
+    v.volume = 0.5;
+
+    // The numpad codes are only registered while +/- hold the volume actions.
+    press('x', { code: 'NumpadAdd' });
+    expect(v.volume).toBeCloseTo(0.5);
+
+    press('z');
+    expect(v.volume).toBeCloseTo(0.6);
+    press('y');
+    expect(v.volume).toBeCloseTo(0.5);
+  });
+
   test('seek, volume and numpad keys act on the active video', () => {
     load();
     const v = video();
@@ -174,17 +220,19 @@ describe('Shorts keyboard controls', () => {
     expect(v.currentTime).toBe(20);
   });
 
-  test('the help panel opens with ?, closes with Escape and with an outside click', () => {
+  test('the help panel opens with ?, closes with Escape and with a backdrop click', () => {
     load();
     press('?');
-    const panel = document.getElementById('shorts-keyboard-help');
-    expect(panel.classList.contains('visible')).toBe(true);
+    const panel = /** @type {HTMLDialogElement} */ (
+      document.getElementById('shorts-keyboard-help')
+    );
+    expect(panel.open).toBe(true);
     press('Escape');
-    expect(panel.classList.contains('visible')).toBe(false);
+    expect(panel.open).toBe(false);
 
     press('?');
-    document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    expect(panel.classList.contains('visible')).toBe(false);
+    panel.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(panel.open).toBe(false);
   });
 
   test('a shortcut is rebound from the help panel and persisted', () => {
@@ -204,6 +252,16 @@ describe('Shorts keyboard controls', () => {
 
     press('k');
     expect(video().muted).toBe(true);
+  });
+
+  test('holding Shift on the way to a shifted key does not bind Shift', () => {
+    load();
+    press('?');
+    document.querySelector('#shorts-keyboard-help kbd[data-action="mute"]').click();
+    press('Shift');
+    expect(document.querySelector('.shortcut-edit-dialog')).not.toBeNull();
+    press('!');
+    expect(hooks().getSettings().shortcuts.mute.key).toBe('!');
   });
 
   test('a key used by another action is refused and Escape closes the dialog', () => {
@@ -287,7 +345,9 @@ describe('Shorts keyboard controls', () => {
     try {
       load();
       jest.advanceTimersByTime(2000);
-      expect(document.getElementById('shorts-keyboard-feedback')?.textContent).toContain('?');
+      expect(document.getElementById('shorts-keyboard-feedback')?.textContent).toContain(
+        'shortsHelpTip'
+      );
       expect(localStorage.getItem('shorts_keyboard_help_shown')).toBe('true');
     } finally {
       jest.useRealTimers();
@@ -390,5 +450,100 @@ describe('Shorts download button', () => {
     expect(button().closest('ytd-reel-video-renderer')).not.toBe(
       first.closest('ytd-reel-video-renderer')
     );
+  });
+});
+
+describe('Shorts state in the shared blob (modules.shorts)', () => {
+  const installGm = initial => {
+    const gm = new Map(Object.entries(initial || {}));
+    globalThis.GM_getValue = (key, def) => (gm.has(key) ? gm.get(key) : def);
+    globalThis.GM_setValue = (key, value) => {
+      gm.set(key, value);
+    };
+    return gm;
+  };
+  const installPolicy = () => {
+    window.YouTubePlusHostPolicy = {
+      hostClass: () => 'youtube',
+      ownsSharedSettings: () => true,
+      table: {},
+      runs: () => true,
+    };
+  };
+
+  beforeEach(() => {
+    resetPage();
+    localStorage.setItem(
+      'youtube_shorts_keyboard_settings',
+      JSON.stringify({ shortcuts: { mute: { key: 'z', editable: true } } })
+    );
+    localStorage.setItem('shorts_keyboard_help_shown', 'true');
+    installGm({
+      ytp_settings_v3: JSON.stringify({ version: 3, main: {}, modules: {} }),
+    });
+    installPolicy();
+    loadChain();
+    require('../src/shorts.js');
+  });
+
+  afterEach(() => {
+    window.YouTubePlusFeatureRegistry?.FeatureLifecycle?._reset?.();
+    delete globalThis.GM_getValue;
+    delete globalThis.GM_setValue;
+    delete window.YouTubePlusHostPolicy;
+  });
+
+  test('the legacy shortcuts and first-visit flag migrate into modules.shorts', async () => {
+    // Boot writes are coalesced into one microtask.
+    await Promise.resolve();
+    const blob = JSON.parse(globalThis.GM_getValue('ytp_settings_v3'));
+    expect(blob.modules.shorts.shortcuts.mute.key).toBe('z');
+    expect(blob.modules.shorts.helpShown).toBe(true);
+    // The legacy keys are read-only for the migration.
+    expect(localStorage.getItem('youtube_shorts_keyboard_settings')).not.toBeNull();
+  });
+});
+
+describe('Open Shorts as regular videos (shortsRedirect)', () => {
+  beforeEach(resetPage);
+
+  afterEach(() => {
+    window.YouTubePlusFeatureRegistry?.FeatureLifecycle?._reset?.();
+    window.YouTubePlusDesignSystem?.StyleManager?.clear?.();
+  });
+
+  /** Full-page redirects go through the utils facade. */
+  const spyRedirect = () =>
+    jest.spyOn(window.YouTubeUtils, 'navigateReplace').mockImplementation(() => {});
+
+  test('maps /shorts/ID to the watch URL and ignores other pages', () => {
+    load();
+    const url = hooks().shortsWatchUrl;
+    expect(url({ pathname: '/shorts/abc123' })).toBe('/watch?v=abc123');
+    expect(url({ pathname: '/shorts/AbC_-12345/' })).toBe('/watch?v=AbC_-12345');
+    expect(url({ pathname: '/shorts/' })).toBeNull();
+    expect(url({ pathname: '/watch' })).toBeNull();
+    expect(url({ pathname: '/shortsabc123' })).toBeNull();
+  });
+
+  test('off by default: a Shorts page is left alone', () => {
+    load();
+    const spy = spyRedirect();
+    goTo('/shorts/xyz789abc');
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  test('on: the current Shorts page and a later SPA visit both open the watch page', () => {
+    load();
+    const spy = spyRedirect();
+    // Turning the switch on while on a Shorts page redirects at once.
+    store().set('shortsRedirect', true);
+    expect(spy).toHaveBeenLastCalledWith('/watch?v=abc123');
+
+    spy.mockClear();
+    goTo('/feed/subscriptions');
+    expect(spy).not.toHaveBeenCalled();
+    goTo('/shorts/xyz789abc');
+    expect(spy).toHaveBeenLastCalledWith('/watch?v=xyz789abc');
   });
 });

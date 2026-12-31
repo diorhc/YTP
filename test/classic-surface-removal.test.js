@@ -15,7 +15,7 @@ function loadCore() {
   require('../src/event-delegation.js');
   require('../src/i18n.js');
   require('../src/feature-registry.js');
-  require('../src/design-system.js');
+  require('../src/styles.js');
   window.YouTubePlusSettingsStore.set('styles.themeVariant', 'classic');
   window.YouTubePlusDesignSystem?.applyThemeVariant?.('classic');
 }
@@ -120,7 +120,7 @@ describe('basic.js Vision surface delegation', () => {
     localStorage.clear();
     watchPage();
     require('../src/cleanup-manager.js');
-    require('../src/design-system.js');
+    require('../src/styles.js');
     require('../src/utils.js');
     require('../src/safe-dom.js');
     require('../src/settings-store.js');

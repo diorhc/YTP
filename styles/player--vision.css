@@ -1,0 +1,225 @@
+/* player--vision $ Player surface, Vision */
+/* Vision variant only. StyleManager registers
+ * this bundle together with its base bundle while vision is active, so the
+ * rules need no variant selector of their own. */
+:root .ytp-right-controls .yp-download-button,
+:root .ytp-right-controls .speed-control-btn,
+:root .ytp-right-controls .yp-thumbnail-button,
+:root .ytp-right-controls .yp-zoom-button,
+:root .ytp-right-controls .yp-loop-button,
+:root .ytp-right-controls .yp-screenshot-button,
+:root .ytp-right-controls .videoStats,
+:root .ytp-right-controls .yp-stats-button{
+  display: none;
+}
+
+/* ==== Bar over the video ==== */
+:root .vision-top-center-dock{
+  --yp-tip: rgba(250,250,252,.94);
+  --yp-speed-btn-width: 44px;
+  --yp-speed-btn-height: 36px;
+  padding: 6px;
+}
+
+:root[dark] .vision-top-center-dock{
+  --yp-tip: rgba(52,52,54,.94);
+}
+
+/* Shorts: under YouTube's own top row, shown together with it on hover. */
+:root #shorts-player .vision-top-center-dock{
+  top: 72px;
+}
+
+@media (hover:hover){
+  :root #short-video-container:not(:hover) .vision-top-center-dock:not(:has(:focus-visible,[aria-expanded="true"])){
+    opacity: 0;
+    transform: translate(-50%,-10px);
+    pointer-events: none;
+  }
+}
+
+:root .vision-top-center-dock .vision-dock-btn{
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: var(--yp-r-pill);
+  font-family: inherit;
+  font-weight: 600;
+}
+
+:root .vision-top-center-dock .vision-dock-btn svg{
+  width: 20px;
+  height: 20px;
+}
+
+:root .vision-top-center-dock .yp-download-button svg{
+  width: 18px;
+  height: 18px;
+}
+
+/* The screenshot icon is drawn half transparent for the player's own bar. */
+:root .vision-top-center-dock .vision-dock-btn svg path{
+  opacity: 1;
+}
+
+:root .vision-top-center-dock .vision-dock-btn:hover{
+  background: transparent;
+  color: var(--yp-text-1);
+  transform: none;
+}
+
+/* Without the moving highlight the hover fill fades as a layer of its own:
+ * opacity runs on the compositor, a background colour repaints the button. */
+:root .vision-top-center-dock .vision-dock-btn{
+  position: relative;
+  isolation: isolate;
+}
+
+:root .vision-top-center-dock .vision-dock-btn::before{
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--yp-fill-2);
+  opacity: 0;
+  transition: opacity var(--yp-dur-3) var(--yp-ease);
+}
+
+:root .vision-top-center-dock:not([data-yp-hl]) .vision-dock-btn:hover:not([aria-expanded="true"],.is-looping)::before{
+  opacity: 1;
+}
+
+:root .vision-top-center-dock .vision-dock-btn[aria-expanded="true"]{
+  background: var(--yp-fill-3);
+}
+
+/* Under the pointer the moving highlight is the only fill. */
+:root .vision-top-center-dock[data-yp-hl] .vision-dock-btn[aria-expanded="true"]:hover{
+  background: transparent;
+}
+
+:root .vision-top-center-dock .vision-dock-btn.is-looping,:root .vision-top-center-dock .vision-dock-btn.is-looping:hover{
+  background: var(--yp-ink);
+  box-shadow: var(--yp-ink-shadow);
+  color: var(--yp-text-on-ink);
+}
+
+:root .vision-top-center-dock [data-yp-tip]::after{
+  padding: 7px 14px;
+  border: none;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-tip);
+  box-shadow: var(--yp-rim),var(--yp-lift-near);
+  color: var(--yp-text-1);
+  font-size: 13px;
+}
+
+/* ==== Loop panel ==== */
+:root #yp-vision-loop-pill{
+  gap: 12px;
+  border-radius: var(--yp-r-panel);
+}
+
+:root .yp-vision-loop-toggle-btn{
+  height: 36px;
+  gap: 8px;
+  padding: 0 16px;
+  border: none;
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+  font-family: inherit;
+  font-size: 14px;
+}
+
+:root .yp-vision-loop-toggle-btn:hover{
+  background: var(--yp-fill-3);
+}
+
+:root .yp-vision-loop-toggle-btn.is-active{
+  background: var(--yp-ink);
+  box-shadow: var(--yp-ink-shadow);
+  color: var(--yp-text-on-ink);
+}
+
+:root .yp-vision-reset-btn{
+  width: 36px;
+  height: 36px;
+  border: none;
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+  color: var(--yp-text-1);
+}
+
+:root .yp-vision-reset-btn:hover{
+  background: var(--yp-fill-3);
+  transform: none;
+}
+
+:root .yp-vision-loop-card,:root .yp-vision-loop-card:hover{
+  gap: 8px;
+  border: none;
+  border-radius: var(--yp-r-field);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+  transform: none;
+}
+
+:root .yp-vision-loop-card:hover{
+  background: var(--yp-tile-hover);
+}
+
+:root .yp-vision-loop-card:active{
+  transform: scale(.98);
+}
+
+/* A small Shorts player is narrower than two full cards. */
+:root #shorts-player .yp-vision-loop-card{
+  min-width: 0;
+}
+
+:root #shorts-player .yp-vision-loop-card-title{
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root .yp-vision-set-btn-tag{
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 50%;
+  font-size: 12px;
+}
+
+:root .yp-vision-loop-card.has-point .yp-vision-set-btn-tag{
+  background: var(--yp-ink);
+  color: var(--yp-text-on-ink);
+}
+
+:root .yp-vision-loop-card-title{
+  color: var(--yp-text-1);
+  font-size: 12px;
+}
+
+:root :is(.yp-vision-set-btn-val,.yp-vision-loop-middle-duration){
+  padding: 4px 8px;
+  border: none;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-fill-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+:root .yp-vision-loop-preview-box{
+  height: 86px;
+  border: none;
+  border-radius: 8px;
+  background: var(--yp-well);
+}
+
+:root .yp-vision-loop-preview-empty{
+  font-size: 12px;
+  opacity: 1;
+}
+
+:root .yp-vision-loop-middle{
+  opacity: 1;
+}

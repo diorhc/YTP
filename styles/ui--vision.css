@@ -1,0 +1,501 @@
+/* ui--vision $ Shared UI surfaces, Vision */
+/* Vision variant only. StyleManager registers
+ * this bundle together with its base bundle while Vision is active, so the
+ * rules need no variant selector of their own.
+ *
+ * The download window and its panel; the glass itself is in base--vision. */
+:root .yp-download-modal-overlay::backdrop{
+  background: var(--yp-scrim-soft,transparent);
+}
+
+/* ==== Dialog: format bar, window, source bar ==== */
+/* Held by its top: the tabs stay under the pointer while the formats, which
+ * differ in height, change below them. */
+:root .yp-download-modal-overlay[open]{
+  align-items: flex-start;
+  padding: max(var(--yp-s-5),calc(50vh - 220px)) 0 var(--yp-s-5);
+  box-sizing: border-box;
+}
+
+:root .yp-download-modal-shell{
+  gap: 14px;
+}
+
+:root .yp-download-modal-box{
+  position: relative;
+  isolation: isolate;
+  width: 500px;
+  padding: 0;
+  overflow: visible;
+  border: none;
+  border-radius: var(--yp-r-window);
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+/* The glass starts below the format bar. */
+:root .yp-download-modal-box::before{
+  content: "";
+  position: absolute;
+  inset: 74px 0 0;
+  z-index: -1;
+  border-radius: var(--yp-r-window);
+  background: var(--yp-glass);
+  backdrop-filter: var(--yp-glass-blur);
+  box-shadow: var(--yp-rim), var(--yp-lift);
+}
+
+:root .yp-download-modal-tabs,
+:root .yp-download-source-select{
+  border: none;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-glass);
+  backdrop-filter: var(--yp-glass-blur);
+  box-shadow: var(--yp-rim), var(--yp-lift);
+}
+
+:root .yp-download-modal-tabs{
+  height: 60px;
+  border-radius: var(--yp-r-bar);
+  gap: 4px;
+  padding: 8px;
+  margin-bottom: 14px;
+}
+
+:root .yp-download-modal-tab{
+  gap: 1px;
+  padding: 0 8px;
+  border-radius: var(--yp-r-bar-item);
+  color: var(--yp-text-1);
+}
+
+:root .yp-download-modal-tab:hover{
+  background: var(--yp-tile-hover);
+  color: var(--yp-text-1);
+}
+
+:root .yp-download-modal-tab.active{
+  background: none;
+  box-shadow: none;
+  color: var(--yp-text-on-ink);
+}
+
+:root .yp-download-modal-tab.active>.yp-tab-pill{
+  border-radius: inherit;
+  background: var(--yp-ink);
+  box-shadow: var(--yp-ink-shadow);
+}
+
+:root .yp-download-tab-title{
+  font-size: 15px;
+  font-weight: 600;
+}
+
+:root .yp-download-modal-tab .yp-download-tab-sub{
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 14px;
+  opacity: .72;
+}
+
+:root .yp-download-modal-content{
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 64px;
+  padding: 22px 20px 18px;
+}
+
+:root .yp-download-quality{
+  gap: 8px;
+  padding: 0;
+  color: var(--yp-text-1);
+}
+
+:root .yp-download-quality-label{
+  justify-content: center;
+  margin: 8px 0 0;
+}
+
+:root .yp-download-quality-label-line{
+  display: none;
+}
+
+:root .yp-download-quality-label-text{
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+:root .yp-download-pill{
+  min-width: 64px;
+  height: 40px;
+  padding: 0 15px;
+  border: none;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-fill-1);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+  color: var(--yp-text-1);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+:root .yp-download-pill:hover{
+  background: var(--yp-tile-hover);
+  transform: none;
+}
+
+:root .yp-download-pill.active,
+:root .yp-download-pill.active:hover{
+  background: var(--yp-ink);
+  color: var(--yp-text-on-ink);
+  box-shadow: var(--yp-ink-shadow);
+  font-weight: 600;
+}
+
+:root :is(.yp-download-pill,.yp-download-btn,.yp-download-modal-tab):active{
+  transform: scale(.97);
+}
+
+:root .yp-download-modal-box .glass-dropdown__toggle{
+  min-height: 44px;
+  height: auto;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--yp-r-field);
+  background: var(--yp-well);
+  box-shadow: var(--yp-well-edge);
+  color: var(--yp-text-1);
+  font-family: inherit;
+  font-size: 14px;
+}
+
+:root .yp-download-modal-box .glass-dropdown__list{
+  border-radius: var(--yp-r-field);
+}
+
+:root .yp-download-modal-box .glass-dropdown__item[aria-selected="true"]{
+  background: var(--yp-fill-3);
+}
+
+/* Escape and a click outside close the window; the panel cancels a download. */
+:root .yp-download-btn:not(.primary){
+  display: none;
+}
+
+:root .yp-download-form-row{
+  padding: 0 20px 20px;
+}
+
+:root .yp-download-btn.primary,
+:root .yp-download-btn.primary:hover{
+  height: 48px;
+  border: none;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-ink);
+  color: var(--yp-text-on-ink);
+  box-shadow: var(--yp-ink-shadow);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  transform: none;
+}
+
+:root .yp-download-btn.primary:hover{
+  background: color-mix(in srgb,var(--yp-ink) 88%,transparent);
+}
+
+:root .yp-download-source-select{
+  width: auto;
+  gap: 4px;
+  padding: 6px;
+}
+
+:root .yp-download-pill.yp-download-source-btn{
+  height: 36px;
+  padding: 0 18px;
+  background: none;
+  box-shadow: none;
+  font-size: 14px;
+}
+
+:root .yp-download-pill.yp-download-source-btn:hover{
+  background: var(--yp-tile-hover);
+}
+
+/* ==== Panel: bar, list, history ====
+ * It slides without fading: a fading parent would switch the blur off. */
+:root .yp-download-manager{
+  width: min(392px,calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100vh - 48px);
+  gap: 10px;
+  opacity: 1;
+  visibility: hidden;
+  transition: transform var(--yp-dur-3) var(--yp-ease), visibility var(--yp-dur-3) var(--yp-ease), overlay var(--yp-dur-3) allow-discrete;
+  overflow: visible;
+  border: none;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+:root .yp-download-manager:popover-open{
+  visibility: visible;
+}
+
+:root .yp-download-manager>*{
+  border: none;
+  background: var(--yp-glass);
+  backdrop-filter: var(--yp-glass-blur);
+  box-shadow: var(--yp-rim), var(--yp-lift-near);
+}
+
+:root .yp-download-manager-header{
+  flex: none;
+  gap: 8px;
+  height: 56px;
+  padding: 0 9px 0 22px;
+  border-radius: var(--yp-r-panel);
+  box-sizing: border-box;
+}
+
+:root .yp-download-manager-title-wrap{
+  margin-inline-end: auto;
+}
+
+:root .yp-download-manager-title{
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+}
+
+:root .yp-download-manager-counter{
+  min-width: 24px;
+  padding: 4px 8px;
+  background: var(--yp-well);
+  box-shadow: var(--yp-well-edge);
+  box-sizing: border-box;
+  color: var(--yp-text-1);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+:root :is(.yp-download-manager-history-btn,.yp-download-manager-close){
+  width: 38px;
+  height: 38px;
+  background: var(--yp-fill-2);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+  color: var(--yp-text-1);
+}
+
+:root :is(.yp-download-manager-history-btn,.yp-download-manager-close):hover{
+  background: var(--yp-fill-3);
+  transform: none;
+}
+
+:root :is(.yp-download-manager-history-btn,.yp-download-manager-close,.yp-download-manager-item-cancel):active{
+  transform: scale(.94);
+}
+
+:root .yp-download-manager:has(>.yp-download-manager-history) .yp-download-manager-history-btn{
+  background: var(--yp-ink);
+  color: var(--yp-text-on-ink);
+  box-shadow: var(--yp-ink-shadow);
+}
+
+:root .yp-download-manager-list{
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--yp-r-panel);
+  max-height: min(64vh,560px);
+  scrollbar-width: none;
+}
+
+:root .yp-download-manager-item{
+  flex: none;
+  gap: 10px;
+  padding: 12px 14px 13px 16px;
+  border: none;
+  border-radius: var(--yp-r-row);
+  background: var(--yp-fill-1);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+}
+
+:root .yp-download-manager-item-header{
+  min-height: 28px;
+}
+
+:root .yp-download-manager-item-filename{
+  font-size: 14px;
+  font-weight: 600;
+}
+
+:root .yp-download-manager-item-cancel,
+:root .yp-download-manager .yp-download-status-icon{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--yp-fill-2);
+  color: var(--yp-text-1);
+}
+
+:root .yp-download-manager-item-cancel:hover{
+  background: var(--yp-fill-3);
+  color: var(--yp-text-1);
+  transform: none;
+}
+
+:root .yp-download-manager .yp-download-status-icon{
+  background: var(--yp-switch-on);
+  color: var(--yp-switch-knob);
+}
+
+:root .yp-download-manager-item-badge,
+:root .yp-download-manager-item-badge:is(.badge-video,.badge-audio,.badge-source){
+  padding: 3px 9px;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-fill-2);
+  color: var(--yp-text-1);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+:root .yp-download-manager-item-progress-bar{
+  height: 6px;
+  background: var(--yp-well);
+  box-shadow: var(--yp-well-edge);
+}
+
+:root .yp-download-manager-item-progress-fill{
+  background: var(--yp-ink);
+}
+
+:root .yp-download-manager-item.completed .yp-download-manager-item-progress-fill{
+  background: var(--yp-switch-on);
+}
+
+:root .yp-download-manager-item.error .yp-download-manager-item-progress-fill{
+  background: var(--yp-danger);
+}
+
+:root .yp-download-manager-item-info,
+:root .yp-download-manager-item.completed .yp-download-manager-item-info{
+  color: var(--yp-text-2);
+  font-size: 12px;
+}
+
+:root .yp-download-manager-history{
+  flex: none;
+  padding: 16px 20px 14px;
+  border-radius: var(--yp-r-panel);
+  scrollbar-width: none;
+}
+
+:root .yp-download-manager-history-title{
+  margin-bottom: 8px;
+  color: var(--yp-text-1);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+:root .yp-download-manager-history-list{
+  gap: 0;
+}
+
+:root .yp-download-manager-history-item{
+  min-height: 36px;
+  gap: 10px;
+  font-size: 13px;
+}
+
+:root .yp-download-manager-history-item+.yp-download-manager-history-item{
+  border-top: 1px solid var(--yp-fill-2);
+}
+
+:root .yp-download-manager-history-meta{
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+:root .yp-download-manager-history-status{
+  padding: 3px 9px;
+  border: none;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-fill-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-transform: capitalize;
+}
+
+/* The rows share the width, so a list never ends in a lone chip. */
+:root .yp-download-quality .yp-download-pill{
+  flex: 1 0 30%;
+  min-width: 0;
+  padding: 0 8px;
+}
+
+:root .yp-download-quality:has(>.yp-download-pill:is(:nth-child(4),:nth-child(5)):last-child) .yp-download-pill{
+  flex: 1 1 0;
+  white-space: nowrap;
+}
+
+:root .yp-download-source-wrap:not([hidden]){
+  flex-direction: column;
+  gap: 8px;
+  max-width: 500px;
+  text-align: center;
+}
+
+:root .yp-download-pill.yp-download-source-btn.active{
+  background: var(--yp-fill-3);
+  color: var(--yp-text-1);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+}
+
+:root .yp-download-source-hint{
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: var(--yp-r-row);
+  background: var(--yp-glass);
+  backdrop-filter: var(--yp-glass-blur);
+  box-shadow: var(--yp-rim);
+  color: var(--yp-text-1);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+@media(max-width:560px){
+  :root:root .yp-download-quality:has(>.yp-download-pill:last-child) .yp-download-pill{
+    flex: 1 0 30%;
+  }
+
+  :root .yp-download-modal-tab{
+    padding: 0 4px;
+  }
+
+  :root .yp-download-tab-title{
+    font-size: 14px;
+  }
+}
+
+@media(max-width:420px){
+  :root .yp-download-manager{
+    top: 12px;
+    right: 12px;
+  }
+}

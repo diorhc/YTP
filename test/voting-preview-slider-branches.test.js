@@ -15,6 +15,7 @@
 describe('Voting preview, slider and panel layout branches', () => {
   const createOkResponse = data => ({
     ok: true,
+    headers: new Map(),
     status: 200,
     json: async () => data,
     text: async () => JSON.stringify(data),
@@ -170,7 +171,7 @@ describe('Voting preview, slider and panel layout branches', () => {
     registeredListeners = [];
   });
 
-  // ---- preview rendering ----------------------------------------------------
+  // preview rendering
 
   test('a single preview photo opens the gallery on click', async () => {
     const { voting, container } = await bootWithPreview([
@@ -254,7 +255,12 @@ describe('Voting preview, slider and panel layout branches', () => {
     const fetchMock = jest.fn(async url => {
       const target = String(url);
       if (target.includes('get_preview_feature')) {
-        return { ok: false, status: 500, json: async () => ({ message: 'down' }) };
+        return {
+          ok: false,
+          headers: new Map(),
+          status: 500,
+          json: async () => ({ message: 'down' }),
+        };
       }
       if (target.includes('get_feature_requests')) {
         return createOkResponse({ rows: [{ id: 'f-1', title: 'A feature' }], hasMore: false });
@@ -280,7 +286,7 @@ describe('Voting preview, slider and panel layout branches', () => {
     await expect(voting.loadFeatures()).resolves.toBeUndefined();
   });
 
-  // ---- comparison slider ----------------------------------------------------
+  // comparison slider
 
   test('the slider drags, clamps and releases its window listeners', () => {
     const frames = manualRaf();
@@ -288,6 +294,7 @@ describe('Voting preview, slider and panel layout branches', () => {
       const { initSlider } = boot();
       document.body.innerHTML = `
         <div class="yp-ba-container">
+          <div class="yp-ba-before"></div>
           <div class="yp-ba-after"></div>
           <div class="yp-ba-divider" aria-valuenow="0"></div>
         </div>
@@ -300,6 +307,8 @@ describe('Voting preview, slider and panel layout branches', () => {
       // jsdom reports a zero-width box, so the divider centres itself.
       expect(divider.getAttribute('aria-valuenow')).toBe('50');
       expect(container.querySelector('.yp-ba-after').style.clipPath).toBe('inset(0 0 0 50%)');
+      // The pictures may be transparent, so the first one must stop at the line.
+      expect(container.querySelector('.yp-ba-before').style.clipPath).toBe('inset(0 50% 0 0)');
 
       window.dispatchEvent(new window.MouseEvent('mousemove', { clientX: 10 }));
       window.dispatchEvent(new window.MouseEvent('mouseup'));
@@ -334,7 +343,7 @@ describe('Voting preview, slider and panel layout branches', () => {
         divider.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight' }));
       }
       expect(divider.getAttribute('aria-valuenow')).toBe('98');
-      // A key that is not an arrow only pauses autoplay.
+      // A key that is not an arrow changes nothing.
       divider.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter' }));
       expect(divider.getAttribute('aria-valuenow')).toBe('98');
     } finally {
@@ -342,72 +351,24 @@ describe('Voting preview, slider and panel layout branches', () => {
     }
   });
 
-  test('autoplay advances the divider and stops itself when the preview detaches', () => {
-    const frames = manualRaf();
-    try {
-      const { initSlider } = boot();
-      document.body.innerHTML = `
-        <div class="yp-ba-container">
-          <div class="yp-ba-after"></div>
-          <div class="yp-ba-divider" aria-valuenow="50"></div>
-        </div>
-      `;
-      const container = document.querySelector('.yp-ba-container');
-      const divider = document.querySelector('.yp-ba-divider');
-      container.getBoundingClientRect = () => ({ left: 0, width: 800, top: 0, height: 200 });
-      divider.getBoundingClientRect = () => ({ left: 320, width: 20, top: 0, height: 20 });
+  test('a second init is a no-op and a partial container is ignored', () => {
+    const { initSlider } = boot();
+    document.body.innerHTML = `
+      <div class="yp-ba-container">
+        <div class="yp-ba-after"></div>
+        <div class="yp-ba-divider" aria-valuenow="50"></div>
+      </div>
+    `;
+    initSlider();
+    expect(() => initSlider()).not.toThrow();
 
-      initSlider();
-      expect(divider.classList.contains('autoplay')).toBe(true);
-
-      // One autoplay frame positions the divider from the measured geometry.
-      frames.step();
-      expect(divider.getAttribute('aria-valuenow')).toBe('41');
-
-      // The preview is re-rendered away: the loop must cancel itself.
-      container.remove();
-      frames.step();
-      expect(frames.step()).toBe(false);
-    } finally {
-      frames.restore();
-    }
+    document.body.innerHTML = '';
+    expect(() => initSlider()).not.toThrow();
+    document.body.innerHTML = '<div class="yp-ba-container"></div>';
+    expect(() => initSlider()).not.toThrow();
   });
 
-  test('a second init resumes autoplay, and a partial container is ignored', () => {
-    const frames = manualRaf();
-    try {
-      const { initSlider } = boot();
-      document.body.innerHTML = `
-        <div class="yp-ba-container">
-          <div class="yp-ba-after"></div>
-          <div class="yp-ba-divider" aria-valuenow="50"></div>
-        </div>
-      `;
-      const divider = document.querySelector('.yp-ba-divider');
-      initSlider();
-
-      divider.classList.remove('autoplay');
-      initSlider();
-      expect(divider.classList.contains('autoplay')).toBe(true);
-
-      // No container at all, and a container without the comparison layers.
-      document.body.innerHTML = '';
-      expect(() => initSlider()).not.toThrow();
-      document.body.innerHTML = '<div class="yp-ba-container"></div>';
-      expect(() => initSlider()).not.toThrow();
-      document.body.innerHTML = `
-        <div class="yp-ba-container">
-          <div class="yp-ba-divider"></div>
-        </div>
-      `;
-      expect(() => initSlider()).not.toThrow();
-      expect(document.querySelector('.yp-ba-container').dataset.sliderInit).toBe('1');
-    } finally {
-      frames.restore();
-    }
-  });
-
-  // ---- comments panel layout ------------------------------------------------
+  // comments panel layout
 
   const settingsShell = () => {
     document.body.insertAdjacentHTML(
@@ -426,13 +387,32 @@ describe('Voting preview, slider and panel layout branches', () => {
     setFetch(fetchMock);
     settingsShell();
     const { openCommentsModal } = boot();
+    const width = window.innerWidth;
+    try {
+      window.innerWidth = 1280;
+      await openCommentsModal('f-1', 'Feature One');
 
-    await openCommentsModal('f-1', 'Feature One');
+      const panel = document.getElementById('yp-comments-panel');
+      const shell = document.querySelector('.yp-settings-shell');
+      expect(panel.style.width).toBe('380px');
+      expect(panel.style.left).not.toBe('');
+      expect(shell.style.transform).toMatch(/translateX\(/);
 
-    const panel = document.getElementById('yp-comments-panel');
-    expect(panel.style.width).toBe('380px');
-    expect(panel.style.left).not.toBe('');
-    expect(document.querySelector('.yp-settings-shell').style.transform).toMatch(/translateX\(/);
+      // The section list stands 76px left of the shell and stays on screen.
+      const list = document.createElement('div');
+      list.className = 'yp-settings-sidebar';
+      list.getBoundingClientRect = () => ({ left: -76 });
+      shell.append(list);
+      await openCommentsModal('f-1', 'Feature One');
+      expect(Number.parseInt(panel.style.left, 10)).toBeGreaterThanOrEqual(16 + 76 + 740 + 14);
+
+      // Without room for a readable panel it lies over the settings.
+      window.innerWidth = 1040;
+      await openCommentsModal('f-1', 'Feature One');
+      expect(shell.style.transform).toBe('');
+    } finally {
+      window.innerWidth = width;
+    }
   });
 
   test('the classic variant stacks the panel over the settings content', async () => {

@@ -74,6 +74,9 @@ function installDeps(opts = {}) {
   delete window.YouTubePlusEnhanced;
   delete window.YouTubePlusSettingsHost;
   delete window.YouTubePlusLogger;
+  delete window.__ytp_history_wrapped;
+  require('../src/cleanup-manager.js');
+  require('../src/utils.js');
 
   mockLocation({
     hostname: 'www.youtube.com',
@@ -165,8 +168,8 @@ function installDeps(opts = {}) {
         },
       };
     }),
-    ObserverRegistry: { track: jest.fn(), untrack: jest.fn() },
     cleanupManager,
+    onNavigate: globalThis.ytpOnNavigate,
   };
   if (!missing.includes('t')) utils.t = jest.fn(key => key || '');
   if (!missing.includes('createWithErrorBoundary')) {
@@ -288,10 +291,7 @@ describe('Enhanced module fallbacks', () => {
     await settle(200);
     // The helper runs the callback immediately on a ready document.
     expect(window.YouTubePlusEnhanced.isTabviewEnabled()).toBe(true);
-    expect(window.YouTubeUtils.StyleManager.add).toHaveBeenCalledWith(
-      'yp-enhanced-styles',
-      expect.any(String)
-    );
+    expect(window.YouTubeUtils.StyleManager.add).toHaveBeenCalledWith('watch', expect.any(String));
   });
 
   test('waits for DOMContentLoaded while the document is still parsing', async () => {
@@ -301,7 +301,7 @@ describe('Enhanced module fallbacks', () => {
 
     // The runtime styles wait for the document; the interface styles do not.
     expect(window.YouTubeUtils.StyleManager.add).not.toHaveBeenCalledWith(
-      'yp-enhanced-styles',
+      'watch',
       expect.any(String)
     );
 
@@ -309,10 +309,7 @@ describe('Enhanced module fallbacks', () => {
     document.dispatchEvent(new CustomEvent('DOMContentLoaded'));
     await settle(200);
 
-    expect(window.YouTubeUtils.StyleManager.add).toHaveBeenCalledWith(
-      'yp-enhanced-styles',
-      expect.any(String)
-    );
+    expect(window.YouTubeUtils.StyleManager.add).toHaveBeenCalledWith('watch', expect.any(String));
   });
 
   test('ignores a non-callable DOM-ready callback', async () => {

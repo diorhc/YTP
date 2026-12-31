@@ -22,6 +22,7 @@ describe('Voting comments panel and composer branches', () => {
 
   const createOkResponse = data => ({
     ok: true,
+    headers: new Map(),
     status: 200,
     json: async () => data,
     text: async () => JSON.stringify(data),
@@ -51,6 +52,7 @@ describe('Voting comments panel and composer branches', () => {
           },
         },
         logSuppressed: jest.fn(),
+        onNavigate: globalThis.ytpOnNavigate,
         onSectionActive: jest.fn(),
         isSettingsModalOpen: jest.fn(() => false),
         safeRequestAnimationFrame: jest.fn(cb => cb(0)),
@@ -195,7 +197,7 @@ describe('Voting comments panel and composer branches', () => {
     registeredListeners = [];
   });
 
-  // ---- panel states ---------------------------------------------------------
+  // panel states
 
   test('an empty feature shows the empty state, not an error', async () => {
     setFetch(
@@ -214,13 +216,86 @@ describe('Voting comments panel and composer branches', () => {
     expect(document.getElementById('yp-comments-panel').classList.contains('open')).toBe(true);
   });
 
+  test('the panel enters as modal, waves the list and expands its composer by height', async () => {
+    setFetch(
+      jest.fn(async url =>
+        String(url).includes('get_feature_comments')
+          ? createOkResponse([
+              { id: 'c-1', feature_id: 'f-1', comment: 'Hi', created_at: '2026-01-01' },
+            ])
+          : createOkResponse([])
+      )
+    );
+    const enter = jest.fn();
+    const exit = jest.fn((_el, _name, done) => {
+      done?.();
+      return Promise.resolve();
+    });
+    const wave = jest.fn();
+    const height = jest.fn((_el, mutate) => {
+      mutate?.();
+      return Promise.resolve();
+    });
+    Object.defineProperty(window, 'YouTubePlusMotion', {
+      configurable: true,
+      writable: true,
+      value: { live: () => true, enter, exit, wave, height },
+    });
+    try {
+      const { openCommentsModal } = boot();
+      await openCommentsModal('f-1', 'Feature One');
+
+      const panel = document.getElementById('yp-comments-panel');
+      expect(enter).toHaveBeenCalledWith(panel, 'modal');
+      expect(wave).toHaveBeenCalledTimes(1);
+      expect(Array.from(wave.mock.calls[0][0])).toHaveLength(1);
+      expect(height).toHaveBeenCalledWith(
+        document.getElementById('yp-comment-composer'),
+        expect.any(Function)
+      );
+
+      document.getElementById('yp-comments-close').click();
+      expect(exit).toHaveBeenCalledWith(panel, 'modal', expect.any(Function));
+      expect(panel.classList.contains('open')).toBe(false);
+      expect(panel.style.display).toBe('none');
+    } finally {
+      delete window.YouTubePlusMotion;
+    }
+  });
+
+  test('the panel is hosted by the open settings dialog and returns to the body before removal', async () => {
+    setFetch(jest.fn(async () => createOkResponse([])));
+    const dialog = document.createElement('dialog');
+    dialog.className = 'yp-settings-modal';
+    document.body.appendChild(dialog);
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+
+    const { openCommentsModal } = boot();
+    await openCommentsModal('f-1', 'Feature One');
+    const panel = document.getElementById('yp-comments-panel');
+    expect(panel.parentElement).toBe(dialog);
+
+    document.dispatchEvent(new CustomEvent('youtube-plus-settings-modal-closed'));
+    expect(panel.parentElement).toBe(document.body);
+    expect(panel.classList.contains('open')).toBe(false);
+    expect(panel.style.display).toBe('none');
+    if (dialog.open) dialog.close();
+    dialog.remove();
+  });
+
   test('a failed comments load is unavailable with Retry, and Retry recovers', async () => {
     let commentCalls = 0;
     const fetchMock = jest.fn(async url => {
       if (String(url).includes('get_feature_comments')) {
         commentCalls += 1;
         if (commentCalls === 1)
-          return { ok: false, status: 500, json: async () => ({ message: 'down' }) };
+          return {
+            ok: false,
+            headers: new Map(),
+            status: 500,
+            json: async () => ({ message: 'down' }),
+          };
         return createOkResponse([
           {
             id: 'c-1',
@@ -314,11 +389,11 @@ describe('Voting comments panel and composer branches', () => {
     document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'a' }));
     expect(panel.classList.contains('open')).toBe(true);
 
-    window.dispatchEvent(new window.Event('yt-navigate-start'));
+    window.dispatchEvent(new window.CustomEvent('yp-navigate', { detail: { phase: 'start' } }));
     expect(panel.classList.contains('open')).toBe(false);
   });
 
-  // ---- composer state -------------------------------------------------------
+  // composer state
 
   test('typing enables the submit button and Enter posts the comment', async () => {
     const fetchMock = jest.fn(async url => {
@@ -387,7 +462,12 @@ describe('Voting comments panel and composer branches', () => {
   test('a rejected comment shows the server error and re-enables submit', async () => {
     const fetchMock = jest.fn(async url => {
       if (String(url).includes('rpc/submit_comment')) {
-        return { ok: false, status: 400, json: async () => ({ message: 'duplicate comment' }) };
+        return {
+          ok: false,
+          headers: new Map(),
+          status: 400,
+          json: async () => ({ message: 'duplicate comment' }),
+        };
       }
       return createOkResponse([]);
     });
@@ -406,7 +486,7 @@ describe('Voting comments panel and composer branches', () => {
     expect(textarea.value).toBe('Nice');
   });
 
-  // ---- attachments ----------------------------------------------------------
+  // attachments
 
   test('a draft attachment renders in the strip and can be removed again', () => {
     const revoke = jest.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {
@@ -572,7 +652,12 @@ describe('Voting comments panel and composer branches', () => {
         });
       }
       if (target.includes('functions/v1/ytplus-image-upload')) {
-        return { ok: false, status: 409, json: async () => ({ error: 'slot taken' }) };
+        return {
+          ok: false,
+          headers: new Map(),
+          status: 409,
+          json: async () => ({ error: 'slot taken' }),
+        };
       }
       if (target.includes('get_feature_comments')) {
         return createOkResponse([

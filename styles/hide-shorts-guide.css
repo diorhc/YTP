@@ -1,0 +1,9 @@
+/* hide-shorts-guide $ Hide Shorts in the guide */
+
+/* The full guide links Shorts without an href, so its title marks it; the
+   first section only, so a channel called "Shorts" stays visible. Most UI
+   languages keep the name "Shorts"; the Japanese UI says ショート. */
+ytd-guide-section-renderer:first-child ytd-guide-entry-renderer:has(a#endpoint:is([title="Shorts"], [title="ショート"])),
+ytd-mini-guide-entry-renderer:has(a[href="/shorts/"]) {
+  display: none !important;
+}

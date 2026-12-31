@@ -7,8 +7,11 @@
 
 // Mirrors the utils.js test-hook gate: the mock YouTubeUtils objects below
 // stand in for the real surface, so they carry the same gated exposure.
-const exposeTestHooks = (facade, hooks) => {
-  if (window.__YTP_TEST_HOOKS__ === true) facade.testHooks = hooks;
+const exposeTestHooks = (facadeName, hooks) => {
+  if (window.__YTP_TEST_HOOKS__ !== true) return;
+  const facade = (window[facadeName] ||= {});
+  facade.testHooks = hooks;
+  Object.assign(facade, hooks);
 };
 
 const setupPlayallDeps = () => {

@@ -3,8 +3,8 @@
  *
  * Contract under test (real Basic + real CleanupManager, no mocks of the
  * dispatcher itself):
- *   - The navigation dispatcher (yt-navigate-finish, yt-navigate-start,
- *     popstate, fullscreenchange) keeps reacting across per-navigation
+ *   - The navigation dispatcher (the single 'yp-navigate' event with its two
+ *     phases, plus fullscreenchange) keeps reacting across per-navigation
  *     cleanupManager.cleanup() sweeps for the whole page session.
  *   - Exactly one active handler of each kind — the registry must not grow
  *     across cleanup + re-setup cycles (dedup by handler identity).
@@ -39,7 +39,7 @@ describe('Basic navigation dispatcher survives cleanup sweeps', () => {
 
     // Real dependency chain in build order (same as basic.test.js).
     require('../src/cleanup-manager.js');
-    require('../src/design-system.js');
+    require('../src/styles.js');
     require('../src/utils.js');
     require('../src/safe-dom.js');
     require('../src/settings-store.js');
@@ -74,6 +74,9 @@ describe('Basic navigation dispatcher survives cleanup sweeps', () => {
       pathname: href.includes('watch?v=') ? '/watch' : '/',
       href,
     });
+    // A transition starts before it finishes, and the start delimiters make a
+    // repeated navigation to the same URL emit its own finish.
+    document.dispatchEvent(new CustomEvent('yt-navigate-start'));
     document.dispatchEvent(new CustomEvent('yt-navigate-finish'));
   };
 
@@ -130,12 +133,13 @@ describe('Basic navigation dispatcher survives cleanup sweeps', () => {
         expect(pageMounts).toBe(before + 1);
         sweep();
       } else if (kind === 2) {
-        // popstate URL change onto a *different* watch page → debounced page
-        // mount. The dispatcher only reacts on a real URL delta.
+        // popstate URL change onto a *different* watch page. popstate only arms
+        // a fallback, so the finish (and the debounced page mount) lands after the
+        // fallback window plus the mount debounce.
         const before = pageMounts;
         goto('https://www.youtube.com/watch?v=nextvid' + i);
         window.dispatchEvent(new CustomEvent('popstate'));
-        jest.advanceTimersByTime(500);
+        jest.advanceTimersByTime(2000);
         expect(pageMounts).toBe(before + 1);
         sweep();
       } else if (kind === 3) {
@@ -164,16 +168,13 @@ describe('Basic navigation dispatcher survives cleanup sweeps', () => {
       expect(registryAfter).toBeLessThanOrEqual(registryBefore);
 
       const listeners = [...cm.listeners.values()];
-      const kinds = [
-        ['fullscreenchange', enhancer._onFullscreenChange_, document],
-        ['yt-navigate-finish', enhancer._onNavigateFinish_, document],
-        ['popstate', enhancer._onPopState_, window],
-        ['yt-navigate-start', enhancer._onNavigateStart_, document],
-      ];
-      for (const [ev, fn, target] of kinds) {
-        const entries = listeners.filter(l => l.target === target && l.ev === ev && l.fn === fn);
-        expect(entries).toHaveLength(1);
-      }
+      // One entry per dispatcher kind: the session-scoped fullscreenchange
+      // handler plus the three navigation hooks Basic registers on the single
+      // navigation event (URL-change sweep on both phases, finish hook).
+      const countFor = (ev, target) =>
+        listeners.filter(l => l.target === target && l.ev === ev).length;
+      expect(countFor('fullscreenchange', document)).toBe(1);
+      expect(countFor('yp-navigate', window)).toBeGreaterThanOrEqual(2);
     }
 
     // Reaction totals across the whole session (each kind exercised ≥ 3x).

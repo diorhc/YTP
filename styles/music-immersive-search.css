@@ -1,0 +1,41 @@
+/* music-immersive-search $ Music immersive search */
+
+/* yt-Immersive search behaviour for YouTube Music: expand/center the search when focused */
+ytmusic-search-box:has(input:focus),
+ytmusic-searchbox:has(input:focus),
+ytmusic-search-box:focus-within,
+ytmusic-searchbox:focus-within {
+  position: fixed !important;
+  left: 50% !important;
+  top: 12vh !important;
+  transform: translateX(-50%) !important;
+  height: auto !important;
+  max-width: 900px !important;
+  width: min(90vw, 900px) !important;
+  z-index: 1200 !important;
+  display: block !important;
+}
+
+@media only screen and (min-width: 1400px) {
+  ytmusic-search-box:has(input:focus),
+  ytmusic-searchbox:has(input:focus) {
+    top: 10vh !important;
+    max-width: 1000px !important;
+    transform: translateX(-50%) scale(1.05) !important;
+  }
+
+}
+
+/* One surface for the whole field, icon and clear button included */
+ytmusic-search-box:focus-within .search-box.ytmusic-search-box,
+ytmusic-searchbox:focus-within input {
+  background-color: var(--yp-mat-bg);
+  backdrop-filter: var(--yp-mat-blur);
+  box-shadow: black 0 0 30px;
+}
+
+/* Dim the page while immersive search is active: the player page or the feed */
+ytmusic-app-layout:has(ytmusic-search-box input:focus, ytmusic-searchbox input:focus) > #player-page,
+ytmusic-app-layout:has(ytmusic-search-box input:focus, ytmusic-searchbox input:focus) > #content {
+  opacity: .3;
+}

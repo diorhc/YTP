@@ -1,0 +1,11 @@
+/* hide-shorts-shelves $ Hide Shorts shelves */
+
+/* Home, subscriptions and channel home: the rich-grid Shorts shelf and the
+   section that holds it (so no empty gap is left). */
+ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
+ytd-rich-shelf-renderer[is-shorts],
+/* Search and watch: the grid shelf of Shorts lockups and the legacy reel shelf. */
+grid-shelf-view-model:has(ytm-shorts-lockup-view-model-v2, ytm-shorts-lockup-view-model),
+ytd-reel-shelf-renderer {
+  display: none !important;
+}

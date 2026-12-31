@@ -1,0 +1,27 @@
+/* speed--classic $ Speed hint, Classic */
+/* Classic variant only. StyleManager registers this bundle together with its
+ * base bundle while Classic is active, so the rules need no variant selector
+ * of their own. */
+:root #speed-indicator{
+  --yp-text-1: #fff;
+  --yp-hint-bg: rgba(28, 28, 28, 0.6);
+  --yp-hint-blur: blur(18px) saturate(180%);
+  background: var(--yp-hint-bg);
+  backdrop-filter: var(--yp-hint-blur);
+  border: 0;
+  box-shadow: none;
+  color: var(--yp-text-1);
+  font-family: Roboto, Arial, sans-serif;
+  text-shadow: none;
+  width: max-content;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: var(--yp-r-pill);
+  font-size: var(--yp-fs-lg);
+  font-weight: 500;
+  line-height: 44px;
+}
+:root[data-yp-style="solid"] #speed-indicator{
+  --yp-hint-bg: #212121;
+  --yp-hint-blur: none;
+}

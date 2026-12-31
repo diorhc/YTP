@@ -1,10 +1,8 @@
-// Captures video player frames to download or copy to clipboard.
-// Public surface: window.YouTubePlusScreenshot.
+// Saves the current video frame or copies it to the clipboard.
 (function () {
   const logger = window.YouTubeUtils?.logger || window.YouTubePlusLogger || null;
   const U = window.YouTubeUtils;
-  const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _label = undefined) =>
-    U?.logSuppressed?.(_err, _label || 'Screenshot');
+  const logS = window.YouTubePlusMakeLogS('Screenshot');
 
   /**
    * The subset of basic.js's page enhancer this module reads.
@@ -27,6 +25,7 @@
   const resolveVideo = enhancer => {
     const candidate =
       (typeof enhancer?.getElement === 'function' ? enhancer.getElement('video', false) : null) ||
+      U?.getShortsPlayer?.()?.querySelector('video') ||
       document.querySelector('video.html5-main-video') ||
       document.querySelector('#movie_player video') ||
       document.querySelector('video');
@@ -111,6 +110,8 @@
   let shotCtx = null;
   /** @type {YouTubePlusFeatureContext | null} */
   let classicScope = null;
+  /** @type {(() => void) | null} */
+  let hotkeyRelease = null;
   /** @type {YouTubePlusFeatureContext | null} */
   let hotkeyScope = null;
   /** @type {EnhancerLike | null} */
@@ -151,12 +152,9 @@
     ctrlKey: false,
   });
 
-  const STORAGE_KEY = 'youtube_screenshot_settings';
-
-  /** @type {{ shortcut: { key: string, shiftKey: boolean, altKey: boolean, ctrlKey: boolean }, storageKey: string }} */
+  /** @type {{ shortcut: { key: string, shiftKey: boolean, altKey: boolean, ctrlKey: boolean } }} */
   const screenshotSettings = {
     shortcut: { ...DEFAULT_SHORTCUT },
-    storageKey: STORAGE_KEY,
   };
 
   /** Module namespace in the shared settings blob. */
@@ -186,8 +184,9 @@
 
   /** @returns {Record<string, unknown>|null|undefined} legacy key payload */
   function readLegacySettings() {
+    const key = U?.migrations?.keyOf?.('screenshot');
     return /** @type {Record<string, unknown>|null|undefined} */ (
-      U?.storage?.get?.(screenshotSettings.storageKey)
+      key ? U?.storage?.get?.(key) : null
     );
   }
 
@@ -195,19 +194,26 @@
    * Read shortcut preferences. From the shared blob once it exists (migrating
    * the legacy key on first read), otherwise from the legacy key.
    */
+  /** Re-entrant reads are ignored while the first one seeds the module. */
+  let loadingSettings = false;
   function loadSettings() {
+    if (loadingSettings) return;
+    loadingSettings = true;
     const store = sharedStore();
     if (store) {
       const mod = store.getModuleSettings(MODULE_NAME);
       if (mod && Object.keys(mod).length) {
         applyShortcutSettings(mod);
+        loadingSettings = false;
         return;
       }
       applyShortcutSettings(readLegacySettings());
       saveSettings();
+      loadingSettings = false;
       return;
     }
     applyShortcutSettings(readLegacySettings());
+    loadingSettings = false;
   }
 
   /** Persist shortcut preferences through the shared settings bridge. */
@@ -217,9 +223,12 @@
       store.updateModuleSettings(MODULE_NAME, { shortcut: { ...screenshotSettings.shortcut } });
       return;
     }
-    U?.storage?.set?.(screenshotSettings.storageKey, {
-      shortcut: screenshotSettings.shortcut,
-    });
+    const key = U?.migrations?.keyOf?.('screenshot');
+    if (key) {
+      U?.storage?.set?.(key, {
+        shortcut: screenshotSettings.shortcut,
+      });
+    }
   }
 
   /**
@@ -313,6 +322,7 @@
       screenshotSettings.shortcut.altKey = val.includes('alt');
       screenshotSettings.shortcut.shiftKey = val.includes('shift');
       saveSettings();
+      U.warnHotkeyConflict?.(screenshotSettings.shortcut, 'screenshot');
     };
 
     if (sel instanceof HTMLSelectElement || sel instanceof HTMLInputElement) {
@@ -355,6 +365,7 @@
           screenshotSettings.shortcut.key = char.toUpperCase();
           keyField.value = screenshotSettings.shortcut.key;
           saveSettings();
+          U.warnHotkeyConflict?.(screenshotSettings.shortcut, 'screenshot');
         }
       },
       undefined,
@@ -387,23 +398,26 @@
   }
 
   const setupSettingsIntegration = () => {
+    // This runs once at module load and must outlive every navigation, so the
+    // registrations are session-scoped; a page scope would drop them after the
+    // first SPA transition.
     window.YouTubePlusCleanupManager?.registerListener?.(
       document,
       'youtube-plus-settings-modal-opened',
       attachSettingsHandlers,
       undefined,
-      false
+      true
     );
     window.YouTubePlusCleanupManager?.registerListener?.(
       window,
       'storage',
       (/** @type {StorageEvent} */ e) => {
-        if (e?.key === screenshotSettings.storageKey) {
+        if (e?.key === U?.migrations?.keyOf?.('screenshot')) {
           loadSettings();
         }
       },
       undefined,
-      false
+      true
     );
     // Blob changes arrive through the unified event; only screenshot keys matter.
     window.YouTubePlusCleanupManager?.registerListener?.(
@@ -414,36 +428,32 @@
         loadSettings();
       },
       undefined,
-      false
+      true
     );
   };
 
-  /** @param {KeyboardEvent} e */
-  const onHotkey = e => {
-    if (!e?.key) return;
+  /**
+   * The configured screenshot shortcut, read live so a settings change applies
+   * without re-registering.
+   * @returns {YouTubePlusHotkeyCombo}
+   */
+  const screenshotCombo = () => {
     const sc = screenshotSettings.shortcut;
-    const pressedKey = e.key.toUpperCase();
-    const targetKey = (sc.key || 'S').toUpperCase();
-    if (pressedKey !== targetKey) return;
-    if (Boolean(e.shiftKey) !== Boolean(sc.shiftKey)) return;
-    if (Boolean(e.altKey) !== Boolean(sc.altKey)) return;
-    if (Boolean(e.ctrlKey) !== Boolean(sc.ctrlKey)) return;
-    if (e.metaKey) return;
-
-    const enhancer = lastEnhancer;
-    const target = document.activeElement;
-    const editable =
-      typeof enhancer?.isEditableTarget === 'function'
-        ? enhancer.isEditableTarget(target)
-        : (U?.isEditableTarget?.(target) ?? false);
-    if (editable) return;
-    e.preventDefault();
-    capture(enhancer);
+    return {
+      key: sc.key || 'S',
+      shiftKey: !!sc.shiftKey,
+      altKey: !!sc.altKey,
+      ctrlKey: !!sc.ctrlKey,
+    };
   };
 
   const attachHotkey = () => {
     hotkeyScope = renewScope(hotkeyScope);
-    hotkeyScope?.listen(document, 'keydown', /** @type {EventListener} */ (onHotkey));
+    // Input fields are skipped by the shared hotkey dispatcher.
+    hotkeyRelease =
+      hotkeyScope?.hotkey(screenshotCombo, () => capture(lastEnhancer), {
+        label: 'screenshot',
+      }) || null;
   };
 
   /**
@@ -469,6 +479,7 @@
     routes: ['watch', 'shorts'],
     start(/** @type {YouTubePlusFeatureContext} */ ctx) {
       shotCtx = ctx;
+      // The shared player-button rules live in the `player` bundle.
       attachHotkey();
       // In the Vision variant the dock button comes from VisionDockHost.
       if (window.YouTubePlusDesignSystem?.getThemeVariant?.() !== 'vision') {
@@ -477,6 +488,8 @@
     },
     stop() {
       removeClassicButton();
+      hotkeyRelease?.();
+      hotkeyRelease = null;
       hotkeyScope?.dispose();
       hotkeyScope = null;
       shotCtx = null;
@@ -498,14 +511,15 @@
       attachSettingsHandlers,
     });
     // Test-only hooks.
-    U?.exposeTestHooks?.(window.YouTubePlusScreenshot, {
+    // @test-only:start
+    U?.exposeTestHooks?.('YouTubePlusScreenshot', {
       capture,
       screenshotSettings,
       loadSettings,
       saveSettings,
       attachSettingsHandlers,
-      onHotkey,
     });
+    // @test-only:end
   }
 
   screenshotFeature?.sync();

@@ -76,7 +76,7 @@ describe('Voting gallery branches', () => {
 
     const modal = document.getElementById('yp-gallery-modal');
     expect(gallery.isOpen()).toBe(true);
-    expect(modal.style.display).toBe('flex');
+    expect(modal.open).toBe(true);
     expect(modal.querySelector('.yp-gallery-counter').textContent).toBe('1 / 3');
     expect(modal.querySelector('.yp-gallery-img').getAttribute('src')).toContain('img-0');
 
@@ -104,7 +104,7 @@ describe('Voting gallery branches', () => {
     gallery.open({ items: items(2) });
     const modal = document.getElementById('yp-gallery-modal');
 
-    modal.querySelector('.yp-gallery-backdrop').click();
+    modal.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(gallery.isOpen()).toBe(false);
 
     gallery.open({ items: items(2) });
@@ -173,10 +173,9 @@ describe('Voting gallery branches', () => {
   });
 
   test('an existing modal element is reused instead of duplicated', () => {
-    const existing = document.createElement('div');
+    const existing = document.createElement('dialog');
     existing.id = 'yp-gallery-modal';
     existing.className = 'yp-gallery-modal';
-    existing.style.display = 'none';
     document.body.appendChild(existing);
 
     const gallery = boot();

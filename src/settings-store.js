@@ -1,37 +1,12 @@
-/**
- * Settings Modal Helpers
- *
- * Settings store plus modal HTML helpers.
- *
- * Responsibility: settings storage and access.
- *   - storage key registry
- *   - defaults registry
- *   - load / save with safe JSON I/O
- *   - get / set / update with dot-path support
- *   - feature-scoped accessors (getFeature / updateFeature)
- *   - subscriptions (path or feature id)
- *   - storage-shape migration from legacy keys
- *
- * The settings modal HTML helpers below are preserved unchanged for
- * backward compatibility with `window.YouTubePlusSettingsHelpers`.
- */
+/** Settings storage: defaults, load and save, dot-path access, subscriptions. */
 
 /* global GM_getValue, GM_setValue, GM_addValueChangeListener */
 
 (function () {
-  const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _label = undefined) =>
-    window.YouTubeUtils?.logSuppressed?.(_err, _label || 'SettingsStore');
-  // ============================================================
+  const logS = window.YouTubePlusMakeLogS('SettingsStore');
   // SETTINGS STORE
-  // ------------------------------------------------------------
-  // settings-helpers.js is the single owner of settings state.
-  // No other module should call raw storage / GM_getValue /
-  // GM_setValue directly for the keys registered in
-  // STORAGE_KEYS. Other modules that need to read or write settings
-  // should use `window.YouTubePlusSettingsStore` instead. Direct
-  // raw storage usage outside this module is treated as legacy
-  // and is migrated module-by-module in subsequent refactors.
-  // ============================================================
+  // Other modules read and write the keys in STORAGE_KEYS through
+  // `window.YouTubePlusSettingsStore`, never through raw storage.
 
   /** Storage key registry. Stable for backward compatibility. */
   const STORAGE_KEYS = Object.freeze({
@@ -42,8 +17,9 @@
 
   /**
    * Shared settings blob, shared across youtube subdomains through GM
-   * storage. It is the authoritative copy once it exists; localStorage keeps
-   * a mirror until 4.0.0 so settings survive a manager without GM storage.
+   * storage. It is the authoritative copy once it exists. The localStorage
+   * key is only a migration mirror kept for profiles that already had one
+   * (3.0.x/2.x users) until 4.0.0; a fresh profile never gains it.
    */
   const GM_BLOB_KEY = 'ytp_settings_v3';
 
@@ -64,6 +40,7 @@
     centeredPlayerBarStyles: true,
     miniPlayerStyles: true,
     scrollToTopStyles: true,
+    preferSong: false,
   });
 
   /**
@@ -82,7 +59,11 @@
    * @property {boolean} [thumbnailHover]
    * @property {boolean} [immersiveSearch]
    * @property {boolean} [hideVoiceSearch]
-   * @property {boolean} [transparentHeader]
+   * @property {boolean} [hideTicketShelf]
+   * @property {boolean} [hideMerchShelf]
+   * @property {boolean} [hideShopButton]
+   * @property {boolean} [hideThanksButton]
+   * @property {boolean} [hidePlayerProducts]
    * @property {boolean} [hideSideGuide]
    * @property {boolean} [cleanSideGuide]
    * @property {boolean} [fixFeedLayout]
@@ -90,10 +71,42 @@
    * @property {boolean} [betterCaptions]
    * @property {boolean} [playerBlur]
    * @property {boolean} [theaterEnhancements]
+   * @property {boolean} [adaptiveAccent]
+   * @property {boolean} [hideShorts] Master switch of the Shorts group in Hide.
+   * @property {boolean} [hideShortsShelves] Hide the Shorts shelves in feeds and search.
+   * @property {boolean} [hideShortsInFeeds] Hide single Shorts shown as ordinary cards.
+   * @property {boolean} [hideShortsGuide] Hide the Shorts entry in the guide.
+   * @property {boolean} [hideShortsChannelTab] Hide the Shorts tab on channel pages.
    * @property {number} [sideVideosColumns]
    * @property {boolean} [sideVideosColumnsEnabled]
    * @property {'glass' | 'solid' | 'vision' | 'classic' | 'minimal'} [themeVariant]
    * @property {'dark' | 'light' | 'device'} [themePreference]
+   *
+   * @typedef {Object} EndscreenParts
+   * @property {boolean} [videos] Suggested videos and playlists.
+   * @property {boolean} [channel] Channel and subscribe element.
+   * @property {boolean} [links] Website and merchandise links.
+   * @property {boolean} [cards] Info cards and their teaser.
+   * @property {boolean} [watermark] Channel watermark.
+   *
+   * @typedef {'info' | 'comments' | 'videos' | 'playlist' | 'chat'} TheaterPanel
+   *
+   * @typedef {Object} TheaterPanels
+   * @property {boolean} [info] Video description.
+   * @property {boolean} [comments]
+   * @property {boolean} [videos] Suggested videos.
+   * @property {boolean} [playlist] The playlist or mix being played.
+   * @property {boolean} [panel] YouTube's own panels: transcript, chapters.
+   * @property {boolean} [chat] Live chat; off also hides it in theater mode.
+   *
+   * @typedef {Object} MouseScrollSettings
+   * @property {boolean} [volume]
+   * @property {number} [volumeStep]
+   * @property {boolean} [progress]
+   * @property {number} [seekStep]
+   * @property {boolean} [speed]
+   * @property {boolean} [dropdown]
+   * @property {boolean} [showHud]
    *
    * @typedef {Object} YoutubePlusSettings
    * @property {boolean} [enableDownload]
@@ -109,20 +122,30 @@
    * @property {boolean} [enableResumeTime]
    * @property {boolean} [timecodeEnabled]
    * @property {boolean} [endscreen]
+   * @property {EndscreenParts} [endscreenParts] Which end-screen parts the
+   *   `endscreen` switch removes.
+   * @property {boolean} [enableHide] Master switch of the Hide group.
    * @property {boolean} [shortsKeyboard]
+   * @property {TheaterPanel} [theaterPanel] What the floating panel of theater
+   *   mode shows; its own switch writes it.
+   * @property {TheaterPanel} [theaterListPanel] The same choice for videos
+   *   played from a playlist.
+   * @property {TheaterPanel} [theaterLivePanel] The same choice for videos with
+   *   a live chat.
+   * @property {TheaterPanels} [theaterPanels] Which panels the switch offers.
+   * @property {boolean} [shortsRedirect] Open /shorts/ID as the regular watch page.
    * @property {boolean} [enableZoom]
    * @property {boolean} [enableThumbnail]
    * @property {boolean} [enablePlaylistSearch]
    * @property {boolean} [enableScrollToTopButton]
    * @property {boolean} [enableRememberManualQuality]
+   * @property {boolean} [enableDislikes] Show dislike counts on videos and Shorts.
+   * @property {'fill' | 'line' | 'none'} [likeShareStyle] How the like/dislike
+   *   pair shows the share of likes on the watch page.
+   * @property {boolean} [enableMouseScroll]
+   * @property {MouseScrollSettings} [mouseScroll]
    * @property {boolean} [enableStatsButton]
    * @property {boolean} [enableChannelStats]
-   * @property {boolean} [performanceMode] Opt-in master switch for the
-   *   route-scoped page-cost reductions. Default off.
-   * @property {boolean} [performanceModeAmbient]
-   * @property {boolean} [performanceModeHoverPreview]
-   * @property {boolean} [performanceModeContentVisibility]
-   * @property {boolean} [performanceModeLazyChat]
    * @property {boolean} [enableAnimations] Smooth motion for YouTube's own
    *   feed, menus and buttons. Default off.
    * @property {boolean} [enableDebugSurface] Opt-in mirror of the Debug API
@@ -158,9 +181,27 @@
       enablePlaylistSearch: true,
       enableScrollToTopButton: true,
       enableRememberManualQuality: true,
+      enableDislikes: true,
+      likeShareStyle: 'fill',
+      theaterPanel: 'comments',
+      theaterListPanel: 'playlist',
+      theaterLivePanel: 'chat',
+      theaterPanels: {
+        info: true,
+        comments: true,
+        videos: true,
+        playlist: true,
+        panel: true,
+        chat: true,
+      },
+      enableMouseScroll: true,
       timecodeEnabled: true,
       endscreen: true,
+      endscreenParts: { videos: true, channel: true, links: true, cards: true, watermark: true },
+      // Master switch of the Hide group: off, none of its switches apply.
+      enableHide: true,
       shortsKeyboard: true,
+      shortsRedirect: false,
       // The ad blocker runtime follows this key; the module's own checkbox
       // handler mirrors it into the legacy `youtube_adblocker_settings`.
       enableAdBlocker: true,
@@ -172,14 +213,6 @@
       enableChannelStats: true,
       enableDebugSurface: false,
       hideSideGuide: false,
-      // Performance mode: an opt-in, route-scoped set of page-cost reductions.
-      // The master switch is off by default; each part can be turned off on its
-      // own once the master is on.
-      performanceMode: false,
-      performanceModeAmbient: true,
-      performanceModeHoverPreview: true,
-      performanceModeContentVisibility: true,
-      performanceModeLazyChat: true,
       enableAnimations: false,
       // Opt-in only: community Cobalt instances discovered via
       // cobalt.directory are contacted only when the user explicitly allows
@@ -190,7 +223,11 @@
         thumbnailHover: true,
         immersiveSearch: true,
         hideVoiceSearch: true,
-        transparentHeader: true,
+        hideTicketShelf: false,
+        hideMerchShelf: false,
+        hideShopButton: false,
+        hideThanksButton: false,
+        hidePlayerProducts: false,
         hideSideGuide: true,
         cleanSideGuide: false,
         fixFeedLayout: true,
@@ -198,12 +235,29 @@
         betterCaptions: true,
         playerBlur: true,
         theaterEnhancements: true,
+        adaptiveAccent: false,
+        // The Shorts group is off until its master switch is on; then every
+        // part is hidden unless the user unticks it.
+        hideShorts: false,
+        hideShortsShelves: true,
+        hideShortsInFeeds: true,
+        hideShortsGuide: true,
+        hideShortsChannelTab: true,
 
         sideVideosColumns: 0,
         sideVideosColumnsEnabled: false,
         themeVariant: 'vision',
         themeStyle: 'glass',
         themePreference: 'device',
+      },
+      mouseScroll: {
+        volume: true,
+        volumeStep: 5,
+        progress: true,
+        seekStep: 5,
+        speed: true,
+        dropdown: true,
+        showHud: true,
       },
       speedControlHotkeys: { decrease: 'g', increase: 'h', reset: 'b' },
       loopHotkeys: {
@@ -218,6 +272,8 @@
           name: 'SSYouTube',
           url: 'https://ssyoutube.com/watch?v={videoId}',
         },
+        // 'v3' desktop app (default) or 'v2' web app on localhost:5005.
+        ytdl: { version: 'v3' },
       },
       music: { ...MUSIC_DEFAULTS },
       // Free-form per-module namespaces live in the shared blob beside the
@@ -265,6 +321,10 @@
       enablePlaylistSearch: true,
       enableScrollToTopButton: true,
       enableRememberManualQuality: true,
+      enableDislikes: DEFAULTS.enableDislikes,
+      likeShareStyle: DEFAULTS.likeShareStyle,
+      enableMouseScroll: true,
+      mouseScroll: DEFAULTS.mouseScroll,
     },
     screenshot: { enableScreenshot: true },
   });
@@ -276,11 +336,7 @@
     /** @type {string} */ msg,
     /** @type {unknown} */ err
   ) => {
-    try {
-      storeLogger?.warn?.(label, msg, err);
-    } catch (_e) {
-      logS(_e);
-    }
+    storeLogger?.warn?.(label, msg, err);
   };
 
   /**
@@ -376,7 +432,7 @@
   }
 
   /**
-   * Get nested value via dot-path, with defensive access.
+   * Get a nested value by its dot path.
    * @param {Record<string, unknown>|null|undefined} obj
    * @param {string} path
    * @returns {unknown}
@@ -444,7 +500,7 @@
     }
   }
 
-  // ----- Music compatibility layer -----
+  // Music compatibility layer
   // YouTube Music settings are shared between youtube.com and
   // music.youtube.com. Storage is dual (GM_* + raw storage) for
   // cross-subdomain sync, and the shape includes legacy flag
@@ -486,7 +542,7 @@
     return false;
   }
 
-  // ----- Shared settings blob (GM storage) -----
+  // Shared settings blob (GM storage)
   // One versioned envelope holds the user settings and travels across youtube
   // subdomains. localStorage keeps a mirror; the GM copy is authoritative once
   // it exists. Only the owning origin seeds the blob from its localStorage.
@@ -496,7 +552,7 @@
     return typeof GM_getValue === 'function' && typeof GM_setValue === 'function';
   }
 
-  // ----- Standalone keys (kept out of the shared blob) -----
+  // Standalone keys (kept out of the shared blob)
   // Frequently written state (playback positions, loop, last update check)
   // lives in its own key so a save never rewrites the blob or wakes the
   // cross-tab blob listener. GM storage when available, the same key name in
@@ -517,6 +573,40 @@
    */
   function writeGmKey(/** @type {string} */ key, /** @type {string} */ value) {
     return gmStorageAvailable() ? writeRawGM(key, value) : writeRaw(key, value);
+  }
+
+  /**
+   * Read a standalone key as parsed JSON. Malformed payloads degrade to null.
+   * @param {string} key
+   * @returns {unknown}
+   */
+  function readGmValue(/** @type {string} */ key) {
+    const raw = readGmKey(key);
+    return raw === null ? null : safeJSONParse(raw, null);
+  }
+
+  /**
+   * Write a standalone key as JSON.
+   * @param {string} key
+   * @param {unknown} value
+   * @returns {boolean}
+   */
+  function writeGmValue(/** @type {string} */ key, /** @type {unknown} */ value) {
+    return writeGmKey(key, JSON.stringify(value));
+  }
+
+  /**
+   * Drop the entries with the smallest `updatedAt` until the map fits `max`.
+   * @param {Map<string, { updatedAt: number }>} map
+   * @param {number} max
+   */
+  function capMapByUpdatedAt(
+    /** @type {Map<string, { updatedAt: number }>} */ map,
+    /** @type {number} */ max
+  ) {
+    if (map.size <= max) return;
+    const oldest = [...map.entries()].sort((a, b) => a[1].updatedAt - b[1].updatedAt);
+    for (const [id] of oldest.slice(0, map.size - max)) map.delete(id);
   }
 
   /**
@@ -625,13 +715,22 @@
    * @returns {{ kind: 'gm'|'local', create: boolean }}
    */
   function resolveMainBackend() {
-    if (!gmStorageAvailable()) return { kind: 'local', create: false };
-    if (readRawGM(GM_BLOB_KEY)) return { kind: 'gm', create: false };
+    if (!gmStorageAvailable()) {
+      return { kind: 'local', create: false };
+    }
+    if (readRawGM(GM_BLOB_KEY)) {
+      return { kind: 'gm', create: false };
+    }
     if (ownsSharedSettings()) return { kind: 'gm', create: true };
+    // No host policy at all means the subdomain ownership is unknown; GM is
+    // then the only shared store, so it is treated as the backend (without
+    // seeding). A policy that is present but reports a non-owning host keeps
+    // that host on its own localStorage until a blob appears elsewhere.
+    if (!window.YouTubePlusHostPolicy) return { kind: 'gm', create: false };
     return { kind: 'local', create: false };
   }
 
-  // ----- Migration from basic.js SettingsManager (v2) -----
+  // Migration from basic.js SettingsManager (v2)
   /**
    * Merge a parsed music settings object with defaults + legacy flags.
    * Mirrors music.js mergeMusicSettings and getMusicSettings() to
@@ -687,19 +786,27 @@
    * @returns {Record<string, unknown>}
    */
   function readMusic() {
-    if (blobExists()) {
-      const stored = readBlobModule('music');
-      if (stored) return mergeMusicWithDefaults(stored);
-      // The blob exists but music was never migrated into it: seed it once from
-      // the legacy key so the stored values carry over.
-      const merged = mergeMusicWithDefaults(readLegacyMusic());
-      updateModuleSettings('music', merged);
-      return merged;
+    if (!blobExists()) {
+      const legacy = readLegacyMusic();
+      // The owning host seeds the blob in this same boot turn; a legacy music
+      // key joins that pending write instead of waiting for the next read.
+      if (_mainBackend.create && legacy !== null) {
+        const merged = mergeMusicWithDefaults(legacy);
+        updateModuleSettings('music', merged);
+        return merged;
+      }
+      return mergeMusicWithDefaults(legacy);
     }
-    return mergeMusicWithDefaults(readLegacyMusic());
+    const stored = readBlobModule('music');
+    if (stored) return mergeMusicWithDefaults(stored);
+    // The blob exists but music was never migrated into it: seed it once from
+    // the legacy key so the stored values carry over.
+    const merged = mergeMusicWithDefaults(readLegacyMusic());
+    updateModuleSettings('music', merged);
+    return merged;
   }
 
-  // ----- Migration from basic.js SettingsManager (v2) -----
+  // Migration from basic.js SettingsManager (v2)
   // The legacy `youtube_plus_all_settings_v2` store used by
   // basic.js had a nested shape like
   //   { speedControl: { enabled }, download: { enabled } }
@@ -725,7 +832,7 @@
     return Object.keys(out).length ? out : null;
   }
 
-  // ----- Migration of legacy module on/off flags -----
+  // Migration of legacy module on/off flags
   // Some modules keep their preferences (shortcuts, panel position, ...) in
   // their own storage key, whose `enabled` boolean is now a settings-store
   // key. On first load the boolean is copied into the store and dropped from
@@ -811,7 +918,7 @@
     return migrated;
   }
 
-  // ----- Subscriptions -----
+  // Subscriptions
   /** @type {Map<string, Set<Function>>} */
   const subscribers = new Map();
   /**
@@ -922,18 +1029,24 @@
     if (changes.has('enableScreenshot')) {
       changes.set('screenshot', getFeature('screenshot'));
     }
-    const hasEnhancedChanges = [
-      'enableEnhanced',
-      'enableTabview',
-      'enableCommentTranslate',
-      'enablePlayAll',
-      'enableResumeTime',
-      'enableZoom',
-      'enableThumbnail',
-      'enablePlaylistSearch',
-      'enableScrollToTopButton',
-      'enableRememberManualQuality',
-    ].some(k => changes.has(k));
+    const hasEnhancedChanges =
+      [
+        'enableEnhanced',
+        'enableTabview',
+        'enableCommentTranslate',
+        'enablePlayAll',
+        'enableResumeTime',
+        'enableZoom',
+        'enableThumbnail',
+        'enablePlaylistSearch',
+        'enableScrollToTopButton',
+        'enableRememberManualQuality',
+        'enableDislikes',
+        'likeShareStyle',
+        'enableMouseScroll',
+        'mouseScroll',
+      ].some(k => changes.has(k)) ||
+      Array.from(changes.keys()).some(k => k.startsWith('mouseScroll.'));
     if (hasEnhancedChanges) {
       changes.set('enhanced', getFeature('enhanced'));
     }
@@ -985,8 +1098,6 @@
     notifySubscribers('*', cloneJSON(n));
   }
 
-  // ----- Public API -----
-
   /**
    * Live in-memory settings view (defaults backfilled, legacy shape
    * migrated). Internal path for `set()`/`update()`/`updateFeature()`
@@ -1005,13 +1116,27 @@
    */
   let _mainBackend = { kind: 'local', create: false };
 
+  /**
+   * While the synchronous module boot runs, commits only mark the view dirty
+   * and one microtask later writes the final blob. This keeps a clean-profile
+   * load to a single write however many module normalizations run while booting.
+   */
+  let _bootCoalescing = false;
+  let _flushScheduled = false;
+  let _dirty = false;
+
   /** Last blob payload written here, to ignore an echo in the change listener. */
   /** @type {string|null} */
   let _lastWrittenBlob = null;
 
+  /** True while this store dispatches its own settings-updated event. */
+  let _selfDispatch = false;
+  /** Whether the commit behind the current self event reached storage synchronously. */
+  let _selfEventPersisted = false;
+
   /**
    * Mirror the theme preference into the localStorage cache that
-   * design-system.js reads before the store finishes loading.
+   * styles.js reads before the store finishes loading.
    * @param {Record<string, unknown>} settings
    */
   function syncThemeCache(settings) {
@@ -1032,30 +1157,57 @@
   function persistSerialized(settings, serialized) {
     if (_mainBackend.kind === 'gm') {
       const envelope = encodeBlob(settings);
-      if (!writeRawGM(GM_BLOB_KEY, envelope)) return false;
-      _lastWrittenBlob = envelope;
-      writeRaw(STORAGE_KEYS.main, serialized);
+      if (envelope !== _lastWrittenBlob) {
+        if (!writeRawGM(GM_BLOB_KEY, envelope)) return false;
+        _lastWrittenBlob = envelope;
+      }
+      // The GM blob is authoritative. The localStorage copy is only the
+      // migration mirror: a profile that already had that key (a 3.0.x/2.x
+      // user) keeps it in step, while a fresh profile never gains it.
+      if (readRaw(STORAGE_KEYS.main) !== null) {
+        writeRaw(STORAGE_KEYS.main, serialized);
+      }
       return true;
     }
     return writeRaw(STORAGE_KEYS.main, serialized);
   }
 
   /**
-   * Serialize and persist a settings object through the active backend.
-   * @param {Record<string, unknown>} settings
+   * Write the coalesced boot state once. Serialization happens here only, and
+   * an unchanged GM blob is skipped by `persistSerialized`.
    * @returns {boolean}
    */
-  function persistMain(settings) {
+  function flushPendingWrites() {
+    if (!_dirty) return true;
+    _dirty = false;
+    if (!_cache) return true;
+    const needsLocalPayload = _mainBackend.kind !== 'gm' || readRaw(STORAGE_KEYS.main) !== null;
     /** @type {string} */
-    let serialized;
-    try {
-      serialized = JSON.stringify(settings);
-    } catch (e) {
-      logS(e);
-      safeLogWarn('SettingsStore', 'Failed to serialize settings', e);
-      return false;
+    let serialized = '';
+    if (needsLocalPayload) {
+      try {
+        serialized = JSON.stringify(_cache);
+      } catch (e) {
+        logS(e);
+        safeLogWarn('SettingsStore', 'Failed to serialize settings', e);
+        return false;
+      }
     }
-    return persistSerialized(settings, serialized);
+    return persistSerialized(_cache, serialized);
+  }
+
+  /**
+   * Schedule exactly one flush for the current boot turn and close the
+   * coalescing window when it runs.
+   */
+  function scheduleBootFlush() {
+    if (_flushScheduled) return;
+    _flushScheduled = true;
+    queueMicrotask(() => {
+      _flushScheduled = false;
+      _bootCoalescing = false;
+      flushPendingWrites();
+    });
   }
 
   /**
@@ -1104,12 +1256,16 @@
    * @param {string[]} keys
    */
   function dispatchSettingsUpdated(detail, keys) {
+    _selfDispatch = true;
     try {
       const event = new CustomEvent('youtube-plus-settings-updated', { detail });
       /** @type {CustomEvent & { changedKeys?: string[] }} */ (event).changedKeys = keys;
       window.dispatchEvent(event);
     } catch (_e) {
       logS(_e);
+    } finally {
+      _selfDispatch = false;
+      _selfEventPersisted = false;
     }
   }
 
@@ -1232,24 +1388,46 @@
    * main key is missing. On the owning host an absent blob is seeded here.
    * @returns {Record<string, unknown>}
    */
+  /** Read the raw main-settings string from the active backend. In GM mode the
+   *  blob's module namespaces are re-attached so the in-memory view carries them
+   *  and `encodeBlob` can write them back beside `main`.
+   *  @returns {string|null} */
+  function readMainRaw_() {
+    if (_mainBackend.kind !== 'gm') return readRaw(STORAGE_KEYS.main);
+    const env = decodeBlob(readRawGM(GM_BLOB_KEY));
+    const blobMain = env && _isPlainObject(env.main) ? env.main : null;
+    return blobMain
+      ? JSON.stringify({ ...blobMain, modules: decodeBlobModules(env) })
+      : readRaw(STORAGE_KEYS.main);
+  }
+
+  /**
+   * Fold the legacy v2 settings into `parsed` when there is no current state,
+   * then drop the legacy key. Returns the possibly-replaced payload and whether
+   * a migration happened.
+   * @param {unknown} parsed
+   * @returns {{ parsed: unknown, migrated: boolean }}
+   */
+  function migrateLegacyV2Into_(parsed) {
+    if (parsed && typeof parsed === 'object') return { parsed, migrated: false };
+    const legacyParsed = safeJSONParse(readRaw(STORAGE_KEYS.all), null);
+    const migratedLegacy = migrateLegacyV2(
+      /** @type {Record<string, unknown> | null | undefined} */ (legacyParsed)
+    );
+    if (!migratedLegacy) return { parsed, migrated: false };
+    try {
+      localStorage.removeItem(STORAGE_KEYS.all);
+    } catch (_e) {
+      logS(_e);
+    }
+    return { parsed: migratedLegacy, migrated: true };
+  }
+
   function _ensureLoaded() {
     if (_cache) return _cache;
 
     _mainBackend = resolveMainBackend();
-
-    /** @type {string|null} */
-    let raw = null;
-    if (_mainBackend.kind === 'gm') {
-      const env = decodeBlob(readRawGM(GM_BLOB_KEY));
-      const blobMain = env && _isPlainObject(env.main) ? env.main : null;
-      // Re-attach the module namespaces so the in-memory view carries them and
-      // `encodeBlob` can write them back beside `main`.
-      raw = blobMain
-        ? JSON.stringify({ ...blobMain, modules: decodeBlobModules(env) })
-        : readRaw(STORAGE_KEYS.main);
-    } else {
-      raw = readRaw(STORAGE_KEYS.main);
-    }
+    const raw = readMainRaw_();
 
     /** @type {unknown} */
     let parsed = safeJSONParse(raw, null);
@@ -1260,23 +1438,9 @@
     );
     const migratedFlags = migrateLegacyFlags(parsed);
 
-    if (!parsed || typeof parsed !== 'object') {
-      const legacyRaw = readRaw(STORAGE_KEYS.all);
-      const legacyParsed = safeJSONParse(legacyRaw, null);
-      const migratedLegacy = migrateLegacyV2(
-        /** @type {Record<string, unknown> | null | undefined} */ (legacyParsed)
-      );
-      if (migratedLegacy) {
-        parsed = migratedLegacy;
-        migrated = true;
-        try {
-          localStorage.removeItem(STORAGE_KEYS.all);
-        } catch (_e) {
-          logS(_e);
-          // ignore
-        }
-      }
-    }
+    const legacyResult = migrateLegacyV2Into_(parsed);
+    parsed = legacyResult.parsed;
+    migrated = migrated || legacyResult.migrated;
 
     _cache = _mergeWithDefaults(parsed);
 
@@ -1285,10 +1449,14 @@
       migrated = true;
     }
 
+    // Seed the shared blob on the owning host. A profile with no stored state
+    // to migrate (a fresh profile) still needs the blob; the module boot
+    // normalizations that follow in the same turn join this write.
     if (migrated || _mainBackend.create) {
       // Persist the migrated shape (and seed the blob on the owning host) so
       // future loads are fast and migration does not keep re-running.
-      persistMain(_cache);
+      _dirty = true;
+      scheduleBootFlush();
     }
 
     if (_mainBackend.kind === 'gm') syncThemeCache(_cache);
@@ -1311,11 +1479,12 @@
   /**
    * Single commit path for all settings mutations (save, set, update, import, storage events).
    * @param {Record<string, unknown>|null|undefined} rawNext
-   * @param {{ fromStorage?: boolean, skipEvent?: boolean }} [options]
+   * @param {{ fromStorage?: boolean, skipEvent?: boolean, immediate?: boolean }} [options]
    * @returns {boolean}
    */
   function _commit(rawNext, options = {}) {
     const raw = rawNext && typeof rawNext === 'object' && !Array.isArray(rawNext) ? rawNext : {};
+    _selfEventPersisted = false;
     // Prior state must come from the authoritative persisted
     // state. `_cache` can be null (invalidated by our own settings-updated
     // event or a cross-tab write). Falling back to DEFAULTS here made
@@ -1324,22 +1493,35 @@
     const next = _mergeWithDefaults(raw);
 
     if (!options.fromStorage) {
-      /** @type {string} */
-      let serialized;
-      try {
-        serialized = JSON.stringify(raw);
-      } catch (e) {
-        // A serialization failure must not be reported as success.
-        logS(e);
-        safeLogWarn('SettingsStore', 'Failed to serialize settings', e);
-        return false;
-      }
-      // persistSerialized reports persistence failures (QuotaExceeded /
-      // SecurityError / GM write) as `false`; a failed write must not update
-      // the cache, notify subscribers, or dispatch the update event.
-      if (!persistSerialized(raw, serialized)) {
-        safeLogWarn('SettingsStore', 'Failed to persist settings; keeping previous snapshot', null);
-        return false;
+      if (_bootCoalescing && !options.immediate) {
+        _dirty = true;
+        scheduleBootFlush();
+        _selfEventPersisted = false;
+      } else {
+        /** @type {string} */
+        let serialized;
+        try {
+          serialized = JSON.stringify(raw);
+        } catch (e) {
+          // A serialization failure must not be reported as success.
+          logS(e);
+          safeLogWarn('SettingsStore', 'Failed to serialize settings', e);
+          return false;
+        }
+        // persistSerialized reports persistence failures (QuotaExceeded /
+        // SecurityError / GM write) as `false`; a failed write must not update
+        // the cache, notify subscribers, or dispatch the update event.
+        if (!persistSerialized(raw, serialized)) {
+          safeLogWarn(
+            'SettingsStore',
+            'Failed to persist settings; keeping previous snapshot',
+            null
+          );
+          return false;
+        }
+        // A direct write supersedes anything the boot flush still owes.
+        _dirty = false;
+        _selfEventPersisted = true;
       }
     }
 
@@ -1364,7 +1546,7 @@
    * @returns {boolean}
    */
   function save(/** @type {Record<string, unknown>|null|undefined} */ settings) {
-    return _commit(settings);
+    return _commit(settings, { immediate: true });
   }
 
   /**
@@ -1384,7 +1566,7 @@
     return v;
   }
 
-  // ----- Cache invalidation on external writes -----
+  // Cache invalidation on external writes
   // `storage` fires in other tabs/windows that mutate stored data; we
   // re-read the main key, notify subscribers for paths that
   // actually changed, and prime the cache so the next read skips the
@@ -1403,33 +1585,21 @@
    * @returns {symbol | null}
    */
   function registerWindowListener(name, handler) {
-    try {
-      return (
-        window.YouTubePlusCleanupManager?.registerListener?.(
-          window,
-          name,
-          handler,
-          undefined,
-          true
-        ) ?? null
-      );
-    } catch (_e) {
-      logS(_e);
-      return null;
-    }
+    return (
+      window.YouTubePlusCleanupManager?.registerListener?.(
+        window,
+        name,
+        handler,
+        undefined,
+        true
+      ) ?? null
+    );
   }
 
-  /**
-   * Unregister a window listener by its handle.
-   * @param {symbol | null | undefined} handle
-   */
+  /** @param {symbol | null | undefined} handle */
   function unregisterWindowListener(handle) {
     if (!handle) return;
-    try {
-      window.YouTubePlusCleanupManager?.unregisterListener?.(handle);
-    } catch (_e) {
-      logS(_e);
-    }
+    window.YouTubePlusCleanupManager?.unregisterListener?.(handle);
   }
 
   /**
@@ -1466,6 +1636,10 @@
     window._ytpSettingsStoreUpdateKey = registerWindowListener(
       'youtube-plus-settings-updated',
       () => {
+        // A coalesced boot commit has not reached storage yet; re-reading now
+        // would drop the pending migrations. A directly persisted commit is
+        // safe to re-read, which keeps raw readers in step.
+        if (_selfDispatch && !_selfEventPersisted) return;
         _cache = null;
       }
     );
@@ -1493,7 +1667,7 @@
     if (typeof path !== 'string' || !path) return false;
     const current = cloneJSON(_ensureLoaded());
     if (!setByPath(current, path, value)) return false;
-    return _commit(current);
+    return _commit(current, { immediate: true });
   }
 
   /**
@@ -1522,7 +1696,7 @@
       next = patch;
     }
     if (!setByPath(current, path, next)) return false;
-    return _commit(current);
+    return _commit(current, { immediate: true });
   }
 
   /**
@@ -1551,42 +1725,11 @@
     return out;
   }
 
-  /**
-   * Update a feature's settings subset. Patches are shallow-merged
-   * into the feature's top-level keys. Persists via single commit path and notifies.
-   * @param {string} featureId
-   * @param {Record<string, unknown>|null|undefined} patch
-   * @returns {boolean}
-   */
-  function updateFeature(
-    /** @type {string} */ featureId,
-    /** @type {Record<string, unknown>|null|undefined} */ patch
-  ) {
-    if (!(featureId && patch) || typeof patch !== 'object' || Array.isArray(patch)) return false;
-    if (featureId === 'music') {
-      // Delegate to the music bridge so all music writes
-      // share a single notification + persistence path.
-      return updateMusicSettings(patch);
-    }
-    const defaults = FEATURE_DEFAULTS[featureId];
-    if (!defaults) return false;
-    const current = cloneJSON(_ensureLoaded());
-    for (const k of Object.keys(defaults)) {
-      if (Object.hasOwn(patch, k)) {
-        current[k] = cloneJSON(patch[k]);
-      }
-    }
-    return _commit(current);
-  }
-
-  // ============================================================
   // MODULE SETTINGS BRIDGE
-  // ------------------------------------------------------------
   // A feature that keeps its own settings stores them under a namespace in the
   // shared blob (`modules.<name>`). The store owns the read/write so a module
   // never touches GM storage directly and a remote change reaches every tab
   // through the single settings-updated event.
-  // ============================================================
 
   /**
    * Read a module namespace from the shared blob. Returns an empty object when
@@ -1617,7 +1760,12 @@
    * @returns {YouTubePlusSettingsStore | null}
    */
   function moduleBridge() {
-    return blobExists() ? /** @type {YouTubePlusSettingsStore} */ (SettingsStore) : null;
+    // The owning host creates the blob in the current boot turn; modules that
+    // migrate their legacy settings during that turn must join the same pending
+    // write instead of waiting until the blob is readable.
+    return blobExists() || _mainBackend.create
+      ? /** @type {YouTubePlusSettingsStore} */ (SettingsStore)
+      : null;
   }
 
   /**
@@ -1656,30 +1804,30 @@
    * where the shared settings already exist.
    * @param {string} name
    * @param {Record<string, unknown>} patch
+   * @param {{ immediate?: boolean }} [options]
    * @returns {boolean}
    */
   function updateModuleSettings(
     /** @type {string} */ name,
-    /** @type {Record<string, unknown>} */ patch
+    /** @type {Record<string, unknown>} */ patch,
+    /** @type {{ immediate?: boolean }} */ options = {}
   ) {
     if (typeof name !== 'string' || !name || !_isPlainObject(patch)) return false;
-    if (!blobExists()) return false;
+    if (!(blobExists() || _mainBackend.create)) return false;
     const current = cloneJSON(_ensureLoaded());
     const modules = _isPlainObject(current.modules) ? current.modules : {};
     const existing = _isPlainObject(modules[name]) ? modules[name] : {};
     modules[name] = { ...existing, ...cloneJSON(patch) };
     current.modules = modules;
-    return _commit(current);
+    if (_deepEqual(existing, modules[name])) return true;
+    return options.immediate ? _commit(current, { immediate: true }) : _commit(current);
   }
 
-  // ============================================================
   // MUSIC BRIDGE
-  // ------------------------------------------------------------
   // YouTube Music settings are shared between youtube.com and
   // music.youtube.com. They live in `modules.music` of the shared blob; until
   // the blob exists the legacy GM key and its localStorage mirror stay
   // authoritative. The merged shape includes legacy flag migration.
-  // ============================================================
 
   /**
    * Read YouTube Music settings from the store. Returns
@@ -1703,7 +1851,7 @@
     if (!patch || typeof patch !== 'object') return false;
     const merged = mergeMusicWithDefaults({ ...readMusic(), ...patch });
     if (blobExists()) {
-      return updateModuleSettings('music', merged);
+      return updateModuleSettings('music', merged, { immediate: true });
     }
     const serialized = JSON.stringify(merged);
     writeRaw(STORAGE_KEYS.music, serialized);
@@ -1847,7 +1995,7 @@
       if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
       current[k] = cloneJSON(op[k]);
     }
-    return _commit(current);
+    return _commit(current, { immediate: true });
   }
 
   /**
@@ -1873,14 +2021,14 @@
   const _internals = Object.freeze({
     STORAGE_KEYS,
     DEFAULTS,
-    MUSIC_DEFAULTS,
-    FEATURE_DEFAULTS,
     KEY_REGISTRY,
     GM_BLOB_KEY,
     THEME_CACHE_KEY,
     readMusic,
     readLegacyMusic,
     migrateLegacyV2,
+    LEGACY_FLAG_KEYS,
+    RENAMED_KEYS,
     mergeMusicWithDefaults,
     encodeBlob,
     decodeBlob,
@@ -1918,14 +2066,11 @@
     return true;
   }
 
-  /** Settings store. The single source of truth for the
-   *  public settings API. */
+  /** Public settings API. */
   const SettingsStore = Object.freeze({
     // Storage key / defaults registries (read-only).
     STORAGE_KEYS,
     DEFAULTS,
-    MUSIC_DEFAULTS,
-    FEATURE_DEFAULTS,
     KEY_REGISTRY,
     // Core I/O.
     load,
@@ -1936,18 +2081,19 @@
     set,
     update,
     hasKey,
-    // Feature-scoped access.
-    getFeature,
-    updateFeature,
     // Module namespaces in the shared blob (modules.<name>).
     getModuleSettings,
     updateModuleSettings,
     hasSharedSettings,
+    ownsSharedSettings,
     moduleBridge,
     affectsModule,
     // Standalone key IO (outside the blob); see readGmKey/writeGmKey above.
     readGmKey,
     writeGmKey,
+    readGmValue,
+    writeGmValue,
+    capMapByUpdatedAt,
     // Subscriptions.
     subscribe,
     // Raw key/value escape hatch for boundary-adjacent modules
@@ -1973,6 +2119,10 @@
   }
 
   // Load once at boot so stored-shape migrations (renamed keys, legacy
-  // flags) are written back before modules that read the raw key run.
+  // flags) are written back before modules that read the raw key run. The
+  // writes from this turn and from module boot normalizations are coalesced
+  // into the single flush scheduled here.
+  _bootCoalescing = true;
   _ensureLoaded();
+  scheduleBootFlush();
 })();

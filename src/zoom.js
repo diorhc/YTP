@@ -1,14 +1,8 @@
-// Zoom: LazyLoader registered as 'zoom'.
-//
-// Responsibility: zoom UI with mouse-wheel, pinch, and keyboard
-//   support for the YouTube video player. Persists zoom level and
-//   position across SPA navigations.
-// Public surface: window.YouTubePlusZoom.
+// Player zoom with the wheel, pinch and keyboard; keeps its level across navigation.
 (function () {
   const setTimeout_ = setTimeout.bind(window);
   const U = window.YouTubeUtils;
-  const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _label = undefined) =>
-    U?.logSuppressed?.(_err, _label || 'Zoom');
+  const logS = window.YouTubePlusMakeLogS('Zoom');
 
   const isRelevantRoute = U.createIsRelevantRoute({
     watch: true,
@@ -24,6 +18,26 @@
   const zoomClickHandlers = new WeakMap();
   /** @type {WeakMap<HTMLElement, () => void>} */
   const zoomPopoverWiring = new WeakMap();
+
+  /** Up and staying up; a popover playing its exit counts as closed. @param {HTMLElement} wrap */
+  const isZoomPopoverShown_ = wrap =>
+    wrap.classList.contains('visible') && !window.YouTubePlusMotion?.leaving?.(wrap);
+
+  /** @param {HTMLElement} wrap */
+  const showZoomPopover_ = wrap => {
+    // Already up (the pointer came back to the button): no second entrance.
+    if (isZoomPopoverShown_(wrap)) return;
+    wrap.classList.add('visible');
+    window.YouTubePlusMotion?.enter(wrap, 'pop', document.getElementById('yp-vision-zoom-btn'));
+  };
+
+  /** @param {HTMLElement} wrap */
+  const hideZoomPopover_ = wrap => {
+    const hide = () => wrap.classList.remove('visible');
+    const motion = window.YouTubePlusMotion;
+    if (motion?.live?.()) void motion.exit(wrap, 'pop', hide);
+    else hide();
+  };
 
   const mountVisionZoomButton = (
     /** @type {HTMLElement} */ player,
@@ -51,7 +65,7 @@
 
     const showZoom = () => {
       positionVisionZoom(wrap);
-      wrap.classList.add('visible');
+      showZoomPopover_(wrap);
     };
     // Re-attach the hover wiring: drop this button's native listeners
     // before wiring a fresh set.
@@ -59,7 +73,7 @@
     if (prevWiring) prevWiring();
     const wiring = window.YouTubePlusEventDelegation?.attachHoverPopover?.(zoomBtn, wrap, {
       show: showZoom,
-      hide: () => wrap.classList.remove('visible'),
+      hide: () => hideZoomPopover_(wrap),
     });
     zoomPopoverWiring.set(zoomBtn, typeof wiring === 'function' ? wiring : () => {});
     // stable per-button click closure (dedup-safe re-mounts). The wrap
@@ -75,7 +89,7 @@
           );
           if (currentWrap) {
             positionVisionZoom(currentWrap);
-            currentWrap.classList.add('visible');
+            showZoomPopover_(currentWrap);
             const input = currentWrap.querySelector('input[type=range]');
             if (input instanceof HTMLElement) input.focus();
           }
@@ -98,15 +112,18 @@
     fallbackTitle: 'Zoom',
     settingsKey: 'enableZoom',
     iconSVG: ZOOM_ICON_SVG,
-    isAvailable: () => window.YouTubePlusZoom?.canRenderZoomUI?.() ?? true,
+    // The zoom panel belongs to the watch player; Shorts have no zoom.
+    isAvailable: () =>
+      !U?.getShortsPlayer?.() && (window.YouTubePlusZoom?.canRenderZoomUI?.() ?? true),
     command(/** @type {unknown} */ _shim) {
       if (!zoomModuleStarted) {
         initZoomModule();
       }
       const wrap = document.getElementById('yp-zoom-control');
       if (wrap) {
-        wrap.classList.toggle('visible');
-        if (wrap.classList.contains('visible')) {
+        if (isZoomPopoverShown_(wrap)) hideZoomPopover_(wrap);
+        else showZoomPopover_(wrap);
+        if (isZoomPopoverShown_(wrap)) {
           const input = wrap.querySelector('input[type=range]');
           if (input instanceof HTMLElement) input.focus();
         }
@@ -115,7 +132,7 @@
       if (typeof window.YouTubePlusZoom?.createZoomUI === 'function') {
         const created = window.YouTubePlusZoom.createZoomUI();
         if (created) {
-          created.classList.add('visible');
+          showZoomPopover_(created);
           const input = created.querySelector('input[type=range]');
           if (input instanceof HTMLElement) input.focus();
           return true;
@@ -139,7 +156,7 @@
         btn.className = 'vision-dock-btn yp-zoom-button';
         btn.id = 'yp-vision-zoom-btn';
         const title = U?.t?.('zoom') || 'Zoom';
-        btn.setAttribute('title', title);
+        btn.setAttribute('data-yp-tip', title);
         btn.setAttribute('aria-label', title);
         btn.setAttribute('tabindex', '0');
         btn.setAttribute('role', 'button');
@@ -277,7 +294,7 @@
       window.YouTubePlusVisionDockHost?.removeFeatureButton?.('zoom');
       const zoomBtn = document.getElementById('yp-vision-zoom-btn');
       if (zoomBtn) zoomBtn.remove();
-      const styles = document.getElementById('yp-zoom-styles');
+      const styles = document.getElementById('zoom');
       if (styles) styles.remove();
       // Resolve the video freshly: createZoomUI may never have run, so the
       // module-level `video` can still be null even when a video exists.
@@ -440,7 +457,9 @@
       // will-change keeps the transform on the GPU while it is active
       videoEl.style.willChange = transformStr ? 'transform' : 'auto';
       // Smooth transition for better UX (skip during fullscreen transitions to avoid flicker)
-      videoEl.style.transition = skipTransition ? 'none' : 'transform .08s ease-out';
+      videoEl.style.transition = skipTransition
+        ? 'none'
+        : 'transform var(--yp-dur-1) var(--yp-ease-out)';
       // Reset flag after a short delay
       if (!skipTransformTracking) {
         setTimeout_(() => {
@@ -467,7 +486,7 @@
         zoomBtn.type = 'button';
         zoomBtn.className = 'ytp-button yp-zoom-button';
         zoomBtn.id = 'yp-zoom-button';
-        zoomBtn.setAttribute('title', U.t('zoom') || 'Zoom');
+        zoomBtn.setAttribute('data-yp-tip', U.t('zoom') || 'Zoom');
         zoomBtn.setAttribute('aria-label', U.t('zoom') || 'Zoom');
         U.renderTemplateClone(zoomBtn, ZOOM_ICON_SVG);
         controls.insertBefore(zoomBtn, controls.firstChild);
@@ -488,7 +507,7 @@
 
       const showZoomPopup = () => {
         positionZoomControl();
-        wrap.classList.add('visible');
+        showZoomPopover_(wrap);
       };
 
       const hoverApi = window.YouTubePlusEventDelegation;
@@ -500,14 +519,14 @@
         classicZoomPopoverDispose =
           hoverApi.attachHoverPopover(zoomBtn, wrap, {
             show: showZoomPopup,
-            hide: () => wrap.classList.remove('visible'),
+            hide: () => hideZoomPopover_(wrap),
           }) || null;
         // Keyboard parity: focus/blur show/hide the same popover without delay.
         zoomListen(zoomBtn, 'focus', showZoomPopup);
-        zoomListen(zoomBtn, 'blur', () => wrap.classList.remove('visible'));
+        zoomListen(zoomBtn, 'blur', () => hideZoomPopover_(wrap));
       } else if (zoomBtn) {
         zoomListen(zoomBtn, 'mouseenter', showZoomPopup);
-        zoomListen(zoomBtn, 'mouseleave', () => wrap.classList.remove('visible'));
+        zoomListen(zoomBtn, 'mouseleave', () => hideZoomPopover_(wrap));
       }
     };
 
@@ -555,13 +574,14 @@
     /** Clamp pan to video bounds for the current zoom level. */
     function clampPan(/** @type {number} */ zoom = readZoomPan().zoom) {
       try {
-        if (!video) return;
-        const container = video.parentElement || video;
-        if (!container) return;
+        // A centred video is inside any bounds: nothing to measure.
+        if (!video || (panX === 0 && panY === 0)) return;
+        // YouTube's direct parent (`.html5-video-container`) has zero height.
+        const container = video.closest('#movie_player') || video.parentElement || video;
         const containerRect = container.getBoundingClientRect();
         if (!(containerRect?.width && containerRect.height)) return;
-        const baseW = video.videoWidth || video.offsetWidth || containerRect.width;
-        const baseH = video.videoHeight || video.offsetHeight || containerRect.height;
+        const baseW = video.offsetWidth || video.videoWidth || containerRect.width;
+        const baseH = video.offsetHeight || video.videoHeight || containerRect.height;
         const scaledW = baseW * zoom;
         const scaledH = baseH * zoom;
         const maxX = Math.max(0, (scaledW - containerRect.width) / 2);
@@ -606,18 +626,14 @@
     function injectZoomStyles() {
       if (!zoomCtx || styledCtx === zoomCtx) return;
       styledCtx = zoomCtx;
-      zoomCtx.style(
-        'yp-zoom-styles',
-        window.YouTubePlusDesignSystem?.getStyle?.('yp-zoom-styles') || ''
-      );
+      zoomCtx.style('zoom', window.YouTubePlusDesignSystem?.getStyle?.('zoom') || '');
     }
 
     /** Build the zoom slider DOM. @returns {{wrap: HTMLDivElement, input: HTMLInputElement, label: HTMLDivElement, reset: HTMLButtonElement}} */
     function buildZoomControlDom() {
       const wrap = document.createElement('div');
       wrap.id = 'yp-zoom-control';
-      wrap.style.opacity = '0';
-      wrap.style.pointerEvents = 'none';
+      wrap.className = 'yp-mat-thin';
 
       const input = document.createElement('input');
       input.type = 'range';
@@ -635,7 +651,7 @@
       reset.className = 'zoom-reset';
       reset.type = 'button';
       reset.setAttribute('aria-label', U.t('resetZoom'));
-      reset.title = U.t('resetZoom');
+      reset.setAttribute('data-yp-tip', U.t('resetZoom'));
       U.renderTemplateClone(
         reset,
         `
@@ -709,30 +725,23 @@
     }
 
     /**
-     * Keyboard +/- zoom (ignore when typing).
+     * Keyboard +/- video zoom, owned by the current zoom UI scope so it is
+     * released when the panel is rebuilt. Shift is not required (and not
+     * forbidden), matching the loose check this shortcut has always had.
      * @param {(z: number|string) => void} setZoom
      */
     function attachZoomKeydownHandler(setZoom) {
-      const keydownHandler = (/** @type {KeyboardEvent} */ ev) => {
+      const applyZoom = (/** @type {number} */ delta) => {
         if (!zoomCtx) return;
-        const active = /** @type {HTMLElement | null} */ (document.activeElement);
-        if (
-          active &&
-          (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)
-        ) {
-          return;
-        }
-        if (ev.key === '+' || ev.key === '=') {
-          ev.preventDefault();
-          const current = readZoomPan().zoom || DEFAULT_ZOOM;
-          setZoom(Math.min(MAX_ZOOM, current + ZOOM_STEP));
-        } else if (ev.key === '-') {
-          ev.preventDefault();
-          const current = readZoomPan().zoom || DEFAULT_ZOOM;
-          setZoom(Math.max(MIN_ZOOM, current - ZOOM_STEP));
-        }
+        const current = readZoomPan().zoom || DEFAULT_ZOOM;
+        setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, current + delta)));
       };
-      zoomListen(window, 'keydown', keydownHandler);
+      /** @type {YouTubePlusHotkeyCombo} */
+      const zoomIn = { key: ['+', '='], modifiers: 'at-least' };
+      uiScope?.hotkey(zoomIn, () => applyZoom(ZOOM_STEP), { label: 'zoom' });
+      uiScope?.hotkey({ key: '-', modifiers: 'at-least' }, () => applyZoom(-ZOOM_STEP), {
+        label: 'zoom',
+      });
     }
 
     /**
@@ -1312,7 +1321,6 @@
         }
       );
       playerObserverActive = true;
-      U?.ObserverRegistry?.track?.();
     }
 
     /** Register the fullscreen reapply handler on vendor-prefixed events. */
@@ -1357,7 +1365,6 @@
       if (playerObserverActive) {
         mutationCoordinator?.unwatch?.('zoom::playerVideoSwap');
         playerObserverActive = false;
-        U?.ObserverRegistry?.untrack?.();
       }
     }
 
@@ -1496,8 +1503,7 @@
     // Navigation listeners live for the whole session and return at once
     // while the feature is not running.
     const cm = window.YouTubePlusCleanupManager;
-    cm?.registerListener?.(window, 'yt-navigate-finish', handleZoomNavigation, undefined, true);
-    cm?.registerListener?.(window, 'yp:nav-refresh', handleZoomNavigation, undefined, true);
+    U?.onNavigate?.(handleZoomNavigation, { phase: 'finish', scope: 'session' });
 
     onZoomStart = () => setFeatureEnabled(true);
     onZoomStop = () => setFeatureEnabled(false);
@@ -1516,7 +1522,8 @@
     window.YouTubePlusZoom = Object.assign(window.YouTubePlusZoom || {}, publicAPI);
     // Test-only surface: internal entry points and state accessors live here,
     // not on the facade root.
-    U?.exposeTestHooks?.(window.YouTubePlusZoom, {
+    // @test-only:start
+    U?.exposeTestHooks?.('YouTubePlusZoom', {
       readZoomPan,
       saveZoomPan,
       applyZoomToVideo,
@@ -1524,6 +1531,7 @@
       setFeatureEnabled,
       setupZoomButton,
     });
+    // @test-only:end
   }; // end initZoomModule
 
   const zoomFeature = window.YouTubePlusFeatureRegistry?.FeatureLifecycle?.define?.({
@@ -1534,6 +1542,11 @@
     start(/** @type {YouTubePlusFeatureContext} */ ctx) {
       zoomCtx = ctx;
       initZoomModule();
+      // A live variant/style switch remounts the zoom UI; the listener is
+      // owned by the feature context, so it goes away on stop.
+      ctx.listen(document, 'yp-theme-variant-changed', () => {
+        if (zoomCtx) window.YouTubePlusZoom?.rebuildUI?.();
+      });
       onZoomStart?.();
     },
     stop() {

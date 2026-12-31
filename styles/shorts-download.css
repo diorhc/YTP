@@ -1,0 +1,45 @@
+/* shorts-download $ Shorts download button */
+
+.yp-shorts-download {
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1;
+  cursor: pointer;
+  box-shadow: var(--yp-mat-shadow);
+  background: var(--yp-mat-bg);
+  border: 1px solid var(--yp-mat-line);
+  
+  
+  margin: 0 auto 10px;
+  align-self: center;
+  color: var(--yp-text-1);
+  transition: background-color var(--yp-dur-4) var(--yp-ease), color var(--yp-dur-4) var(--yp-ease), border-color var(--yp-dur-4) var(--yp-ease), transform var(--yp-dur-2) var(--yp-ease), box-shadow var(--yp-dur-4) var(--yp-ease);
+}
+
+.yp-shorts-download:active {
+  transform: scale(0.96);
+}
+
+.yp-shorts-download svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+  pointer-events: none;
+}
+
+.yp-shorts-download:hover {
+  background: var(--yp-fill-2);
+}
+
+@media(max-width:480px) {
+  .yp-shorts-download {
+    width: 44px;
+    height: 44px;
+    margin-bottom:8px
+  }
+
+}

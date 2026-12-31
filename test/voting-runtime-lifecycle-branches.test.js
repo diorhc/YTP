@@ -15,6 +15,7 @@
 describe('Voting runtime lifecycle and rendering fallbacks', () => {
   const createOkResponse = data => ({
     ok: true,
+    headers: new Map(),
     status: 200,
     json: async () => data,
     text: async () => JSON.stringify(data),
@@ -53,6 +54,7 @@ describe('Voting runtime lifecycle and rendering fallbacks', () => {
         onSectionActive: jest.fn(),
         isSettingsModalOpen: jest.fn(() => false),
         safeRequestAnimationFrame: jest.fn(cb => cb(0)),
+        migrations: global.ytpMigrations,
         ...utils,
       },
     });
@@ -216,7 +218,7 @@ describe('Voting runtime lifecycle and rendering fallbacks', () => {
     registeredListeners = [];
   });
 
-  // ---- lifecycle ------------------------------------------------------------
+  // lifecycle
 
   test('initialisation waits for the body and runs once when it arrives', () => {
     const voting = boot();
@@ -274,42 +276,137 @@ describe('Voting runtime lifecycle and rendering fallbacks', () => {
     expect(voting.isCommunityWritable()).toBe(true);
   });
 
-  test('the delegated vote bar button votes on the preview feature', async () => {
-    const fetchMock = healthyFetch([]);
-    const { container } = await bootList(fetchMock);
-    const barBtn = document.createElement('button');
-    barBtn.className = 'yp-vote-bar-btn';
-    barBtn.dataset.vote = '1';
-    document.body.appendChild(barBtn);
-
-    barBtn.click();
-    await new Promise(resolve => setTimeout(resolve, 0));
-
-    const cast = rpcBodies(fetchMock, 'cast_vote');
-    expect(cast).toHaveLength(1);
-    expect(cast[0].p_feature_id).toBe('p-1');
-    expect(cast[0].p_vote_type).toBe(1);
-    expect(container.querySelector('#yp-vote-bar-up').classList.contains('active')).toBe(true);
-  });
-
-  test('the delegated vote bar does nothing without a preview feature', async () => {
-    const fetchMock = jest.fn(async url =>
-      String(url).includes('get_preview_feature') ? createOkResponse([]) : createOkResponse([])
+  /** A small vote server: remembers votes, answers late, can refuse. */
+  function voteServer({ refuse = () => false } = {}) {
+    const mine = {};
+    const totals = { 'p-1': [276, 51], 'feat-1': [23, 2] };
+    const wait = () => new Promise(resolve => setTimeout(resolve, 5));
+    return jest.fn(async (url, options = {}) => {
+      const target = String(url);
+      if (target.includes('get_feature_requests')) {
+        return createListPage([{ id: 'feat-1', title: 'One', status: 'proposed' }]);
+      }
+      if (target.includes('get_preview_feature')) {
+        await wait();
+        return createOkResponse([{ id: 'p-1', title: 'Preview', feature_type: 'preview' }]);
+      }
+      if (target.includes('get_vote_counts')) {
+        return createOkResponse(
+          Object.entries(totals).map(([id, [upvotes, downvotes]]) => ({
+            feature_id: id,
+            upvotes,
+            downvotes,
+          }))
+        );
+      }
+      if (target.includes('get_my_votes')) {
+        return createOkResponse(
+          Object.entries(mine).map(([id, type]) => ({ feature_id: id, vote_type: type }))
+        );
+      }
+      if (target.includes('rpc/cast_vote')) {
+        const body = JSON.parse(options.body);
+        await wait();
+        if (refuse())
+          return {
+            ok: false,
+            headers: new Map(),
+            status: 400,
+            json: async () => ({ message: 'no' }),
+          };
+        mine[body.p_feature_id] = body.p_vote_type;
+        return createOkResponse({ action: body.p_vote_type === 0 ? 'removed' : 'added' });
+      }
+      return createOkResponse([]);
+    });
+  }
+  const settle = () => new Promise(resolve => setTimeout(resolve, 60));
+  const voteState = (container, selector) =>
+    [...container.querySelectorAll(`${selector} [data-vote]`)].map(
+      btn =>
+        btn.querySelector('.yp-vote-num').textContent +
+        (btn.classList.contains('active') ? ' mine' : '')
     );
-    await bootList(fetchMock);
-    const barBtn = document.createElement('button');
-    barBtn.className = 'yp-vote-bar-btn';
-    barBtn.dataset.vote = '-1';
-    document.body.appendChild(barBtn);
 
-    barBtn.click();
-    await new Promise(resolve => setTimeout(resolve, 0));
+  test('one click on the preview bar sends one vote and keeps it', async () => {
+    const fetchMock = voteServer();
+    const { container } = await bootList(fetchMock);
+    await settle();
 
-    expect(rpcBodies(fetchMock, 'cast_vote')).toHaveLength(0);
-    expect(rpcBodies(fetchMock, 'get_my_votes')).toHaveLength(0);
+    container.querySelector('#yp-vote-bar-up').click();
+    // Shown before the server answers.
+    expect(voteState(container, '#yp-voting-preview')).toEqual(['277 mine', '51']);
+    await settle();
+
+    expect(rpcBodies(fetchMock, 'cast_vote').map(b => b.p_vote_type)).toEqual([1]);
+    expect(voteState(container, '#yp-voting-preview')).toEqual(['277 mine', '51']);
   });
 
-  // ---- photo carousel -------------------------------------------------------
+  test('a vote in the list leaves the preview bar alone', async () => {
+    const { container } = await bootList(voteServer());
+    await settle();
+
+    container.querySelector('.yp-voting-item [data-vote="-1"]').click();
+    await settle();
+
+    expect(voteState(container, '.yp-voting-item')).toEqual(['23', '3 mine']);
+    expect(voteState(container, '#yp-voting-preview')).toEqual(['276', '51']);
+  });
+
+  test('quick clicks end on the last choice, on screen and on the server', async () => {
+    const fetchMock = voteServer();
+    const { container } = await bootList(fetchMock);
+    await settle();
+
+    container.querySelector('.yp-voting-item [data-vote="1"]').click();
+    container.querySelector('.yp-voting-item [data-vote="-1"]').click();
+    await settle();
+
+    expect(rpcBodies(fetchMock, 'cast_vote').map(b => b.p_vote_type)).toEqual([1, -1]);
+    expect(voteState(container, '.yp-voting-item')).toEqual(['23', '3 mine']);
+  });
+
+  test('the share line follows the Like ratio setting, also while it is shown', async () => {
+    const settings = { likeShareStyle: 'line' };
+    window.YouTubePlusSettingsStore = { get: key => settings[key] };
+    try {
+      const { container } = await bootList(voteServer());
+      await settle();
+      const looks = () => [
+        ...new Set(
+          [...container.querySelectorAll('.yp-vote-bar-track')].map(el => el.dataset.look)
+        ),
+      ];
+      expect(looks()).toEqual(['line']);
+      for (const [change, look] of [
+        [{ likeShareStyle: 'fill' }, 'fill'],
+        [{ likeShareStyle: 'none' }, 'none'],
+        [{ likeShareStyle: 'line', enableDislikes: false }, 'none'],
+      ]) {
+        Object.assign(settings, change);
+        window.dispatchEvent(new CustomEvent('youtube-plus-settings-updated'));
+        expect(looks()).toEqual([look]);
+      }
+    } finally {
+      delete window.YouTubePlusSettingsStore;
+    }
+  });
+
+  test('a refused vote is taken back and reported', async () => {
+    const { container } = await bootList(voteServer({ refuse: () => true }));
+    await settle();
+    const show = jest.fn();
+    window.YouTubeUtils.NotificationManager = { show };
+
+    container.querySelector('.yp-voting-item [data-vote="1"]').click();
+    expect(voteState(container, '.yp-voting-item')).toEqual(['24 mine', '2']);
+    await settle();
+
+    expect(voteState(container, '.yp-voting-item')).toEqual(['23', '2']);
+    expect(show).toHaveBeenCalledTimes(1);
+  });
+
+  // photo carousel
 
   test('the photo picker adds previews that can be walked and deleted', async () => {
     const { container } = await bootList(healthyFetch([]));
@@ -369,7 +466,7 @@ describe('Voting runtime lifecycle and rendering fallbacks', () => {
 
   const voting_getAttachedPhotos = () => window.YouTubePlusVoting.getAttachedPhotos();
 
-  // ---- rendering fallbacks --------------------------------------------------
+  // rendering fallbacks
 
   test('the list renders through the utils helper when the fragment facade is absent', async () => {
     delete window.YouTubePlusSafeDOM;
@@ -413,7 +510,7 @@ describe('Voting runtime lifecycle and rendering fallbacks', () => {
     expect(container.querySelectorAll('.yp-voting-item').length).toBe(2);
   });
 
-  test('a vote leaves the card untouched when no SafeDOM facade exists at all', async () => {
+  test('a vote updates the card in place, without any SafeDOM facade', async () => {
     delete window.YouTubePlusSafeDOM;
     installGlobals({ utils: { setSafeHTML: undefined } });
     const fetchMock = jest.fn(async url => {
@@ -428,15 +525,15 @@ describe('Voting runtime lifecycle and rendering fallbacks', () => {
       return createOkResponse([]);
     });
     const { container } = await bootList(fetchMock);
-    const before = container.querySelector('.yp-vote-total').textContent;
+    const card = container.querySelector('.yp-voting-item');
 
     container.querySelector('[data-vote="1"]').click();
     await new Promise(resolve => setTimeout(resolve, 0));
 
-    // The vote is accepted by the server; the card simply cannot be swapped
-    // without a sanitizing facade, so its markup is left as rendered.
+    // The nodes stay, so nothing has to be parsed and focus is kept.
     expect(rpcBodies(fetchMock, 'cast_vote')).toHaveLength(1);
-    expect(container.querySelector('.yp-vote-total').textContent).toBe(before);
+    expect(container.querySelector('.yp-voting-item')).toBe(card);
+    expect(card.querySelector('.yp-vote-total').textContent).toBe('3');
   });
 
   test('a failed continuation offers Retry on the control itself', async () => {
@@ -460,14 +557,14 @@ describe('Voting runtime lifecycle and rendering fallbacks', () => {
     expect(container.querySelector('#yp-voting-load-more').textContent).toBe('Retry');
   });
 
-  // ---- plain-fetch response shape -------------------------------------------
+  // plain-fetch response shape
 
   test('the plain-fetch path reports headers and a malformed body honestly', async () => {
     delete globalThis.GM_xmlhttpRequest;
     let response = {
       ok: true,
       status: 200,
-      headers: { forEach: cb => cb('application/json', 'content-type') },
+      headers: new Map([['content-type', 'application/json']]),
       json: async () => ({ rows: [] }),
     };
     setFetch(jest.fn(async () => response));
@@ -484,18 +581,18 @@ describe('Voting runtime lifecycle and rendering fallbacks', () => {
     response = {
       ok: false,
       status: 500,
-      headers: undefined,
+      headers: new Map(),
       json: async () => {
         throw new Error('not json');
       },
     };
     res = await voting.VotingApi.fetchRest('rpc/get_feature_requests');
-    expect(res).toEqual({ data: null, error: 'HTTP 500', status: 500, headers: null });
+    expect(res).toEqual({ data: null, error: 'HTTP 500', status: 500, headers: {} });
 
     response = {
       ok: true,
       status: 200,
-      headers: undefined,
+      headers: new Map(),
       json: async () => {
         throw new Error('not json');
       },
@@ -505,11 +602,11 @@ describe('Voting runtime lifecycle and rendering fallbacks', () => {
       data: null,
       error: 'Malformed JSON response',
       status: 200,
-      headers: null,
+      headers: {},
     });
   });
 
-  // ---- local image pipeline -------------------------------------------------
+  // local image pipeline
 
   test('a decoded photo becomes a draft that the pipeline can revoke', async () => {
     const revoke = jest.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {
@@ -835,24 +932,50 @@ describe('Voting runtime lifecycle and rendering fallbacks', () => {
     expect(unregister).toHaveBeenCalledTimes(4);
   });
 
-  test('the gallery restores focus even when the opener cannot be focused', () => {
+  test('the native dialog close survives an opener that cannot be focused', () => {
     const opener = document.createElement('button');
     document.body.appendChild(opener);
     opener.focus();
     expect(document.activeElement).toBe(opener);
-    // The opener goes away while the gallery is open: focus restoration must
-    // not break the close path.
+    // A cross-context opener can throw on focus; the close path must not
+    // propagate it. <dialog> restores focus best-effort.
     opener.focus = () => {
       throw new Error('detached opener');
     };
 
-    const utils = window.YouTubeUtils;
     const { VotingGallery } = boot();
     VotingGallery.open({ items: [{ url: 'https://vote.diorhc.space/a.png' }] });
-    expect(VotingGallery.lastFocusedElement).toBe(opener);
 
     expect(() => VotingGallery.close()).not.toThrow();
-    expect(utils.logSuppressed).toHaveBeenCalled();
-    expect(VotingGallery.lastFocusedElement).toBeNull();
+    expect(VotingGallery.isOpen()).toBe(false);
+  });
+
+  test('photo carousel advances and deletes the active photo, clamping the index', () => {
+    const voting = boot();
+    document.body.innerHTML = `
+      <div id="yp-photo-preview-wrap"></div>
+      <button id="yp-add-photo-btn"></button>
+    `;
+    voting.addPhoto('https://vote.diorhc.space/1.png');
+    voting.addPhoto('https://vote.diorhc.space/2.png');
+
+    const wrap = document.getElementById('yp-photo-preview-wrap');
+    expect(wrap.style.display).toBe('flex');
+    expect(voting.getAttachedPhotos()).toHaveLength(2);
+
+    voting.init();
+
+    // Click next photo: steps carousel to index 1
+    const nextBtn = document.getElementById('yp-photo-next');
+    expect(nextBtn).not.toBeNull();
+    nextBtn.click();
+
+    // Click delete photo: deletes photo at index 1 and clamps index to 0
+    const deleteBtn = document.getElementById('yp-photo-delete');
+    expect(deleteBtn).not.toBeNull();
+    deleteBtn.click();
+
+    expect(voting.getAttachedPhotos()).toHaveLength(1);
+    expect(voting.getAttachedPhotos()[0]).toBe('https://vote.diorhc.space/1.png');
   });
 });

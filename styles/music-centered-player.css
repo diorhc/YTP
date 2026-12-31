@@ -1,0 +1,37 @@
+/* music-centered-player $ Music centered player */
+
+ytmusic-app-layout:not([player-ui-state="FULLSCREEN"]) #main-panel {
+  position: absolute;
+  height: 70vh;
+  max-width: 70vw;
+  aspect-ratio: 1;
+  top: 50vh;
+  left: 50vw;
+  transform: translate(-50%, -50%);
+}
+
+#player-page {
+  padding: 0;
+  margin: 0;
+  left: 0;
+  top: 0;
+  height: 100%;
+  width: 100%;
+}
+
+/* YouTube Music's song/video switch stands above the artwork, which is centred at
+   70vh; in a low window it moves onto the artwork to stay clear of the 64px header. */
+ytmusic-app-layout[player-ui-state="PLAYER_PAGE_OPEN"] #av-id {
+  position: absolute;
+  left: 50%;
+  top: max(-40px, calc(68px - 15vh));
+  transform: translateX(-50%);
+  z-index: 10;
+  padding: 0;
+}
+
+/* The script's own switch: above the centred picture instead of on it. */
+ytmusic-player[video-mode][player-ui-state="PLAYER_PAGE_OPEN"] > .yp-music-switch {
+  top: auto;
+  bottom: calc(100% + 12px);
+}

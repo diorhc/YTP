@@ -7,10 +7,10 @@
 
 <p align="center">
   <a href="https://greasyfork.org/scripts/537017-youtube">
-    <img alt="downloads" src="https://img.shields.io/badge/downloads-8434-blue?style=flat-square" height="25" />
+    <img alt="downloads" src="https://img.shields.io/badge/downloads-10132-blue?style=flat-square" height="25" />
   </a>&nbsp;&nbsp;
   <a href="https://greasyfork.org/scripts/537017-youtube">
-    <img alt="version" src="https://img.shields.io/badge/version-3.0.0-blue?style=flat-square" height="25" />
+    <img alt="version" src="https://img.shields.io/badge/version-3.1.0-blue?style=flat-square" height="25" />
   </a>&nbsp;&nbsp;
   <a href="https://github.com/diorhc/YTP/releases/latest/download/youtube.user.js">
     <img alt="Release" src="https://img.shields.io/badge/Release-Install-brightgreen?style=flat-square" height="25" />
@@ -53,16 +53,16 @@ feature can be toggled separately in one settings modal.
 - Thumbnail viewer and downloads for videos, Shorts, avatars and banners.
 - Shorts keyboard controls with an on-screen reference (?), Shorts download
   and statistics buttons.
-- YouTube Music: centered player, hover styles and immersive search
-  (optional, turned off separately).
-- Immersive animations for YouTube's interface (optional; off under reduced
-  motion).
+- YouTube Music: centered player, hover styles, immersive search and a
+  song/video switch on clips (optional, turned off separately).
+- Immersive animations for YouTube's interface and the YouTube+ windows
+  (optional, off by default and under reduced motion).
 - Themes: Vision/Classic variants, Glass/Solid styles, Device/Dark/Light
   preference, and layout styles.
 - Feature suggestion board with voting, and a report form that opens a
   prefilled GitHub issue, both in the settings modal.
-- Interface translations in several languages, and an update checker for new
-  releases.
+- Interface translations in several languages, and a "what's new" notice
+  after the userscript manager installs a newer release.
 
 Hotkeys are reassignable in the settings modal.
 

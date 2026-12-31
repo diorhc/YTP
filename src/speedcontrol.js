@@ -1,18 +1,16 @@
-// Speed Control: playback speed selector.
-//
-// Responsibility: dropdown speed selector UI for the YouTube player,
-//   keyboard shortcut bindings, and per-video speed persistence.
-// Public surface: window.YouTubePlusSpeedControl.
+// Playback speed: button, menu and hotkeys.
 (function () {
-  const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _label = undefined) =>
-    window.YouTubeUtils?.logSuppressed?.(_err, _label || 'SpeedControl');
+  const logS = window.YouTubePlusMakeLogS('SpeedControl');
   const logger = window.YouTubeUtils?.logger || window.YouTubePlusLogger || null;
   const setTimeout_ = setTimeout;
   const clearTimeout_ = clearTimeout;
   // This module owns the playback speed (state, restore and persist). All
   // reads route through getSpeed_(), all writes through setSpeed_().
-  const SPEED_STORAGE_KEY = 'youtube_playback_speed';
+  const SPEED_MODULE = 'speed';
   const speedOwnerState = { current: 1 };
+
+  /** @returns {YouTubePlusSettingsStore | null} the store when the blob exists */
+  const bridgedStore = () => window.YouTubePlusSettingsStore?.moduleBridge?.() ?? null;
 
   function getSpeed_() {
     return speedOwnerState.current;
@@ -27,11 +25,11 @@
   function setSpeed_(n, persist) {
     speedOwnerState.current = n;
     if (persist) {
-      try {
-        window.YouTubeUtils?.storage?.setItem(SPEED_STORAGE_KEY, String(n));
-      } catch (_e) {
-        logS(_e);
-        /* storage may be unavailable */
+      const store = bridgedStore();
+      if (store) store.updateModuleSettings(SPEED_MODULE, { current: n });
+      else {
+        const key = window.YouTubeUtils?.migrations?.keyOf?.('speed');
+        if (key) window.YouTubeUtils?.storage?.setItem(key, String(n));
       }
     }
     return n;
@@ -44,8 +42,30 @@
    */
   function restoreSpeed_() {
     try {
-      const stored = Number(window.YouTubeUtils?.storage?.getItem(SPEED_STORAGE_KEY));
-      if (Number.isFinite(stored) && stored > 0 && stored <= 16) speedOwnerState.current = stored;
+      const store = bridgedStore();
+      const legacySpeedKey = () => window.YouTubeUtils?.migrations?.keyOf?.('speed');
+      /** @type {unknown} */
+      let stored = null;
+      if (store) {
+        const mod = store.getModuleSettings(SPEED_MODULE);
+        if (mod && typeof mod.current === 'number') {
+          stored = mod.current;
+        } else {
+          const key = legacySpeedKey();
+          stored = key ? Number(window.YouTubeUtils?.storage?.getItem(key)) : null;
+        }
+      } else {
+        const key = legacySpeedKey();
+        stored = key ? Number(window.YouTubeUtils?.storage?.getItem(key)) : null;
+      }
+      const value = Number(stored);
+      if (Number.isFinite(value) && value > 0 && value <= 16) {
+        speedOwnerState.current = value;
+        // One-shot migration into the blob namespace on first read.
+        if (store && !store.getModuleSettings(SPEED_MODULE)?.current) {
+          store.updateModuleSettings(SPEED_MODULE, { current: value });
+        }
+      }
     } catch (_e) {
       logS(_e);
     }
@@ -59,7 +79,6 @@
    * @typedef {{
    *   currentSpeed: number,
    *   availableSpeeds: number[],
-   *   storageKey?: string,
    *   activeAnimationId?: number | null,
    *   [key: string]: unknown,
    * }} SpeedControlState
@@ -94,8 +113,6 @@
   let dropdownScope = null;
   /** @type {YouTubePlusFeatureContext | null} */
   let videoScope = null;
-  /** @type {YouTubePlusFeatureContext | null} */
-  let hotkeyScope = null;
   /** Last enhancer handed in by basic.js; reused when the feature starts later. */
   /** @type {SpeedControlEnhancer | null} */
   let lastEnhancer = null;
@@ -196,13 +213,18 @@
 
   /** @returns {HTMLElement | null} */
   const ensureIndicator = () => {
+    const player =
+      window.YouTubeUtils?.getShortsPlayer?.() || document.getElementById('movie_player');
     const existing = document.getElementById('speed-indicator');
-    if (existing) return existing;
+    if (existing) {
+      // Watch and Shorts have a player each; the indicator follows the visible one.
+      if (player && existing.parentElement !== player) player.appendChild(existing);
+      return existing;
+    }
     if (!speedCtx) return null;
     /** @type {HTMLElement} */
     const indicator = speedCtx.own(document.createElement('div'));
     indicator.id = 'speed-indicator';
-    const player = document.getElementById('movie_player');
     if (player) player.appendChild(indicator);
     return indicator;
   };
@@ -215,10 +237,11 @@
     const indicator = ensureIndicator();
     if (!indicator) return;
     const state = enhancer.speedControl;
+    const cm = window.YouTubeUtils?.cleanupManager || window.YouTubePlusCleanupManager;
 
     if (state.activeAnimationId) {
       cancelAnimationFrame(state.activeAnimationId);
-      window.YouTubeUtils?.cleanupManager?.unregisterAnimationFrame?.(state.activeAnimationId);
+      cm?.unregisterAnimationFrame?.(state.activeAnimationId);
       state.activeAnimationId = null;
     }
 
@@ -234,24 +257,15 @@
       indicator.style.opacity = String(0.8 * (1 - progress));
 
       if (progress < 1) {
-        state.activeAnimationId =
-          window.YouTubeUtils?.cleanupManager?.registerAnimationFrame?.(
-            requestAnimationFrame(fadeOut)
-          ) ||
-          window.YouTubePlusCleanupManager?.registerAnimationFrame?.(
-            requestAnimationFrame(fadeOut)
-          );
+        state.activeAnimationId = cm?.requestFrame?.(fadeOut) ?? null;
       } else {
         indicator.style.display = 'none';
         state.activeAnimationId = null;
       }
     };
 
-    state.activeAnimationId =
-      window.YouTubeUtils?.cleanupManager?.registerAnimationFrame?.(
-        requestAnimationFrame(fadeOut)
-      ) ||
-      window.YouTubePlusCleanupManager?.registerAnimationFrame?.(requestAnimationFrame(fadeOut));
+    // Self-releasing frames: the manager drops each id as it fires.
+    state.activeAnimationId = cm?.requestFrame?.(fadeOut) ?? null;
   }
 
   /**
@@ -261,10 +275,15 @@
    */
   function syncSpeedControlsUI_() {
     const speed = getSpeed_();
+    const text = `${speed}x`;
     document.querySelectorAll('.speed-control-btn').forEach(btn => {
+      if (btn.id === 'yp-vision-speed-btn' && window.YouTubePlusMotion?.live?.()) {
+        window.YouTubePlusMotion.roll(btn, text);
+        return;
+      }
       const span = btn.querySelector('span');
-      if (span) span.textContent = `${speed}x`;
-      else btn.textContent = `${speed}x`;
+      if (span) span.textContent = text;
+      else btn.textContent = text;
     });
     document.querySelectorAll('.speed-option-item').forEach(option => {
       option.classList.toggle(
@@ -304,8 +323,9 @@
   /**
    * @param {SpeedControlEnhancer} enhancer
    * @param {number|string} speed
+   * @param {{ silentIndicator?: boolean }} [opts]
    */
-  function changeSpeed(enhancer, speed) {
+  function changeSpeed(enhancer, speed, opts) {
     const numericSpeed = setSpeed_(Number(speed), true);
     // Mirror the value onto the enhancer facade; the owner state is the source.
     enhancer.speedControl.currentSpeed = numericSpeed;
@@ -313,16 +333,18 @@
     syncSpeedControlsUI_();
 
     applyCurrentSpeed(enhancer);
-    showSpeedIndicator(enhancer, numericSpeed);
+    if (!opts?.silentIndicator) showSpeedIndicator(enhancer, numericSpeed);
   }
 
   /**
    * @param {SpeedControlEnhancer} enhancer
    * @param {number} direction
+   * @param {{ silentIndicator?: boolean }} [opts]
+   * @returns {number | null}
    */
-  function adjustSpeedByStep(enhancer, direction) {
+  function adjustSpeedByStep(enhancer, direction, opts) {
     const speeds = enhancer.speedControl.availableSpeeds;
-    if (!(Array.isArray(speeds) && speeds.length)) return;
+    if (!(Array.isArray(speeds) && speeds.length)) return null;
     const current = getSpeed_();
 
     let closestIndex = 0;
@@ -337,9 +359,10 @@
 
     const step = direction > 0 ? 1 : -1;
     const nextIndex = Math.max(0, Math.min(speeds.length - 1, closestIndex + step));
-    if (nextIndex === closestIndex) return;
+    if (nextIndex === closestIndex) return current;
 
-    changeSpeed(enhancer, speeds[nextIndex]);
+    changeSpeed(enhancer, speeds[nextIndex], opts);
+    return speeds[nextIndex];
   }
 
   /**
@@ -426,15 +449,14 @@
       ),
       opts
     );
-    ctx.listen(
-      document,
-      'keydown',
-      /** @type {EventListener} */ (
-        (/** @type {KeyboardEvent} */ e) => {
-          if (isSpace(e)) e_._spaceHeld = true;
-        }
-      ),
-      opts
+    // Space is not a shortcut: it only feeds the hold bookkeeping, so it fires
+    // inside text fields too and never prevents the player's own default.
+    ctx.hotkey(
+      { key: [' ', 'Spacebar'], code: 'Space', match: 'key-or-code', modifiers: 'at-least' },
+      () => {
+        e_._spaceHeld = true;
+      },
+      { label: 'speed-space-hold', allowInInputs: true, preventDefault: false }
     );
     ctx.listen(
       document,
@@ -452,6 +474,42 @@
     );
   }
 
+  /** YouTube applies a rate picked in its own menu within this window. */
+  const NATIVE_PICK_MS = 1000;
+  let nativePickUntil = 0;
+
+  /**
+   * Notice the viewer using the speed controls inside YouTube's own settings
+   * menu. Any other rate change comes from the player and is reverted.
+   * @param {YouTubePlusFeatureContext} ctx
+   */
+  function trackNativeSpeedMenu(ctx) {
+    nativePickUntil = 0;
+    const mark = (/** @type {Event} */ e) => {
+      if (e.target instanceof Element && e.target.closest('.ytp-settings-menu')) {
+        nativePickUntil = Date.now() + NATIVE_PICK_MS;
+      }
+    };
+    // `input` covers the slider, `keydown` a menu driven from the keyboard.
+    for (const type of ['click', 'input', 'keydown']) {
+      // lint:custom:ignore observes the native menu, handles no shortcut
+      ctx.listen(document, type, mark, { passive: true, capture: true });
+    }
+  }
+
+  /**
+   * Take a rate picked in YouTube's menu as the viewer's new speed.
+   * @param {SpeedControlEnhancer} enhancer
+   * @param {number} rate
+   * @returns {boolean} false when the change did not come from that menu
+   */
+  function adoptNativeSpeed(enhancer, rate) {
+    if (Date.now() > nativePickUntil || !(rate > 0)) return false;
+    enhancer.speedControl.currentSpeed = setSpeed_(rate, true);
+    applyCurrentSpeed(enhancer);
+    return true;
+  }
+
   /**
    * Keep every player video at the owned speed while the feature runs.
    * Each call rebuilds the video listener scope for the current player.
@@ -464,6 +522,7 @@
     if (!(videoScope && enhancer)) return;
     const scope = videoScope;
     trackHoldInputs(scope, enhancer);
+    trackNativeSpeedMenu(scope);
 
     const applySpeed = () => applyCurrentSpeed(enhancer);
     const attached = new WeakSet();
@@ -475,10 +534,11 @@
       let settingRate = false;
       scope.listen(video, 'ratechange', () => {
         if (settingRate) return;
-        // The owned speed is the single source of truth. Reading it from the
+        // The owned speed decides. Reading it from the
         // captured enhancer would revert the rate whenever the value was set
         // through a different enhancer (e.g. the shared dropdown fallback).
         const target = getSpeed_();
+        if (video.playbackRate !== target && adoptNativeSpeed(enhancer, video.playbackRate)) return;
         const holding = Boolean(enhancer._mouseButtonHeld || enhancer._spaceHeld);
         if (holding && video.playbackRate > target) return;
         if (video.playbackRate !== target) {
@@ -523,7 +583,6 @@
       speedControl: {
         currentSpeed: getSpeed_(),
         availableSpeeds: [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3],
-        storageKey: 'youtube_playback_speed',
       },
       getElement: () => null,
     };
@@ -546,14 +605,18 @@
 
     const api = enhancer || createSpeedEnhancerFallback_();
     const speedOptions = scope.own(document.createElement('div'));
-    speedOptions.className = 'speed-options';
+    speedOptions.className = 'speed-options yp-mat';
     speedOptions.setAttribute('role', 'menu');
+    // `popover=auto` puts the menu in the top layer and gives us outside-click
+    // and Escape dismissal for free.
+    speedOptions.setAttribute('popover', 'auto');
 
     const selectSpeed = (/** @type {number} */ speed) => {
       changeSpeed(api, speed);
       endDropdownRelayout();
       // The classic surface's extra aria-expanded sync lives in addButton's hideDropdown.
       speedOptions.classList.remove('visible');
+      speedOptions.hidePopover();
     };
 
     for (const speed of api.speedControl.availableSpeeds) {
@@ -622,74 +685,55 @@
     speedBtn.setAttribute('aria-expanded', 'false');
     window.YouTubeUtils?.setSafeHTML?.(speedBtn, `<span>${getSpeed_()}x</span>`);
 
-    /** @type {(() => void) | null} */
-    let speedTrapCleanup = null;
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let speedHideTimer;
     scope.onDispose(() => {
       clearTimeout_(speedHideTimer);
-      speedTrapCleanup?.();
       endDropdownRelayout();
     });
 
     const hideDropdown = () => {
       endDropdownRelayout();
-      speedOptions.classList.remove('visible');
+      closeSpeedPopover_(speedOptions);
       if (lastActiveSpeedAnchor) lastActiveSpeedAnchor.setAttribute('aria-expanded', 'false');
       speedBtn.setAttribute('aria-expanded', 'false');
       syncVisionSpeedBadgeAria_(false);
-      speedTrapCleanup?.();
-      speedTrapCleanup = null;
     };
 
     /** @param {HTMLElement|null} [anchorEl] */
     const showDropdown = (anchorEl = speedBtn) => {
       if (anchorEl) lastActiveSpeedAnchor = anchorEl;
       applySpeedDropdownPosition(lastActiveSpeedAnchor);
-      speedOptions.classList.add('visible');
+      openSpeedPopover_(speedOptions);
       beginDropdownRelayout();
       if (lastActiveSpeedAnchor) lastActiveSpeedAnchor.setAttribute('aria-expanded', 'true');
       speedBtn.setAttribute('aria-expanded', 'true');
       syncVisionSpeedBadgeAria_(true);
-      // a11y: cycle keyboard focus inside the open speed menu (shared trap).
-      speedTrapCleanup?.();
-      speedTrapCleanup = window.YouTubePlusModalHandlers?.createFocusTrap?.(speedOptions) || null;
     };
 
     const toggleDropdown = () => {
-      if (speedOptions.classList.contains('visible')) hideDropdown();
+      if (speedOptions.classList.contains('visible') && !speedPopoverClosing) hideDropdown();
       else showDropdown(speedBtn);
     };
 
     const scheduleHide = () => {
       clearTimeout_(speedHideTimer);
-      speedHideTimer = setTimeout_(hideDropdown, 200);
+      speedHideTimer = setTimeout_(() => {
+        if (speedOptions.matches(':hover') || document.querySelector('.speed-control-btn:hover')) {
+          return;
+        }
+        hideDropdown();
+      }, 200);
     };
 
-    scope.listen(
-      document,
-      'click',
-      (/** @type {Event} */ event) => {
-        if (!speedOptions.classList.contains('visible')) return;
-        const target = /** @type {Node | null} */ (event.target);
-        if (speedBtn.contains(target) || speedOptions.contains(target)) return;
+    // Escape and outside clicks close the popover natively; mirror that state
+    // into the module's own flags when the platform does it.
+    scope.listen(speedOptions, 'toggle', (/** @type {Event} */ event) => {
+      const toggleEvent = /** @type {ToggleEvent} */ (event);
+      if (toggleEvent.newState === 'closed' && speedOptions.classList.contains('visible')) {
         hideDropdown();
-      },
-      { capture: true }
-    );
-    scope.listen(
-      document,
-      'keydown',
-      /** @type {EventListener} */ (
-        (/** @type {KeyboardEvent} */ event) => {
-          if (event.key === 'Escape' && speedOptions.classList.contains('visible')) {
-            hideDropdown();
-            speedBtn.focus();
-          }
-        }
-      ),
-      { capture: true }
-    );
+      }
+    });
     const hoverApi = window.YouTubePlusEventDelegation;
     if (hoverApi?.attachHoverPopover) {
       const dispose = hoverApi.attachHoverPopover(speedBtn, speedOptions, {
@@ -714,8 +758,6 @@
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
             toggleDropdown();
-          } else if (event.key === 'Escape') {
-            hideDropdown();
           }
         }
       )
@@ -799,14 +841,6 @@
     }
   };
 
-  /**
-   * True if the keyboard event target is an editable element; delegates to
-   * `YouTubeUtils.isEditableTarget`.
-   * @param {EventTarget | null | undefined} target
-   * @returns {boolean}
-   */
-  const isEditableTarget_ = target => window.YouTubeUtils?.isEditableTarget?.(target) ?? false;
-
   /** @param {boolean} enabled */
   function refreshVisibility(enabled) {
     const btns = document.querySelectorAll('.speed-control-btn');
@@ -845,51 +879,43 @@
     return readSpeedHotkeys_();
   };
 
-  /**
-   * @param {KeyboardEvent} e
-   * @param {SpeedControlEnhancer | null | undefined} enhancer
-   */
-  const handleSpeedKeyEvent = (e, enhancer) => {
-    if (!e?.key || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-
-    const isEditable =
-      typeof enhancer?.isEditableTarget === 'function'
-        ? enhancer.isEditableTarget(document.activeElement)
-        : isEditableTarget_(document.activeElement);
-    if (isEditable) return;
-
-    const key = String(e.key).toLowerCase();
-    const typedHotkeys = resolveEffectiveHotkeys(enhancer);
-    const targetEnhancer = enhancer || createSpeedEnhancerFallback_();
-
-    if (key === typedHotkeys.decrease) {
-      e.preventDefault();
-      adjustSpeedByStep(targetEnhancer, -1);
-    } else if (key === typedHotkeys.increase) {
-      e.preventDefault();
-      adjustSpeedByStep(targetEnhancer, 1);
-    } else if (key === typedHotkeys.reset) {
-      e.preventDefault();
-      changeSpeed(targetEnhancer, 1);
-    }
-  };
-
   /** @type {SpeedControlEnhancer | null} */
   let hotkeyEnhancer = null;
 
-  /** (Re)attach the speed hotkeys for the current enhancer. */
+  /** @type {Array<() => void>} */
+  const hotkeyReleases = [];
+
+  /**
+   * (Re)attach the speed hotkeys for the current enhancer through the shared
+   * dispatcher; the combinations are read live, so a settings change applies
+   * without re-registering.
+   */
   function attachHotkeys() {
-    hotkeyScope = renewScope(hotkeyScope);
-    if (!hotkeyScope) return;
+    for (const release of hotkeyReleases.splice(0)) release();
     const enhancer = hotkeyEnhancer;
-    hotkeyScope.listen(
-      document,
-      'keydown',
-      /** @type {EventListener} */ (
-        (/** @type {KeyboardEvent} */ e) => handleSpeedKeyEvent(e, enhancer)
-      ),
-      { capture: true }
-    );
+    const register =
+      /** @type {(combo: () => YouTubePlusHotkeyCombo, fn: () => void, opts: YouTubePlusHotkeyOptions) => (() => void) | undefined} */ (
+        speedCtx
+          ? (combo, fn, opts) => speedCtx?.hotkey(combo, fn, opts)
+          : (combo, fn, opts) => window.YouTubePlusFeatureRegistry?.hotkey?.(combo, fn, opts)
+      );
+    /**
+     * @param {SpeedHotkeyName} name
+     * @param {number} direction
+     * @param {boolean} [reset]
+     */
+    const add = (name, direction, reset) => {
+      const handle = () => {
+        const targetEnhancer = enhancer || createSpeedEnhancerFallback_();
+        if (reset) changeSpeed(targetEnhancer, 1);
+        else adjustSpeedByStep(targetEnhancer, direction);
+      };
+      const combo = () => ({ key: String(resolveEffectiveHotkeys(enhancer)[name] || '') });
+      hotkeyReleases.push(register(combo, handle, { label: `speed-${name}` }) || (() => {}));
+    };
+    add('decrease', -1);
+    add('increase', 1);
+    add('reset', 0, true);
   }
 
   /**
@@ -915,13 +941,59 @@
     }
   }
 
+  /** The popover is playing its exit; a reopen during it must win. */
+  let speedPopoverClosing = false;
+
+  /** @param {HTMLElement} opts */
+  const openSpeedPopover_ = opts => {
+    // Already up (the pointer came back from the list to the badge): no second entrance.
+    if (
+      opts.matches(':popover-open') &&
+      opts.classList.contains('visible') &&
+      !speedPopoverClosing
+    ) {
+      return;
+    }
+    speedPopoverClosing = false;
+    opts.classList.add('visible');
+    if (!opts.matches(':popover-open') && typeof opts.showPopover === 'function') {
+      opts.showPopover();
+    }
+    // Opening the popover starts its own CSS transform transition; the pop
+    // primitive is the movement this surface uses, so drop that transition.
+    // With a button to come from it does so itself, after reading where it is now.
+    const anchor =
+      document.getElementById('yp-vision-speed-btn') ||
+      findVisibleSpeedAnchor(lastActiveSpeedAnchor);
+    if (!anchor) window.YouTubePlusMotion?.stop(opts, { css: true });
+    window.YouTubePlusMotion?.enter(opts, 'pop', anchor);
+  };
+
+  /** @param {HTMLElement} opts */
+  const closeSpeedPopover_ = opts => {
+    const open = opts.matches(':popover-open');
+    // The button and the page both report the pointer leaving.
+    if (speedPopoverClosing && open) return;
+    speedPopoverClosing = true;
+    const hide = () => {
+      // A reopen cancelled this exit; the popover stays.
+      if (!speedPopoverClosing) return;
+      speedPopoverClosing = false;
+      opts.classList.remove('visible');
+      if (opts.matches(':popover-open')) opts.hidePopover();
+    };
+    const motion = window.YouTubePlusMotion;
+    if (open && motion?.live?.()) void motion.exit(opts, 'pop', hide);
+    else hide();
+  };
+
   /**
    * @param {HTMLElement} badge
    */
   function showVisionSpeedDropdown_(badge) {
     const opts =
       /** @type {HTMLElement|null} */ (document.querySelector('.speed-options')) ||
-      (typeof ensureDropdown === 'function' ? ensureDropdown(null) : null);
+      ensureDropdown(null);
     if (!opts) return;
     const dockEl = window.YouTubePlusZoom?.closestDock?.(badge);
     const bottomAnchor = dockEl
@@ -932,7 +1004,7 @@
     opts.style.right = 'auto';
     opts.style.top = `${bottomAnchor + 10}px`;
     opts.style.bottom = 'auto';
-    opts.classList.add('visible');
+    openSpeedPopover_(opts);
     beginDropdownRelayout();
     syncVisionSpeedBadgeAria_(true, badge);
   }
@@ -943,10 +1015,10 @@
   function toggleVisionSpeedDropdown_(badge) {
     const opts =
       /** @type {HTMLElement|null} */ (document.querySelector('.speed-options')) ||
-      (typeof ensureDropdown === 'function' ? ensureDropdown(null) : null);
+      ensureDropdown(null);
     if (!opts) return;
-    if (opts.classList.contains('visible')) {
-      opts.classList.remove('visible');
+    if (opts.matches(':popover-open')) {
+      closeSpeedPopover_(opts);
       endDropdownRelayout();
       syncVisionSpeedBadgeAria_(false, badge);
     } else {
@@ -964,16 +1036,14 @@
     command(/** @type {unknown} */ shim) {
       const opts =
         /** @type {HTMLElement|null} */ (document.querySelector('.speed-options')) ||
-        (typeof ensureDropdown === 'function'
-          ? ensureDropdown(/** @type {SpeedControlEnhancer | null | undefined} */ (shim))
-          : null);
+        ensureDropdown(/** @type {SpeedControlEnhancer | null | undefined} */ (shim));
       if (opts) {
-        if (opts.classList.contains('visible')) {
-          opts.classList.remove('visible');
+        if (opts.matches(':popover-open')) {
+          closeSpeedPopover_(opts);
           endDropdownRelayout();
           syncVisionSpeedBadgeAria_(false);
         } else {
-          opts.classList.add('visible');
+          openSpeedPopover_(opts);
           beginDropdownRelayout();
           syncVisionSpeedBadgeAria_(true);
         }
@@ -991,12 +1061,12 @@
         badge.type = 'button';
         badge.id = 'yp-vision-speed-btn';
         badge.className = 'yp-studio-speed-badge speed-control-btn vision-dock-btn yp-speed-button';
-        badge.style.cssText =
-          'font-size:12px;background:none;border:none;padding:0 4px;color:inherit;cursor:pointer;user-select:none;';
         const curSpeed = String(getSpeed_());
-        badge.textContent = `${curSpeed}x`;
+        const value = document.createElement('span');
+        value.textContent = `${curSpeed}x`;
+        badge.appendChild(value);
         const title = window.YouTubeUtils?.t?.('speedControl') || 'Speed control';
-        badge.setAttribute('title', title);
+        badge.setAttribute('data-yp-tip', title);
         badge.setAttribute('aria-label', title);
         badge.setAttribute('tabindex', '0');
         badge.setAttribute('aria-haspopup', 'true');
@@ -1004,6 +1074,8 @@
         dock.appendChild(badge);
       }
       const badgeEl = badge;
+      // The next Short loads into the same video element, which resets its rate.
+      if (window.YouTubeUtils?.getShortsPlayer?.()) applyCurrentSpeed();
 
       // stable per-badge closures, so re-mounts dedup to one live
       // registration per event and the dispose releases exactly these entries.
@@ -1034,7 +1106,7 @@
             hideState.timer = setTimeout_(() => {
               hideState.timer = undefined;
               if (!(opts.matches(':hover') || badgeEl.matches(':hover'))) {
-                opts.classList.remove('visible');
+                closeSpeedPopover_(opts);
                 endDropdownRelayout();
                 syncVisionSpeedBadgeAria_(false, badgeEl);
               }
@@ -1104,7 +1176,7 @@
     },
   };
 
-  const STYLE_ID = 'yp-speedcontrol-styles';
+  const STYLE_ID = 'speed';
 
   /** Rebuild the Classic button on the current player, if there is one. */
   const mountClassicButton = () => {
@@ -1138,11 +1210,11 @@
       if (window.YouTubePlusDesignSystem?.getThemeVariant?.() !== 'vision') mountClassicButton();
     },
     stop() {
-      for (const scope of [classicScope, dropdownScope, videoScope, hotkeyScope]) scope?.dispose();
+      for (const scope of [classicScope, dropdownScope, videoScope]) scope?.dispose();
+      for (const release of hotkeyReleases.splice(0)) release();
       classicScope = null;
       dropdownScope = null;
       videoScope = null;
-      hotkeyScope = null;
       speedCtx = null;
     },
   });

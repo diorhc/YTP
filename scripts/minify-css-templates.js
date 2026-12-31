@@ -34,10 +34,7 @@ function minifyCssText(text) {
     .replace(/\s*\{\s*/g, '{')
     .replace(/\s*\}\s*/g, '}')
     .replace(/\s*;\s*/g, ';')
-    .replace(/([a-z-])\s*:\s*/gi, '$1:')
     .replace(/\s*,\s*/g, ',')
-    .replace(/([a-z\])"'.#_])\s+([a-z[.)#_>:~+])/gi, '$1 $2')
-    .replace(/\s*([>+~])\s*/g, '$1')
     .replace(/;\}/g, '}')
     .replace(/ {2,}/g, ' ');
 }
@@ -93,4 +90,4 @@ function minifyCssTemplates(code) {
   return out;
 }
 
-module.exports = { minifyCssTemplates, looksLikeCss, walk };
+module.exports = { minifyCssTemplates, minifyCssText, looksLikeCss, walk };

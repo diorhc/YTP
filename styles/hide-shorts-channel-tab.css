@@ -1,0 +1,5 @@
+/* hide-shorts-channel-tab $ Hide the Shorts tab on channels */
+
+ytd-browse[page-subtype="channels"] yt-tab-shape:is([tab-title="Shorts"], [tab-title="ショート"]) {
+  display: none !important;
+}

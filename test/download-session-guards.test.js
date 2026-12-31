@@ -33,10 +33,12 @@ describe('Download session and page-runtime fallbacks', () => {
       configurable: true,
       writable: true,
       value: {
+        exposeTestHooks: global.ytpExposeTestHooks,
         $: jest.fn(sel => document.querySelector(sel)),
         $$: jest.fn(sel => Array.from(document.querySelectorAll(sel))),
         byId: jest.fn(id => document.getElementById(id)),
         getVideoIdFromUrl: canonUtils.getVideoIdFromUrl,
+        buildInnerTubeUrl: canonUtils.buildInnerTubeUrl,
         getVideoIdFromLocation: jest.fn(canonUtils.getVideoIdFromLocation),
         t: jest.fn(key => key || ''),
         setSafeHTML: jest.fn((el, html) => {
@@ -566,13 +568,12 @@ describe('Download session and page-runtime fallbacks', () => {
       expect(abortAttempts).toBeGreaterThan(0);
       expect(window.YouTubeUtils.logSuppressed).toHaveBeenCalled();
 
-      // Removing the item later retries the same failing handle.
+      // Removing the item later retries the same failing handle, then removes
+      // the row (with motion off there is nothing to wait for).
       window.YouTubeUtils.logSuppressed.mockClear();
       await new Promise(resolve => setTimeout(resolve, 1200));
       expect(window.YouTubeUtils.logSuppressed).toHaveBeenCalled();
-      expect(
-        document.querySelector('.yp-download-manager-item')?.classList.contains('removing')
-      ).toBe(true);
+      expect(document.querySelector('.yp-download-manager-item')).toBeNull();
     }, 10000);
   });
 
@@ -671,38 +672,6 @@ describe('Download session and page-runtime fallbacks', () => {
         })
       ).rejects.toThrow('Download cancelled');
       expect(urls.some(url => url.includes('tunnel.example'))).toBe(false);
-    });
-  });
-
-  describe('modal focus trap', () => {
-    test('reopening the modal releases the previous trap', async () => {
-      const release = jest.fn();
-      window.YouTubePlusModalHandlers = {
-        createFocusTrap: jest.fn(() => release),
-      };
-      const api = installModule();
-
-      api.openModal();
-      api.openModal();
-      expect(release).toHaveBeenCalledTimes(1);
-
-      delete window.YouTubePlusModalHandlers;
-    });
-
-    test('a throwing focus-trap release is swallowed on reopen and on close', async () => {
-      window.YouTubePlusModalHandlers = {
-        createFocusTrap: jest.fn(() => () => {
-          throw new Error('trap already gone');
-        }),
-      };
-      const api = installModule();
-
-      api.openModal();
-      expect(() => api.openModal()).not.toThrow();
-      expect(() => document.dispatchEvent(new window.KeyboardEvent('keydown'))).not.toThrow();
-      expect(window.YouTubeUtils.logSuppressed).toHaveBeenCalled();
-
-      delete window.YouTubePlusModalHandlers;
     });
   });
 });

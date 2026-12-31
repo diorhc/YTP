@@ -10,13 +10,14 @@ function loadChain() {
   require('../src/cleanup-manager.js');
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/safe-dom.js');
   require('../src/dom-cache.js');
   require('../src/mutation-coordinator.js');
   require('../src/event-delegation.js');
   require('../src/i18n.js');
   require('../src/feature-registry.js');
-  require('../src/design-system.js');
+  require('../src/styles.js');
 }
 
 function counts() {
@@ -124,7 +125,7 @@ describe('resume playback on the lifecycle contract', () => {
 
     expect(counts()).toEqual(baseline);
     expect(document.getElementById('yt-resume-overlay')).toBeNull();
-    expect(window.YouTubePlusDesignSystem.StyleManager.has('yp-resume-overlay-styles')).toBe(false);
+    expect(window.YouTubePlusDesignSystem.StyleManager.has('resume')).toBe(false);
   });
 
   test('the overlay appears for a saved timestamp, resumes on click, and saves playhead', () => {
@@ -139,7 +140,7 @@ describe('resume playback on the lifecycle contract', () => {
     const overlay = document.getElementById('yt-resume-overlay');
     expect(overlay).not.toBeNull();
     expect(overlay?.getAttribute('data-vid')).toBe('overres1');
-    expect(window.YouTubePlusDesignSystem.StyleManager.has('yp-resume-overlay-styles')).toBe(true);
+    expect(window.YouTubePlusDesignSystem.StyleManager.has('resume')).toBe(true);
 
     const video = /** @type {HTMLVideoElement} */ (document.querySelector('video'));
     video.dispatchEvent(new Event('play'));
@@ -154,9 +155,132 @@ describe('resume playback on the lifecycle contract', () => {
     jest.useRealTimers();
 
     // The style stays while the feature runs; stopping removes it.
-    expect(window.YouTubePlusDesignSystem.StyleManager.has('yp-resume-overlay-styles')).toBe(true);
+    expect(window.YouTubePlusDesignSystem.StyleManager.has('resume')).toBe(true);
     store().set('enableResumeTime', false);
-    expect(window.YouTubePlusDesignSystem.StyleManager.has('yp-resume-overlay-styles')).toBe(false);
+    expect(window.YouTubePlusDesignSystem.StyleManager.has('resume')).toBe(false);
+  });
+
+  /** Seed positions, mount `first` and start the feature under fake timers. */
+  const startResume = (first, seeds = {}) => {
+    store().set('enableResumeTime', false);
+    mountPlayer(first);
+    loadTimeModule();
+    const entries = {};
+    for (const [id, time] of Object.entries(seeds)) entries[id] = { time, updatedAt: Date.now() };
+    localStorage.setItem('ytp_resume_v1', JSON.stringify({ v: 1, entries }));
+    jest.useFakeTimers();
+    store().set('enableResumeTime', true);
+    return /** @type {HTMLVideoElement} */ (document.querySelector('video'));
+  };
+  const goTo = id => {
+    global.mockLocation({
+      hostname: 'www.youtube.com',
+      pathname: '/watch',
+      search: `?v=${id}`,
+      href: `https://www.youtube.com/watch?v=${id}`,
+    });
+    document.dispatchEvent(new Event('yt-navigate-finish'));
+    jest.advanceTimersByTime(3000);
+  };
+  const playTo = (video, seconds) => {
+    video.currentTime = seconds;
+    video.dispatchEvent(new Event('timeupdate'));
+    jest.advanceTimersByTime(3000);
+  };
+
+  test('the next video of the session gets its own overlay on the same <video>', () => {
+    try {
+      startResume('firstvideo1', { firstvideo1: 40, secondvideo: 90 });
+      goTo('secondvideo');
+      const overlay = document.getElementById('yt-resume-overlay');
+      expect(overlay?.getAttribute('data-vid')).toBe('secondvideo');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('the ad playhead is not recorded as the position of the video', () => {
+    try {
+      const video = startResume('withanadbreak');
+      video.dispatchEvent(new Event('play'));
+      document.getElementById('movie_player').classList.add('ad-showing');
+      playTo(video, 7);
+      expect(resumeEntries().withanadbreak).toBeUndefined();
+      document.getElementById('movie_player').classList.remove('ad-showing');
+      playTo(video, 30);
+      expect(resumeEntries().withanadbreak.time).toBe(30);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('a video that already plays when the feature starts is recorded', () => {
+    const paused = jest.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockReturnValue(false);
+    try {
+      playTo(startResume('autoplaying'), 25);
+      expect(resumeEntries().autoplaying.time).toBe(25);
+    } finally {
+      paused.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  test('the open overlay keeps the later position it offers', () => {
+    try {
+      const video = startResume('keepoffered', { keepoffered: 300 });
+      video.dispatchEvent(new Event('play'));
+      playTo(video, 4);
+      expect(resumeEntries().keepoffered.time).toBe(300);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('an ignored overlay keeps its position until the viewer watches on for a minute', () => {
+    try {
+      const video = startResume('ignored', { ignored: 300 });
+      video.dispatchEvent(new Event('play'));
+      jest.advanceTimersByTime(10500);
+      expect(document.getElementById('yt-resume-overlay')).toBeNull();
+      playTo(video, 12);
+      expect(resumeEntries().ignored.time).toBe(300);
+
+      for (let second = 13; second <= 80; second += 1) {
+        jest.advanceTimersByTime(1000);
+        video.currentTime = second;
+        video.dispatchEvent(new Event('timeupdate'));
+      }
+      video.dispatchEvent(new Event('pause'));
+      expect(resumeEntries().ignored.time).toBe(80);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('"start over" lets the new position replace the old one at once', () => {
+    try {
+      const video = startResume('startover', { startover: 300 });
+      /** @type {HTMLElement} */ (
+        document.querySelector('[data-yp-resume-action="restart"]')
+      ).click();
+      video.dispatchEvent(new Event('play'));
+      playTo(video, 9);
+      expect(resumeEntries().startover.time).toBe(9);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('a finished video is forgotten', () => {
+    try {
+      const video = startResume('watchedfull', { watchedfull: 50 });
+      Object.defineProperty(video, 'duration', { value: 100, configurable: true });
+      video.dispatchEvent(new Event('play'));
+      playTo(video, 96);
+      expect(resumeEntries().watchedfull).toBeUndefined();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test('a click on the overlay resume button runs the action through the delegated handler', () => {
@@ -217,7 +341,7 @@ describe('resume playback on the lifecycle contract', () => {
     store().set('enableResumeTime', false);
     expect(document.getElementById('yt-resume-overlay')).toBeNull();
     expect(video._ytpResumeAttached).toBeUndefined();
-    expect(window.YouTubePlusDesignSystem.StyleManager.has('yp-resume-overlay-styles')).toBe(false);
+    expect(window.YouTubePlusDesignSystem.StyleManager.has('resume')).toBe(false);
     expect(counts()).toEqual(baseline);
 
     // Restarting the setting re-attaches to the same video; saving works.
@@ -470,5 +594,34 @@ describe('resume playback on the lifecycle contract', () => {
     expect(overlay?.style.position).toBe('fixed');
     store().set('enableResumeTime', false);
     expect(document.getElementById('yt-resume-overlay')).toBeNull();
+  });
+
+  test('a prompt shown before the player mounts moves over the video', async () => {
+    store().set('enableResumeTime', false);
+    document.body.innerHTML = '<video class="html5-main-video"></video>';
+    const video = /** @type {HTMLVideoElement} */ (document.querySelector('video'));
+    video.play = () => Promise.resolve();
+    global.mockLocation({
+      hostname: 'www.youtube.com',
+      pathname: '/watch',
+      search: '?v=lateplayer1',
+      href: 'https://www.youtube.com/watch?v=lateplayer1',
+    });
+    seedResume('lateplayer1', 42);
+    loadTimeModule();
+    store().set('enableResumeTime', true);
+    const overlay = /** @type {HTMLElement} */ (document.getElementById('yt-resume-overlay'));
+    expect(overlay.parentElement).toBe(document.body);
+
+    const container = document.createElement('div');
+    container.id = 'player-container';
+    document.body.append(container);
+    await new Promise(resolve => setTimeout(resolve, 400));
+    expect(overlay.parentElement).toBe(container);
+    expect(overlay.style.position).toBe('absolute');
+
+    // The container was made a positioning box only for the prompt.
+    store().set('enableResumeTime', false);
+    expect(container.style.position).toBe('');
   });
 });

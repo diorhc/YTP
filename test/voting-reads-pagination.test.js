@@ -15,6 +15,7 @@
 describe('Voting reads pagination & honest states', () => {
   const createOkResponse = data => ({
     ok: true,
+    headers: new Map(),
     status: 200,
     json: async () => data,
     text: async () => JSON.stringify(data),
@@ -30,6 +31,7 @@ describe('Voting reads pagination & honest states', () => {
 
   const errorResponse = status => ({
     ok: false,
+    headers: new Map(),
     status,
     json: async () => ({ message: `HTTP ${status} down` }),
     text: async () => '{}',
@@ -87,6 +89,9 @@ describe('Voting reads pagination & honest states', () => {
       configurable: true,
       writable: true,
       value: {
+        // Voting renders labels and comment bodies through the shared escaper.
+        escapeHTML: (/** @type {string} */ text) =>
+          String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
         renderTemplateClone: (container, html) => {
           if (!(container instanceof Element)) return;
           const tpl = document.createElement('template');

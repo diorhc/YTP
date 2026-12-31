@@ -21,7 +21,7 @@ describe('Basic Module', () => {
 
     // Provide standard dependencies guaranteed by build order
     require('../src/cleanup-manager.js');
-    require('../src/design-system.js');
+    require('../src/styles.js');
     require('../src/utils.js');
     require('../src/safe-dom.js');
     require('../src/settings-store.js');
@@ -74,6 +74,21 @@ describe('Basic Module', () => {
       expect(closed).toBe(true);
       expect(document.querySelector('.yp-settings-modal')).toBeNull();
     });
+
+    test('a variant change remounts the player controls through the enhancer', () => {
+      const enhancer = window.YouTubePlusBasic.YouTubeEnhancer;
+      const addCustomButtons = jest.spyOn(enhancer, 'addCustomButtons').mockImplementation(() => {
+        /* remount happens for real; the spy only records the call */
+      });
+
+      document.dispatchEvent(
+        new CustomEvent('yp-theme-variant-changed', {
+          detail: { variant: 'classic', style: 'glass' },
+        })
+      );
+
+      expect(addCustomButtons).toHaveBeenCalled();
+    });
   });
 
   describe('Settings ownership across the modal Save', () => {
@@ -100,6 +115,27 @@ describe('Basic Module', () => {
 
       expect(saved).toHaveLength(1);
       expect(/** @type {any} */ (saved[0]).modules).toEqual(liveModules);
+    });
+  });
+
+  describe('Working copy follows the store', () => {
+    test('a modal save keeps a value another module wrote after the snapshot', () => {
+      const store = window.YouTubePlusSettingsStore;
+      const enhancer = window.YouTubePlusBasic.createEnhancer();
+      enhancer.loadAndNormalizeSettings_();
+      expect(store.get('styles.sideVideosColumns')).toBe(0);
+
+      // Written outside the modal (another module or another tab).
+      store.set('styles.sideVideosColumns', 2);
+      store.set('endscreenParts.cards', false);
+
+      // The user then flips an unrelated switch in the modal.
+      enhancer.settings.enableDownload = !enhancer.settings.enableDownload;
+      enhancer.saveSettings();
+
+      expect(store.get('styles.sideVideosColumns')).toBe(2);
+      expect(store.get('endscreenParts.cards')).toBe(false);
+      expect(store.get('enableDownload')).toBe(enhancer.settings.enableDownload);
     });
   });
 
@@ -350,7 +386,7 @@ describe('Basic typed guards', () => {
       href: 'https://www.youtube.com/watch?v=test',
     });
     require('../src/cleanup-manager.js');
-    require('../src/design-system.js');
+    require('../src/styles.js');
     require('../src/utils.js');
     require('../src/safe-dom.js');
     require('../src/settings-store.js');
@@ -384,8 +420,8 @@ describe('Basic typed guards', () => {
       const nm = window.YouTubeUtils.NotificationManager;
       const first = nm.show('Same message', { duration: 0 });
       const second = nm.show('Same message', { duration: 0 });
-      expect(first && first.isConnected).toBe(true);
-      jest.advanceTimersByTime(340);
+      // With no motion the duplicate leaves at once; with motion it leaves
+      // after its exit transition.
       expect(first && first.isConnected).toBe(false);
       expect(second && second.isConnected).toBe(true);
     } finally {
@@ -458,31 +494,33 @@ describe('Basic typed guards', () => {
     nmSpy.mockRestore();
   });
 
-  test('eager player surface and shared UI style bundles load without opening settings', () => {
+  test('player surface CSS follows enabled player features; shared UI waits for settings', () => {
     mountBasic();
     const ds = window.YouTubePlusDesignSystem;
     expect(ds).toBeDefined();
 
-    const playerSurface = ds.getStyle('yp-player-surface-styles');
+    const playerSurface = ds.getStyle('player');
     expect(playerSurface).toContain('.vision-top-center-dock');
     expect(playerSurface).toContain('#yp-zoom-control');
 
-    const basicSettings = ds.getStyle('yp-basic-settings-styles');
+    const basicSettings = ds.getStyle('settings');
     expect(basicSettings).not.toContain('.vision-top-center-dock');
 
     const sm = window.YouTubeUtils.StyleManager;
-    sm.remove('yt-enhancer-player-surface');
-    sm.remove('yt-enhancer-shared-ui');
-    expect(sm.has('yt-enhancer-player-surface')).toBe(false);
-    expect(sm.has('yt-enhancer-shared-ui')).toBe(false);
+    sm.remove('player');
+    sm.remove('ui');
+    expect(sm.has('player')).toBe(false);
+    expect(sm.has('ui')).toBe(false);
     expect(document.querySelector('.yp-settings-modal')).toBeNull();
 
     const enhancer = window.YouTubePlusBasic.createEnhancer();
     enhancer.insertStyles();
 
-    expect(sm.has('yt-enhancer-player-surface')).toBe(true);
-    expect(sm.get('yt-enhancer-player-surface')).toContain('.vision-top-center-dock');
-    expect(sm.has('yt-enhancer-shared-ui')).toBe(true);
+    expect(sm.has('player')).toBe(true);
+    expect(sm.get('player')).toContain('.vision-top-center-dock');
+    expect(sm.has('ui')).toBe(false);
+    enhancer.ensureNonCriticalStyles?.();
+    expect(sm.has('ui')).toBe(true);
     expect(document.querySelector('.yp-settings-modal')).toBeNull();
   });
 });

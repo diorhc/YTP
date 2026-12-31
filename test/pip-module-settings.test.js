@@ -56,6 +56,7 @@ function makeCtx() {
   /** @type {[EventTarget, string, EventListener, any][]} */
   const listeners = [];
   const scope = {
+    hotkey: globalThis.ytpMakeHotkeyContext().hotkey,
     listen: (
       /** @type {EventTarget} */ target,
       /** @type {string} */ type,
@@ -80,7 +81,8 @@ function installUtils() {
     configurable: true,
     writable: true,
     value: {
-      exposeTestHooks: (/** @type {any} */ facade, /** @type {any} */ hooks) => {
+      exposeTestHooks: (/** @type {any} */ facadeName, /** @type {any} */ hooks) => {
+        const facade = (window[facadeName] ||= {});
         facade.testHooks = hooks;
       },
       getPageWindow: () => window,
@@ -101,6 +103,7 @@ function installUtils() {
       t: (/** @type {string} */ k) => k || '',
       loadFeatureEnabled: jest.fn(() => true),
       cleanupManager: null,
+      migrations: global.ytpMigrations,
     },
   });
 }
@@ -140,7 +143,7 @@ afterEach(() => {
 });
 
 describe('pip settings through the shared blob', () => {
-  test('migrates the legacy shortcut into modules.pip when the blob exists', () => {
+  test('migrates the legacy shortcut into modules.pip when the blob exists', async () => {
     localStorage.setItem(
       LEGACY,
       JSON.stringify({
@@ -155,6 +158,8 @@ describe('pip settings through the shared blob', () => {
 
     const settings = window.YouTubePlusPip.testHooks.getSettings();
     expect(settings.shortcut.key).toBe('I');
+    // Boot writes are coalesced into one microtask.
+    await Promise.resolve();
     const pip = JSON.parse(store.get(BLOB)).modules.pip;
     expect(pip.enabled).toBeUndefined();
     expect(pip.shortcut.key).toBe('I');

@@ -1,0 +1,23 @@
+/* comment-translate--vision $ Comment translation button, Vision */
+/* Vision variant only. StyleManager registers this bundle together with its
+ * base bundle while Vision is active, so the rules need no variant selector
+ * of their own. */
+:root .yp-comment-translate-btn{
+  /* The comment stacks its parts and would stretch the button. */
+  align-self: flex-start;
+  margin-top: 6px;
+  padding: 4px 12px;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-fill-2);
+  color: var(--yp-text-1);
+  font-weight: 500;
+}
+
+:root .yp-comment-translate-btn:not([disabled]):hover{
+  background: var(--yp-fill-3);
+}
+
+/* It steps aside where YouTube offers a link of its own. */
+:root ytd-tri-state-button-view-model.translate-button:not([hidden]) ~ .yp-comment-translate-btn{
+  display: none;
+}

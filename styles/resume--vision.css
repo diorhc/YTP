@@ -1,0 +1,65 @@
+/* resume--vision $ Resume playback overlay, Vision */
+/* Vision variant only. StyleManager registers this bundle together with its
+ * base bundle while Vision is active, so the rules need no variant selector
+ * of their own. */
+:root .yp-resume-overlay{
+  gap: 14px;
+  width: max-content;
+  min-width: 280px;
+  max-width: min(420px,calc(100% - 32px));
+  padding: 16px;
+  border-radius: var(--yp-r-panel);
+  box-sizing: border-box;
+}
+
+:root .yp-resume-overlay .yp-resume-title{
+  margin: 0;
+  font-size: 15px;
+  line-height: 20px;
+}
+
+:root .yp-resume-overlay .yp-resume-actions{
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(max-content,1fr);
+  gap: 8px;
+  width: 100%;
+}
+
+:root .yp-resume-overlay .yp-resume-btn{
+  height: 40px;
+  margin: 0;
+  padding: 0 18px;
+  border-radius: var(--yp-r-pill);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+:root .yp-resume-overlay .yp-resume-btn:hover{
+  transform: none;
+}
+
+:root .yp-resume-overlay .yp-resume-btn:active{
+  transform: scale(.97);
+}
+
+:root .yp-resume-overlay .yp-resume-btn.primary{
+  background: var(--yp-ink);
+  box-shadow: var(--yp-ink-shadow);
+  color: var(--yp-text-on-ink);
+}
+
+:root .yp-resume-overlay .yp-resume-btn.primary:hover{
+  background: color-mix(in srgb,var(--yp-ink) 88%,transparent);
+  filter: none;
+}
+
+:root .yp-resume-overlay .yp-resume-btn.ghost:hover{
+  background: var(--yp-fill-3);
+}
+
+:root .yp-resume-overlay .yp-resume-btn:focus-visible{
+  outline: 2px solid var(--yp-text-1);
+  outline-offset: 2px;
+}

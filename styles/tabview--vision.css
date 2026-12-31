@@ -1,0 +1,142 @@
+/* tabview--vision $ Tabview layout and tabs, Vision */
+/* Vision variant only. StyleManager registers
+ * this bundle together with its base bundle while vision is active, so the
+ * rules need no variant selector of their own. */
+@supports (color: var(--tabview-vision-tabs-define)){
+/* One window: the tab bar and what it opens (a tab, the chat, the playlist,
+ * YouTube's panels) lie on a single glass behind the whole column. The glass is
+ * a layer of its own, so nothing inside gets a new containing block. */
+:root ytd-watch-flexy:not([theater],[fullscreen]) secondary-wrapper{
+  --yp-tabs-radius: 24px;
+  isolation: isolate;
+  font-family: inherit;
+}
+/* Behind the column is only the dark page and the ambient light of the video,
+ * so this glass lets the light through where a pane over the video dims it. The
+ * light is a blur already: a second one costs a third of every video frame. */
+:root[dark]:not([data-yp-style="solid"]) ytd-watch-flexy:not([theater],[fullscreen]) secondary-wrapper{
+  --yp-glass: rgba(120,120,126,.16);
+  --yp-glass-blur: saturate(1.7) brightness(1.5);
+}
+/* YouTube's ambient light ends under the column; stretched to the right it
+ * reaches the whole pane. The compositor scales the ready canvas. */
+:root[dark]:not([data-yp-style="solid"]) ytd-watch-flexy[is-two-columns_]:not([theater],[fullscreen]) #cinematics.ytd-watch-flexy{
+  scale: 1.35 1;
+  transform-origin: 0 50%;
+}
+:root ytd-watch-flexy:not([theater],[fullscreen]) :is(secondary-wrapper[data-yp-side],[tyt-tab^="#"] secondary-wrapper)::before{
+  content: none;
+}
+:root ytd-watch-flexy[tyt-tab^="#"]:not([theater],[fullscreen]) secondary-wrapper::before,
+:root ytd-watch-flexy:not([theater],[fullscreen]) secondary-wrapper[data-yp-side]::before{
+  content: "";
+  position: absolute;
+  inset: var(--tyt-secondary-mt) var(--tyt-secondary-mr) var(--tyt-secondary-mb) 0;
+  z-index: -1;
+  border-radius: var(--yp-tabs-radius);
+  background: var(--yp-glass);
+  backdrop-filter: var(--yp-glass-blur);
+  box-shadow: var(--yp-rim), var(--yp-lift-near);
+  pointer-events: none;
+}
+:root ytd-watch-flexy:not([is-two-columns_],[theater],[fullscreen]) secondary-wrapper::before{
+  left: var(--ytd-margin-6x);
+}
+:root:root [tyt-tab] #right-tabs #material-tabs{
+  padding: 6px;
+  gap: 2px;
+  border: none;
+  border-radius: var(--yp-tabs-radius) var(--yp-tabs-radius) 0 0;
+  background: none;
+}
+/* The box is closed: only the bar is left, on a glass of its own. */
+:root:root ytd-watch-flexy[tyt-tab=""] secondary-wrapper:not([data-yp-side]) #right-tabs #material-tabs{
+  border-radius: var(--yp-tabs-radius);
+  background: var(--yp-glass);
+  backdrop-filter: var(--yp-glass-blur);
+  box-shadow: var(--yp-rim), var(--yp-lift-near);
+}
+:root:root ytd-watch-flexy #right-tabs .tab-content{
+  border: none;
+  border-radius: 0 0 var(--yp-tabs-radius) var(--yp-tabs-radius);
+}
+:root:root ytd-watch-flexy[tyt-tab=""]:not([theater],[fullscreen]) secondary-wrapper[data-yp-side] :is(#chat,#playlist > #container,#panels > ytd-engagement-panel-section-list-renderer){
+  border: none;
+  border-radius: 0 0 var(--yp-tabs-radius) var(--yp-tabs-radius);
+}
+/* The chapters/transcript switch of a panel: no band of its own. */
+:root:root ytd-watch-flexy:not([theater],[fullscreen]) secondary-wrapper[data-yp-side="panel"] #subheader.ytd-engagement-panel-title-header-renderer{
+  border: none;
+  background: transparent;
+}
+:root:root ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content]:not(.tab-btn-hidden){
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  box-sizing: border-box;
+  min-width: min-content;
+  height: 40px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 20px;
+  background-color: transparent;
+  color: var(--yp-text-2);
+  font-size: 13px;
+  text-transform: none;
+}
+/* All tabs stay equally wide, so the open one covers the hover fill exactly. */
+:root:root ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content].active:not(.tab-btn-hidden){
+  flex: 1 1 0;
+  min-width: min-content;
+  max-width: none;
+  color: var(--yp-text-1);
+  font-weight: 600;
+}
+:root:root ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content].active>.yp-tab-pill{
+  background-color: var(--yp-fill-3);
+}
+:root:root ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content]:not(.active,.tab-btn-hidden):hover{
+  background-color: var(--yp-fill-1);
+  color: var(--yp-text-1);
+}
+:root:root ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content]>svg{
+  flex: none;
+  width: 20px;
+  height: 20px;
+  opacity: 1;
+  color: inherit;
+}
+:root:root ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content]>svg>path{
+  display: none;
+}
+:root:root ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content] .yp-tab-line{
+  display: block;
+  opacity: 1;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+:root:root ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content]>svg+span{
+  min-width: 0;
+  margin-left: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A narrow column: the comments tab, the longest name in most languages, gives
+ * way first, so no tab is pushed out of the bar. */
+:root:root #right-tabs #material-tabs{
+  container-type: inline-size;
+}
+@container (width < 360px){
+  :root:root ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content="#tab-comments"]:not(.tab-btn-hidden){
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  :root:root ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content].active:not(.tab-btn-hidden){
+    min-width: 0;
+  }
+}}

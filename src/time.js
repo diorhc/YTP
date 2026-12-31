@@ -1,30 +1,23 @@
-// Time to Read (Resume Playback)
+// Resume playback (the overlay on /watch) and the A-B loop.
 //
-// Hardened runtime module. Owns:
-//   - the resume-playback overlay (created on /watch pages when a
-//     saved timestamp is found, removed on navigation away),
-//   - the A-B loop control surface exposed as
-//     `window.YouTubePlusTimeLoop`.
-//
-// Hardening notes (intentionally narrow):
-//   - The IIFE is idempotent via `__ytpTimeInitDone__`. Hot-reload or
-//     re-injection of this file becomes a no-op after the first run,
-//     so we never double-register navigation / settings-updated
-//     listeners on the cleanupManager.
-//   - The logger and the cleanupManager are resolved lazily through
-//     small helpers, so the module works even when it loads before
-//     logger.js / cleanup-manager.js.
-//   - Public surface (`YouTubePlusTimeLoop`) stays stable. Playback positions
-//     and A-B loop state live in their own GM keys (`ytp_resume_v1` /
-//     `ytp_loop_v1`), not the settings blob, so frequent writes never wake the
-//     cross-tab blob listener; the legacy localStorage keys are read once for
-//     migration and left untouched.
+// Runs once per page: `__ytpTimeInitDone__` makes a second injection a no-op.
+// Positions and loop state have their own GM keys (`ytp_resume_v1`,
+// `ytp_loop_v1`), so frequent writes never wake the cross-tab settings listener.
+// The legacy localStorage keys are read once for migration and left untouched.
 
 (function () {
   if (window.__ytpTimeInitDone__) return;
   window.__ytpTimeInitDone__ = true;
 
   const U = window.YouTubeUtils;
+  /**
+   * Shared SVG icons live in utils; a trimmed test double may omit them.
+   * @param {string} name
+   * @param {number} [size]
+   * @returns {string}
+   */
+  const renderIcon = (name, size) => window.YouTubeUtils?.renderIcon?.(name, size) || '';
+  const escapeHTML = window.YouTubeSafeDOM.escapeHTML;
   // Stable dock-button closures and hover wiring, so repeated
   // mountDock calls dedup to a single live registration per event.
   /** @type {WeakMap<HTMLElement, (e: Event) => void>} */
@@ -58,6 +51,13 @@
   /** Release key for the classic loop button click listener. @type {symbol | null} */
   let classicLoopButtonClickKey = null;
   /**
+   * Single-slot owner of the progress-bar loop marker listeners (Vision pill
+   * or Classic flag-pins plus variant-change sync), released when loop points
+   * are cleared or marker elements are replaced.
+   * @type {{ els: HTMLElement[], isAlive: () => boolean, dispose: () => void } | null}
+   */
+  let loopRangePillBinding = null;
+  /**
    * The classic loop state listener is a session-lifetime registration (like
    * the vision pill's): it resolves the current classic buttons at dispatch
    * time and is registered exactly once, so per-mount lifecycle cycles can
@@ -66,19 +66,17 @@
   let classicLoopStateListenerRegistered = false;
   /** Session-scoped state listener: resolves the pill at dispatch time. */
   const loopStateHandler = () => {
-    const pill = /** @type {HTMLElement|null} */ (document.getElementById('yp-vision-loop-pill'));
-    if (!pill?.classList.contains('visible')) return;
     const state = window.YouTubePlusTimeLoop?.getLoopState?.() || {
       enabled: false,
       pointA: null,
       pointB: null,
     };
+    document.getElementById('yp-vision-loop-btn')?.classList.toggle('is-looping', state.enabled);
+    const pill = /** @type {HTMLElement|null} */ (document.getElementById('yp-vision-loop-pill'));
+    if (!pill?.classList.contains('visible')) return;
     populateVisionLoopPill(pill, state);
   };
-  const logS = /** @type {(err: unknown, label?: string) => void} */ (
-    (/** @type {unknown} */ err, /** @type {string|undefined} */ label = undefined) =>
-      U?.logSuppressed?.(err, label || 'Time')
-  );
+  const logS = window.YouTubePlusMakeLogS('Time');
   const withErrorBoundary = U.createWithErrorBoundary('Time');
   /**
    * Stable classic-surface state handler. Registered once (see
@@ -90,9 +88,8 @@
   const classicLoopStateHandler = () => {
     const state = window.YouTubePlusTimeLoop?.getLoopState?.();
     if (!state) return;
-    const color = state.enabled ? 'var(--yt-accent, #ff0033)' : '';
     for (const btn of document.querySelectorAll('.yp-loop-button')) {
-      /** @type {HTMLElement} */ (btn).style.color = color;
+      btn.classList.toggle('is-looping', state.enabled);
     }
     const dropdown = document.getElementById('yp-classic-loop-dropdown');
     if (dropdown?.classList.contains('visible')) {
@@ -121,16 +118,6 @@
     /** @type {MinimalLogger | null} */ (window.YouTubePlusLogger || U?.logger || null);
 
   /**
-   * Resolve the cleanupManager at call time. The same instance is shared
-   * across modules via `YouTubeUtils.cleanupManager` (a lazy getter defined
-   * in utils.js) or the `YouTubePlusCleanupManager` global fallback.
-   * @returns {CleanupManager | null}
-   */
-  const getCleanupManager = () => {
-    return U?.cleanupManager || window.YouTubePlusCleanupManager || null;
-  };
-
-  /**
    * Resume playback follows the FeatureLifecycle contract
    * (feature-registry.js): `resumeCtx` exists only while the setting is
    * on, and the per-video group (`videoScope`) is rebuilt for every
@@ -151,7 +138,7 @@
     /** @type {(...args: unknown[]) => unknown} */ (U?.setTimeout_) || setTimeout;
 
   // Shared DOM helpers from YouTubeUtils
-  const { $, byId } = U || {};
+  const { $ } = U || {};
   const onDomReady =
     U?.onDomReady ||
     (cb => {
@@ -188,6 +175,7 @@
     ctx.delegate(document, 'click', '.yp-resume-btn', handler);
     ctx.delegate(
       document,
+      // lint:custom:ignore local key: Enter/Space activates the resume button
       'keydown',
       '.yp-resume-btn',
       (/** @type {Event} */ ev, /** @type {Element} */ target) => {
@@ -202,11 +190,10 @@
     );
   };
 
-  const LEGACY_RESUME_STORAGE_KEY = 'youtube_resume_times_v1';
   const RESUME_STORAGE_KEY = 'ytp_resume_v1';
   const RESUME_SCHEMA_VERSION = 1;
   const OVERLAY_ID = 'yt-resume-overlay';
-  const RESUME_STYLE_ID = 'yp-resume-overlay-styles';
+  const RESUME_STYLE_ID = 'resume';
   const AUTO_HIDE_MS = 10000; // hide overlay after 10s
   const RESUME_MAX_ENTRIES = 500; // cap for stored video positions
   const RESUME_PERSIST_DELAY_MS = 2000; // debounce window for storage writes
@@ -241,6 +228,12 @@
   /** @type {(() => void) | null} */
   let resumePersistRelease = null;
   let resumeLastWriteAt = 0;
+  /** Watching this long past an ignored overlay replaces the position it offered. */
+  const RESUME_KEEP_MS = 60_000;
+  /** A video watched to within this many seconds of its end has nothing to resume. */
+  const RESUME_END_MARGIN_S = 10;
+  /** Video id the current per-video group was built for. @type {string | null} */
+  let attachedVideoId = null;
 
   /**
    * @param {unknown} value
@@ -317,15 +310,15 @@
    */
   const readResumeEntries = () => {
     if (resumeEntries) return resumeEntries;
-    let entries = new Map();
+    /** @type {Map<string, ResumeEntry>} */
+    let entries;
     try {
       entries = parseResumePayload_(
         window.YouTubePlusSettingsStore?.readGmKey?.(RESUME_STORAGE_KEY) ?? null
       );
       if (entries.size === 0) {
-        const legacy = parseResumePayload_(
-          U?.storage?.getItem?.(LEGACY_RESUME_STORAGE_KEY) ?? null
-        );
+        const key = U?.migrations?.keyOf?.('resume');
+        const legacy = parseResumePayload_(key ? (U?.storage?.getItem?.(key) ?? null) : null);
         if (legacy.size > 0) {
           entries = legacy;
           resumeDirty = true;
@@ -407,7 +400,7 @@
    * be determined.
    * @returns {string | null}
    */
-  const getVideoId = () => {
+  const resolveVideoId = () => {
     try {
       const base = window.YouTubeUtils?.getVideoIdFromLocation?.();
       if (base) return base;
@@ -453,7 +446,7 @@
    * @param {YouTubePlusFeatureContext} [scope]
    */
   const createOverlay = (seconds, onResume, onRestart, videoId, scope) => {
-    if (byId(OVERLAY_ID)) return;
+    if (document.getElementById(OVERLAY_ID)) return;
     if (!scope) return;
     // A child scope so hiding the overlay releases exactly its own listeners,
     // timer and node without touching the video's.
@@ -468,12 +461,14 @@
     // element during full page loads and removes foreign DOM. Instead,
     // append to the player container (#player-container) when available;
     // it is a stable ancestor and gives us absolute positioning over the
-    // video. Fall back to body only when the container is missing.
-    wrap.className = 'yp-resume-overlay yp-resume-overlay';
+    // video. On a page load the player may mount later, so the prompt starts
+    // on the player or body and moves to the container once it is there.
+    wrap.className = 'yp-resume-overlay yp-mat-thin';
     wrap.style.position = 'absolute';
     wrap.style.left = '50%';
-    wrap.style.bottom = '5%';
-    wrap.style.transform = 'translate(-50%,-50%)';
+    // Clear of the player's own controls.
+    wrap.style.bottom = '76px';
+    wrap.style.transform = 'translateX(-50%)';
     wrap.style.zIndex = '2147483647';
     wrap.style.pointerEvents = 'auto';
 
@@ -495,12 +490,18 @@
       }
     };
 
-    const playerContainer = $('#player-container');
-    if (playerContainer instanceof HTMLElement) {
-      fixPosition(playerContainer, 'static');
-      playerContainer.appendChild(wrap);
-    } else {
-      const player = $('#movie_player');
+    /** @param {Element | null} container @returns {boolean} */
+    const placeOverVideo = container => {
+      if (!(container instanceof HTMLElement)) return false;
+      fixPosition(container, 'static');
+      wrap.style.position = 'absolute';
+      wrap.style.bottom = '76px';
+      container.appendChild(wrap);
+      return true;
+    };
+    // Straight from the document: the DOM cache may still hold an early miss.
+    if (!placeOverVideo(document.querySelector('#player-container'))) {
+      const player = document.querySelector('#movie_player');
       if (player instanceof HTMLElement) {
         fixPosition(player, 'static');
         player.appendChild(wrap);
@@ -509,12 +510,15 @@
         wrap.style.bottom = '8%';
         (document.body || document.documentElement).appendChild(wrap);
       }
-    }
-    if (positionFixes.length) {
-      overlayScope.onDispose(() => {
-        for (const fix of positionFixes) fix.el.style.setProperty(fix.prop, fix.prev);
+      void U?.waitForElement?.('#player-container', AUTO_HIDE_MS)?.then(container => {
+        if (!wrap.isConnected) return;
+        const focused = wrap.contains(document.activeElement);
+        if (placeOverVideo(container) && focused) btnResume.focus();
       });
     }
+    overlayScope.onDispose(() => {
+      for (const fix of positionFixes) fix.el.style.setProperty(fix.prop, fix.prev);
+    });
 
     const title = document.createElement('div');
     title.className = 'yp-resume-title';
@@ -523,7 +527,7 @@
     const btnResume = document.createElement('button');
     btnResume.className = 'yp-resume-btn primary';
     btnResume.textContent = t('resume');
-    btnResume.setAttribute('aria-label', `${t('resume')} at ${formatTime(seconds)}`);
+    btnResume.setAttribute('aria-label', `${t('resume')} (${formatTime(seconds)})`);
     btnResume.tabIndex = 0;
     btnResume.setAttribute('data-yp-resume-action', 'resume');
 
@@ -535,9 +539,14 @@
     btnRestart.setAttribute('data-yp-resume-action', 'restart');
 
     /** Release the overlay's own scope before removing it. */
-    const removeOverlay = () => {
+    const detachOverlay = () => {
       overlayScope.dispose();
       wrap.remove();
+    };
+    const removeOverlay = () => {
+      const motion = window.YouTubePlusMotion;
+      if (motion) void motion.exit(wrap, 'toast', detachOverlay);
+      else detachOverlay();
     };
 
     /**
@@ -568,12 +577,13 @@
 
     wrap.appendChild(title);
     wrap.appendChild(actions);
+    window.YouTubePlusMotion?.enter(wrap, 'toast');
 
     const updateOverlayLabels = () => {
       wrap.setAttribute('aria-label', t('resumePlayback'));
       title.textContent = `${t('resumePlayback')} (${formatTime(seconds)})`;
       btnResume.textContent = t('resume');
-      btnResume.setAttribute('aria-label', `${t('resume')} at ${formatTime(seconds)}`);
+      btnResume.setAttribute('aria-label', `${t('resume')} (${formatTime(seconds)})`);
       btnRestart.textContent = t('startOver');
       btnRestart.setAttribute('aria-label', t('startOver'));
     };
@@ -609,9 +619,42 @@
         : `${m}:${String(s).padStart(2, '0')}`;
     });
 
+  /** During an ad the shared <video> element reports the ad's own playhead. */
+  const isAdShowing_ = () => Boolean($('#movie_player')?.matches('.ad-showing, .ad-interrupting'));
+
+  /** Forget a saved position. @param {string} videoId */
+  const dropResumeEntry_ = videoId => {
+    if (!readResumeEntries().delete(videoId)) return;
+    resumeDirty = true;
+    resumeDirtyIds.add(videoId);
+    scheduleResumePersist();
+  };
+
   /**
-   * Attach resume handlers to a `<video>` element. Idempotent via
-   * `videoEl._ytpResumeAttached`; re-attaching is a no-op. All video
+   * Record the playhead of `vid`. Skipped while the element plays something
+   * else (an ad, or the last video right after a navigation). An earlier
+   * playhead does not replace `kept`, the position the overlay offers.
+   * @param {HTMLVideoElement} videoEl
+   * @param {string} vid
+   * @param {number | null} kept
+   */
+  const recordPlayhead_ = (videoEl, vid, kept) => {
+    if (resolveVideoId() !== vid || isAdShowing_()) return;
+    const seconds = Math.floor(videoEl.currentTime || 0);
+    if (!seconds) return;
+    const { duration } = videoEl;
+    if (Number.isFinite(duration) && duration - seconds <= RESUME_END_MARGIN_S) {
+      dropResumeEntry_(vid);
+      return;
+    }
+    if (kept && seconds < kept) return;
+    stageResumeEntry_(vid, seconds);
+  };
+
+  /**
+   * Attach resume handlers to a `<video>` element. YouTube keeps one element
+   * across navigations, so the marker `videoEl._ytpResumeAttached` counts only
+   * for the video id it was set for; re-attaching that pair is a no-op. All video
    * listeners, the overlay and its timers live in the per-video group scope:
    * attaching a different video releases the group it replaces, and stopping
    * the feature releases the current one.
@@ -624,21 +667,18 @@
       return;
     }
 
-    // Mark element to prevent duplicate handlers
-    if (videoEl._ytpResumeAttached) return;
-    videoEl._ytpResumeAttached = true;
+    const vid = resolveVideoId();
+    if (videoEl._ytpResumeAttached && attachedVideoId === vid) return;
 
     // The per-video group: rebuilt when another video attaches.
     videoScope?.dispose();
     videoScope = resumeCtx.scope();
     const scope = videoScope;
+    videoEl._ytpResumeAttached = true;
+    attachedVideoId = vid;
     scope.onDispose(() => {
       delete videoEl._ytpResumeAttached;
     });
-
-    // Get current video ID dynamically each time
-    const getCurrentVideoId = () => getVideoId();
-    const vid = getCurrentVideoId();
     if (!vid) return;
 
     const saved = readResumeEntries().get(vid)?.time ?? null;
@@ -648,6 +688,14 @@
     let saveListenerRelease = null;
     let lastSavedAt = 0;
     const SAVE_THROTTLE_MS = 800; // minimum ms between writes
+    // An ignored overlay is not an answer: the offered position survives until
+    // the viewer picks "start over" or keeps watching from here for a while.
+    let restarted = false;
+    let watchedMs = 0;
+    const keptPosition = () =>
+      document.getElementById(OVERLAY_ID) || !(restarted || watchedMs >= RESUME_KEEP_MS)
+        ? saved
+        : null;
 
     const startSaving = () => {
       if (saveListenerRelease) return;
@@ -656,16 +704,11 @@
         'timeupdate',
         () => {
           try {
-            // Get current video ID each time we save
-            const currentVid = getCurrentVideoId();
-            if (!currentVid) return;
-
-            const currentSec = Math.floor(videoEl.currentTime || 0);
             const now = Date.now();
-            if (currentSec && (!lastSavedAt || now - lastSavedAt > SAVE_THROTTLE_MS)) {
-              stageResumeEntry_(currentVid, currentSec);
-              lastSavedAt = now;
-            }
+            if (lastSavedAt && now - lastSavedAt <= SAVE_THROTTLE_MS) return;
+            if (lastSavedAt && !isAdShowing_()) watchedMs += now - lastSavedAt;
+            lastSavedAt = now;
+            recordPlayhead_(videoEl, vid, keptPosition());
           } catch (e) {
             logS(e);
             getLogger()?.warn?.('Time', 'Error saving playback time', e);
@@ -682,7 +725,7 @@
     };
 
     // If saved time exists and is > 5s, show overlay
-    if (saved && saved > 5 && !byId(OVERLAY_ID)) {
+    if (saved && saved > 5 && !document.getElementById(OVERLAY_ID)) {
       createOverlay(
         saved,
         () => {
@@ -695,6 +738,7 @@
           }
         },
         () => {
+          restarted = true;
           try {
             videoEl.currentTime = 0;
             videoEl.play();
@@ -708,7 +752,8 @@
       );
     }
 
-    // Start saving when playing
+    // Autoplay usually starts before this runs, so its `play` event is gone.
+    if (!videoEl.paused) startSaving();
     scope.listen(videoEl, 'play', () => startSaving(), { passive: true });
     scope.listen(
       videoEl,
@@ -754,13 +799,13 @@
     if (!resumeCtx) return;
     // Only run on watch/shorts pages; the resume overlay applies to both.
     if (!/\/(watch|shorts)\b/.test(window.location.pathname)) {
-      byId(OVERLAY_ID)?.remove();
+      document.getElementById(OVERLAY_ID)?.remove();
       return;
     }
 
     // Drop an existing overlay unless it belongs to the current video id.
-    const currentVid = getVideoId();
-    const existingOverlay = byId(OVERLAY_ID);
+    const currentVid = resolveVideoId();
+    const existingOverlay = document.getElementById(OVERLAY_ID);
     if (existingOverlay && existingOverlay.getAttribute('data-vid') !== currentVid) {
       existingOverlay.remove();
     }
@@ -802,7 +847,7 @@
       if (document.hidden) persistResumeMemoryNow();
     });
     ctx.listen(window, 'pagehide', () => persistResumeMemoryNow());
-    ctx.listen(document, 'yt-navigate-finish', onNavigate, { passive: true });
+    ctx.onNavigate(onNavigate);
     initResume();
   };
 
@@ -812,6 +857,7 @@
     persistResumeMemoryNow();
     videoScope?.dispose();
     videoScope = null;
+    attachedVideoId = null;
     resumeCtx = null;
   };
 
@@ -829,14 +875,12 @@
 
   window.YouTubePlusTimeResume = {
     createOverlay,
-    readResumeEntries,
-    stageResumeEntry: stageResumeEntry_,
     initResume,
   };
 
   onDomReady(() => resumeTimeFeature?.sync());
 
-  // ==================== A-B Loop keyboard shortcuts ====================
+  // A-B Loop keyboard shortcuts
 
   /**
    * Clamp a single hotkey value to a single lowercase character.
@@ -870,25 +914,6 @@
   };
 
   /**
-   * True when a keydown should drive the A-B loop hotkeys: a real key event,
-   * no modifier held, the loop setting on, and no editable element focused.
-   * @param {KeyboardEvent} e
-   * @param {{ settings?: { enableLoop?: unknown }, isEditableTarget?: (target: EventTarget | null | undefined) => boolean } | null | undefined} enhancer
-   * @returns {boolean}
-   */
-  const shouldHandleLoopHotkey = (e, enhancer) => {
-    if (!e?.key) return false;
-    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
-    const enhancerEnabled = enhancer?.settings?.enableLoop;
-    const enabled =
-      typeof enhancerEnabled === 'boolean'
-        ? enhancerEnabled
-        : U?.loadFeatureEnabled?.('enableLoop', true) !== false;
-    if (!enabled) return false;
-    return !U.isEditableActiveElement(enhancer);
-  };
-
-  /**
    * @typedef {{ toggleLoop: string, setPointA: string, setPointB: string, resetPoints: string }} LoopHotkeyMap
    */
   const LOOP_HOTKEY_DEFAULTS = Object.freeze(
@@ -916,14 +941,9 @@
    * @param {Record<string, string>} hotkeys
    */
   const saveLoopHotkeys_ = hotkeys => {
-    try {
-      const store = window.YouTubePlusSettingsStore;
-      if (store?.set) {
-        store.set('loopHotkeys', hotkeys);
-      }
-    } catch (e) {
-      logS(e);
-      getLogger()?.warn?.('Time', 'Failed to save loop hotkeys', e);
+    const store = window.YouTubePlusSettingsStore;
+    if (store?.set) {
+      store.set('loopHotkeys', hotkeys);
     }
   };
 
@@ -955,10 +975,36 @@
     }
   };
 
-  /** @type {((e: KeyboardEvent) => void) | null} */
-  let loopHotkeyHandler_ = null;
+  /** @type {(() => void) | null} */
+  let loopHotkeyRelease_ = null;
   /** @type {boolean} */
   let loopHotkeysMigrated_ = false;
+
+  /**
+   * The A-B loop combinations, live: null while the feature is off, and the
+   * A/B/reset keys only while the loop is running, so `k`/`l`/`o` keep
+   * YouTube's own shortcuts until the user turns the loop on. Re-read on every
+   * keydown, so the shared dispatcher picks the change up without re-registering.
+   * @param {{ settings?: { enableLoop?: unknown } } | null | undefined} enhancer
+   * @returns {() => YouTubePlusHotkeyCombo | null}
+   */
+  const loopHotkeyCombo_ = enhancer => () => {
+    const enhancerEnabled = enhancer?.settings?.enableLoop;
+    const enabled =
+      typeof enhancerEnabled === 'boolean'
+        ? enhancerEnabled
+        : U?.loadFeatureEnabled?.('enableLoop', true) !== false;
+    if (!enabled) return null;
+    const hotkeys = readLoopHotkeys_();
+    const keys = [hotkeys.toggleLoop];
+    if (loopControl.enabled) {
+      keys.push(hotkeys.setPointA, hotkeys.setPointB, hotkeys.resetPoints);
+    }
+    // No modifiers, exactly as before; input fields are skipped by the
+    // dispatcher, so `shouldHandleLoopHotkey` only supplies the setting gate.
+    const normalized = [...new Set(keys.map(v => String(v || '').slice(0, 1)).filter(Boolean))];
+    return normalized.length ? { key: normalized } : null;
+  };
 
   /**
    * Register the A-B loop keyboard shortcuts. Can be called with an
@@ -967,64 +1013,44 @@
    *
    * Settings are re-read on every keystroke so changes made through
    * the settings modal take effect immediately without a page reload.
-   * @param {{ settings?: { enableLoop?: boolean }, isEditableTarget?: (target: EventTarget | null | undefined) => boolean } | null} [enhancer]
+   * @param {{ settings?: { enableLoop?: boolean } } | null} [enhancer]
    */
   function registerHotkeys(enhancer) {
     try {
-      if (loopHotkeyHandler_) return;
+      if (loopHotkeyRelease_) return;
 
       if (!loopHotkeysMigrated_) {
         migrateLegacyLoopHotkeys_();
         loopHotkeysMigrated_ = true;
       }
 
-      loopHotkeyHandler_ = (/** @type {KeyboardEvent} */ e) => {
-        if (!shouldHandleLoopHotkey(e, enhancer)) return;
-
+      const handle = (/** @type {KeyboardEvent} */ e) => {
         const key = String(e.key).toLowerCase();
         const hotkeys = readLoopHotkeys_();
 
         if (key === hotkeys.toggleLoop) {
-          e.preventDefault();
           toggleLoop();
         } else if (key === hotkeys.setPointA) {
-          e.preventDefault();
           setLoopPoint('A');
         } else if (key === hotkeys.setPointB) {
-          e.preventDefault();
           setLoopPoint('B');
         } else if (key === hotkeys.resetPoints) {
-          e.preventDefault();
           resetLoopPoints();
         }
       };
 
-      const cm = getCleanupManager();
-      if (cm && typeof cm.registerListener === 'function') {
-        // Session lifetime: the once-guard above prevents re-registration.
-        cm.registerListener(
-          document,
-          'keydown',
-          /** @type {EventListener} */ (/** @type {unknown} */ (loopHotkeyHandler_)),
-          true,
-          'session'
-        );
-      } else {
-        window.YouTubePlusCleanupManager?.registerListener?.(
-          document,
-          'keydown',
-          /** @type {EventListener} */ (/** @type {unknown} */ (loopHotkeyHandler_)),
-          true,
-          true
-        );
-      }
+      // Session lifetime through the shared dispatcher: one keydown listener
+      // for every feature, released by the registry teardown.
+      const register = U?.hotkey || window.YouTubePlusFeatureRegistry?.hotkey;
+      loopHotkeyRelease_ =
+        register?.(loopHotkeyCombo_(enhancer), handle, { label: 'time-loop' }) || null;
     } catch (e) {
       logS(e);
       getLogger()?.warn?.('Time', 'Failed to register loop keyboard shortcuts', e);
     }
   }
 
-  // ==================== A-B Loop Control ====================
+  // A-B Loop Control
 
   /**
    * A-B loop control state. `pointA` / `pointB` are stored in
@@ -1073,7 +1099,7 @@
 
   /** Persist the loop state to its standalone key. Non-fatal on failure. */
   function saveLoopState() {
-    const videoId = getVideoId();
+    const videoId = resolveVideoId();
     loopControl.videoId = videoId;
     try {
       const state = {
@@ -1101,17 +1127,42 @@
 
   const getVideoElement = () =>
     /** @type {HTMLVideoElement | null} */ (
-      window.YouTubePlusDOMCache?.querySelector?.('video') || document.querySelector('video')
+      U?.getShortsPlayer?.()?.querySelector('video') ||
+        window.YouTubePlusDOMCache?.querySelector?.('video') ||
+        document.querySelector('video')
     );
 
+  /** The Shorts player's own `loop` flag while this feature holds it. @type {boolean | null} */
+  let shortsOwnLoop = null;
+
+  /**
+   * @param {HTMLVideoElement} video
+   * @param {boolean} on
+   */
+  function setVideoLoop(video, on) {
+    if (U?.getShortsPlayer?.()) shortsOwnLoop ??= video.loop;
+    video.loop = on;
+  }
+
+  /**
+   * Hand the flag back. A Short repeats by itself, so it gets its own value;
+   * a regular video plays once.
+   * @param {HTMLVideoElement} video
+   */
+  function releaseVideoLoop(video) {
+    if (!U?.getShortsPlayer?.()) video.loop = false;
+    else if (shortsOwnLoop !== null) video.loop = shortsOwnLoop;
+    shortsOwnLoop = null;
+  }
+
+  /** Registration of the active loop listener. @type {symbol | null | undefined} */
+  let loopListenerKey = null;
+
   function removeLoopListener() {
-    if (loopControl.timeUpdateListener) {
-      const video = getVideoElement();
-      if (video) {
-        video.removeEventListener('timeupdate', loopControl.timeUpdateListener);
-      }
-      loopControl.timeUpdateListener = null;
-    }
+    if (!loopControl.timeUpdateListener) return;
+    window.YouTubePlusCleanupManager?.unregisterListener?.(loopListenerKey ?? null);
+    loopListenerKey = null;
+    loopControl.timeUpdateListener = null;
   }
 
   /**
@@ -1130,7 +1181,7 @@
       }
     };
 
-    window.YouTubePlusCleanupManager?.registerListener?.(
+    loopListenerKey = window.YouTubePlusCleanupManager?.registerListener?.(
       video,
       'timeupdate',
       loopControl.timeUpdateListener,
@@ -1139,11 +1190,140 @@
     );
   }
 
+  function disposeLoopRangePillBinding() {
+    if (!loopRangePillBinding) return;
+    loopRangePillBinding.dispose();
+    loopRangePillBinding = null;
+  }
+
+  function clearClassicMarkers() {
+    for (const el of document.querySelectorAll('.yp-loop-classic-marker')) el.remove();
+  }
+
+  function clearVisionPill() {
+    const pill = document.querySelector('.yp-loop-range-pill');
+    if (pill) pill.remove();
+  }
+
   function removeLoopBubbles() {
-    const bubbleA = document.querySelector('.yp-loop-bubble-a');
-    if (bubbleA) bubbleA.remove();
-    const bubbleB = document.querySelector('.yp-loop-bubble-b');
-    if (bubbleB) bubbleB.remove();
+    disposeLoopRangePillBinding();
+    clearVisionPill();
+    clearClassicMarkers();
+  }
+
+  /** @param {number} percent */
+  const clampPercent = percent => Math.min(100, Math.max(0, percent));
+
+  /** @param {number} seconds */
+  const formatLoopDuration = seconds => {
+    const rounded = Math.max(0, Math.round(seconds));
+    return rounded >= 60 ? formatTime(rounded) : t('secondsShort', { n: rounded });
+  };
+
+  /** @param {number | null} seconds */
+  function seekVideoTo(seconds) {
+    const video = getVideoElement();
+    if (video && typeof seconds === 'number' && Number.isFinite(seconds)) {
+      video.currentTime = seconds;
+    }
+  }
+
+  /** @param {'A' | 'B'} point */
+  const seekLoopPointTo = point => {
+    const range = getLoopRange();
+    if (range) {
+      seekVideoTo(point === 'A' ? range.start : range.end);
+      return;
+    }
+    seekVideoTo(point === 'A' ? loopControl.pointA : loopControl.pointB);
+  };
+
+  /** @type {readonly [string, () => void][]} */
+  const LOOP_RANGE_PILL_ACTIONS = [
+    ['.yp-loop-pill-toggle', () => toggleLoop()],
+    ['.yp-loop-pill-reset', () => resetLoopPoints()],
+    ['.yp-loop-pill-seek-a, .yp-loop-classic-marker-a', () => seekLoopPointTo('A')],
+    ['.yp-loop-pill-seek-b, .yp-loop-classic-marker-b', () => seekLoopPointTo('B')],
+    ['.yp-loop-pill-seek-single', () => seekVideoTo(loopControl.pointA ?? loopControl.pointB)],
+  ];
+
+  /** @param {Event} e */
+  const stopLoopPillPropagation = e => {
+    e.stopPropagation();
+  };
+
+  /** @param {Event} e */
+  function handleLoopRangePillClick(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const target = e.target instanceof Element ? e.target : null;
+    if (!target) return;
+    for (const [selector, action] of LOOP_RANGE_PILL_ACTIONS) {
+      if (target.closest(selector)) {
+        action();
+        return;
+      }
+    }
+  }
+
+  /** @param {HTMLElement[]} els */
+  function bindLoopMarkers(els) {
+    const prevEls = loopRangePillBinding?.els || [];
+    const sameEls = prevEls.length === els.length && els.every((el, idx) => prevEls[idx] === el);
+    if (sameEls && loopRangePillBinding?.isAlive()) return;
+    disposeLoopRangePillBinding();
+    const cm = window.YouTubePlusCleanupManager;
+    if (typeof cm?.registerListener !== 'function') return;
+    /** @type {readonly [string, (e: Event) => void][]} */
+    const bindings = [
+      ['mousedown', stopLoopPillPropagation],
+      ['pointerdown', stopLoopPillPropagation],
+      ['click', handleLoopRangePillClick],
+    ];
+    const keys = [
+      ...els.flatMap(el =>
+        bindings.map(([ev, fn]) => cm.registerListener(el, ev, fn, undefined, false))
+      ),
+      cm.registerListener(
+        document,
+        'yp-theme-variant-changed',
+        updateLoopProgressBar,
+        undefined,
+        false
+      ),
+    ];
+    loopRangePillBinding = {
+      els,
+      isAlive: () => !cm.listeners || keys.some(key => Boolean(key && cm.listeners.has(key))),
+      dispose: () => {
+        for (const key of keys) {
+          if (key) cm.unregisterListener?.(key);
+        }
+      },
+    };
+  }
+
+  /** @param {Element} progressBar */
+  function getOrCreateLoopRangePill(progressBar) {
+    clearClassicMarkers();
+    let pill = /** @type {HTMLElement | null} */ (progressBar.querySelector('.yp-loop-range-pill'));
+    if (!pill) {
+      clearVisionPill();
+      pill = document.createElement('div');
+      progressBar.appendChild(pill);
+    }
+    bindLoopMarkers([pill]);
+    return pill;
+  }
+
+  /**
+   * @param {HTMLElement} pill
+   * @param {string} modeClass
+   * @param {number} posPercent
+   */
+  function setLoopPillShell(pill, modeClass, posPercent) {
+    pill.className = `yp-loop-range-pill yp-mat vision-loop-pill ${modeClass}${loopControl.enabled ? ' is-active' : ''}`;
+    pill.style.setProperty('--yp-loop-pos', `${posPercent}%`);
   }
 
   /**
@@ -1151,44 +1331,149 @@
    * @param {'A' | 'B'} point
    * @param {number} time
    * @param {number} percent
-   * @param {boolean} isVision
    */
-  function renderLoopBubble(progressBar, point, time, percent, isVision) {
-    const selector = `.yp-loop-bubble-${point.toLowerCase()}`;
-    let bubble = /** @type {HTMLElement|null} */ (progressBar.querySelector(selector));
-    if (!bubble) {
-      bubble = document.createElement('div');
-      progressBar.appendChild(bubble);
-    }
-    bubble.className = `yp-loop-bubble-${point.toLowerCase()} ${isVision ? 'vision-loop-bubble' : 'classic-loop-bubble'}`;
-    bubble.style.left = `${percent}%`;
-    bubble.style.pointerEvents = 'none';
-
-    if (isVision) {
-      U.setSafeHTML?.(
-        bubble,
-        `
-        <span class="yp-loop-badge-pill">${point}</span>
-        <span class="yp-loop-badge-time">${formatTime(time)}</span>
-        <div class="yp-loop-bubble-tail"></div>
+  function renderSingleLoopPill(progressBar, point, time, percent) {
+    const pill = getOrCreateLoopRangePill(progressBar);
+    setLoopPillShell(pill, 'yp-loop-pill--single', percent);
+    const pointLabel = escapeHTML(t(point === 'A' ? 'pointA' : 'pointB'));
+    const formattedTime = formatTime(time);
+    const resetLabel = escapeHTML(t('resetLoopPoints'));
+    U.setSafeHTML?.(
+      pill,
       `
-      );
-    } else {
-      U.setSafeHTML?.(
-        bubble,
-        `
+        <button class="yp-loop-pill-btn yp-loop-pill-seek-single" type="button" data-yp-tip="${pointLabel}" aria-label="${pointLabel} ${formattedTime}">
+          <span class="yp-loop-point-tag yp-loop-point-tag--solo">${point}</span>
+          <span class="yp-loop-time-val">${formattedTime}</span>
+        </button>
+        <button class="yp-loop-pill-btn yp-loop-pill-reset" type="button" data-yp-tip="${resetLabel}" aria-label="${resetLabel}">${renderIcon('close', 12)}</button>
+      `
+    );
+  }
+
+  /**
+   * @param {Element} progressBar
+   * @param {{ start: number, end: number }} range
+   * @param {number} startPercent
+   * @param {number} endPercent
+   */
+  function renderFullLoopPill(progressBar, range, startPercent, endPercent) {
+    const pill = getOrCreateLoopRangePill(progressBar);
+    setLoopPillShell(pill, 'yp-loop-pill--range', (startPercent + endPercent) / 2);
+    const isEnabled = loopControl.enabled;
+    const toggleLabel = escapeHTML(t('enableLoopLabel'));
+    const labelA = escapeHTML(t('pointA'));
+    const labelB = escapeHTML(t('pointB'));
+    const formattedA = formatTime(range.start);
+    const formattedB = formatTime(range.end);
+    const durationText = escapeHTML(formatLoopDuration(range.end - range.start));
+    const resetLabel = escapeHTML(t('resetLoopPoints'));
+
+    U.setSafeHTML?.(
+      pill,
+      `
+        <button class="yp-loop-pill-btn yp-loop-pill-toggle" type="button" data-yp-tip="${toggleLabel}" aria-label="${toggleLabel}" aria-pressed="${isEnabled ? 'true' : 'false'}">
+          <span class="yp-loop-status-dot" aria-hidden="true"></span>
+        </button>
+        <button class="yp-loop-pill-btn yp-loop-pill-seek-a" type="button" data-yp-tip="${labelA}" aria-label="${labelA} ${formattedA}">
+          <span class="yp-loop-point-tag">A</span>
+          <span class="yp-loop-time-val">${formattedA}</span>
+        </button>
+        <span class="yp-loop-pill-arrow" aria-hidden="true">${renderIcon('arrowRight', 13)}</span>
+        <button class="yp-loop-pill-btn yp-loop-pill-seek-b" type="button" data-yp-tip="${labelB}" aria-label="${labelB} ${formattedB}">
+          <span class="yp-loop-point-tag">B</span>
+          <span class="yp-loop-time-val">${formattedB}</span>
+        </button>
+        <span class="yp-loop-pill-sep" aria-hidden="true"></span>
+        <span class="yp-loop-pill-duration">${durationText}</span>
+        <button class="yp-loop-pill-btn yp-loop-pill-reset" type="button" data-yp-tip="${resetLabel}" aria-label="${resetLabel}">${renderIcon('close', 12)}</button>
+      `
+    );
+  }
+
+  /**
+   * @param {Element} progressBar
+   * @param {'A' | 'B'} point
+   * @returns {HTMLButtonElement}
+   */
+  function getOrCreateClassicMarker(progressBar, point) {
+    const selector = `.yp-loop-classic-marker-${point.toLowerCase()}`;
+    let marker = /** @type {HTMLButtonElement | null} */ (progressBar.querySelector(selector));
+    if (!marker) {
+      const stale = document.querySelector(selector);
+      if (stale) stale.remove();
+      marker = document.createElement('button');
+      marker.type = 'button';
+      progressBar.appendChild(marker);
+    }
+    return marker;
+  }
+
+  /**
+   * @param {HTMLButtonElement} marker
+   * @param {'A' | 'B'} point
+   * @param {number} time
+   * @param {number} percent
+   * @param {'is-align-left' | 'is-align-right'} alignClass
+   * @param {boolean} lifted
+   */
+  function populateClassicMarker(marker, point, time, percent, alignClass, lifted) {
+    const formatted = formatTime(time);
+    const pointLabel = escapeHTML(t(point === 'A' ? 'pointA' : 'pointB'));
+    marker.className = `yp-loop-classic-marker yp-loop-classic-marker-${point.toLowerCase()} ${alignClass}${lifted ? ' is-lifted' : ''}${loopControl.enabled ? ' is-active' : ''}`;
+    marker.style.left = `${percent}%`;
+    marker.setAttribute('data-yp-tip', pointLabel);
+    marker.setAttribute('aria-label', `${pointLabel} ${formatted}`);
+    U.setSafeHTML?.(
+      marker,
+      `
         <div class="yp-loop-classic-flag">
           <span class="yp-loop-classic-flag-letter">${point}</span>
-          <span class="yp-loop-classic-flag-time">${formatTime(time)}</span>
+          <span class="yp-loop-classic-flag-time">${formatted}</span>
         </div>
         <div class="yp-loop-classic-needle"></div>
       `
-      );
-    }
+    );
+  }
+
+  /**
+   * @param {Element} progressBar
+   * @param {'A' | 'B'} point
+   * @param {number} time
+   * @param {number} percent
+   */
+  function renderClassicSingleMarker(progressBar, point, time, percent) {
+    clearVisionPill();
+    const otherSelector = `.yp-loop-classic-marker-${point === 'A' ? 'b' : 'a'}`;
+    for (const el of document.querySelectorAll(otherSelector)) el.remove();
+    const marker = getOrCreateClassicMarker(progressBar, point);
+    const align = percent > 88 ? 'is-align-left' : 'is-align-right';
+    populateClassicMarker(marker, point, time, percent, align, false);
+    bindLoopMarkers([marker]);
+  }
+
+  /**
+   * @param {Element} progressBar
+   * @param {{ start: number, end: number }} range
+   * @param {number} startPercent
+   * @param {number} endPercent
+   */
+  function renderClassicRangeMarkers(progressBar, range, startPercent, endPercent) {
+    clearVisionPill();
+    const nearLeft = startPercent < 12;
+    const nearRight = !nearLeft && endPercent > 88;
+    const tight = endPercent - startPercent < 14;
+    const alignA = nearLeft ? 'is-align-right' : 'is-align-left';
+    const alignB = nearRight ? 'is-align-left' : 'is-align-right';
+    const markerA = getOrCreateClassicMarker(progressBar, 'A');
+    const markerB = getOrCreateClassicMarker(progressBar, 'B');
+    populateClassicMarker(markerA, 'A', range.start, startPercent, alignA, nearLeft && tight);
+    populateClassicMarker(markerB, 'B', range.end, endPercent, alignB, nearRight && tight);
+    bindLoopMarkers([markerA, markerB]);
   }
 
   function findLoopProgressBarElement() {
     let progressBar =
+      U?.getShortsPlayer?.()?.querySelector('.ytp-progress-bar-container') ||
       document.querySelector('.ytp-progress-bar-container') ||
       document.querySelector('.ytp-scrubber-container') ||
       document.querySelector('[role="slider"][aria-label*="video"]') ||
@@ -1206,9 +1491,11 @@
   /** @param {Element} progressBar */
   function getOrCreateLoopIndicator(progressBar) {
     let indicator = /** @type {HTMLElement | null} */ (
-      document.querySelector('.yp-loop-indicator')
+      progressBar.querySelector('.yp-loop-indicator')
     );
     if (!indicator) {
+      const stale = document.querySelector('.yp-loop-indicator');
+      if (stale) stale.remove();
       indicator = document.createElement('div');
       indicator.className = 'yp-loop-indicator';
       const compStyle = window.getComputedStyle(progressBar);
@@ -1216,11 +1503,6 @@
         /** @type {HTMLElement} */ (progressBar).style.position = 'relative';
       }
       progressBar.appendChild(indicator);
-      indicator.style.position = 'absolute';
-      indicator.style.top = '0';
-      indicator.style.height = '100%';
-      indicator.style.pointerEvents = 'none';
-      indicator.style.zIndex = '1000';
     }
     return indicator;
   }
@@ -1235,14 +1517,14 @@
   function updateSingleLoopPointIndicator(progressBar, indicator, video, point, isVision) {
     const timeVal = point === 'A' ? loopControl.pointA : loopControl.pointB;
     if (timeVal === null) return;
-    const percent = (timeVal / video.duration) * 100;
+    const percent = clampPercent((timeVal / video.duration) * 100);
     indicator.style.left = `${percent}%`;
     indicator.style.width = '2px';
     indicator.style.display = 'block';
-    renderLoopBubble(progressBar, point, timeVal, percent, isVision);
-    const otherPoint = point === 'A' ? 'b' : 'a';
-    const otherEl = progressBar.querySelector(`.yp-loop-bubble-${otherPoint}`);
-    if (otherEl) otherEl.remove();
+    indicator.classList.add('is-single');
+    indicator.classList.toggle('is-active', loopControl.enabled);
+    if (isVision) renderSingleLoopPill(progressBar, point, timeVal, percent);
+    else renderClassicSingleMarker(progressBar, point, timeVal, percent);
   }
 
   /** Render the on-screen progress-bar indicator for the loop range. */
@@ -1279,15 +1561,17 @@
 
     const range = getLoopRange();
     if (!range) return;
-    const startPercent = (range.start / video.duration) * 100;
-    const endPercent = (range.end / video.duration) * 100;
+    const startPercent = clampPercent((range.start / video.duration) * 100);
+    const endPercent = clampPercent((range.end / video.duration) * 100);
 
     indicator.style.left = `${startPercent}%`;
     indicator.style.width = `${Math.max(0.2, endPercent - startPercent)}%`;
     indicator.style.display = 'block';
+    indicator.classList.remove('is-single');
+    indicator.classList.toggle('is-active', loopControl.enabled);
 
-    renderLoopBubble(progressBar, 'A', range.start, startPercent, isVision);
-    renderLoopBubble(progressBar, 'B', range.end, endPercent, isVision);
+    if (isVision) renderFullLoopPill(progressBar, range, startPercent, endPercent);
+    else renderClassicRangeMarkers(progressBar, range, startPercent, endPercent);
   }
 
   function notifyLoopStateChanged() {
@@ -1337,9 +1621,9 @@
 
     if (loopControl.enabled) {
       if (loopControl.pointA === null && loopControl.pointB === null) {
-        video.loop = true;
+        setVideoLoop(video, true);
       } else {
-        video.loop = false;
+        setVideoLoop(video, false);
         setupLoopListener(video);
       }
       U?.NotificationManager.show(t('loopEnabled'), {
@@ -1347,7 +1631,7 @@
         type: 'success',
       });
     } else {
-      video.loop = false;
+      releaseVideoLoop(video);
       removeLoopListener();
       U?.NotificationManager.show(t('loopDisabled'), {
         duration: 1500,
@@ -1391,7 +1675,7 @@
     // If both points are set and loop is active, (re-)install the
     // timeupdate listener using the normalized range.
     if (loopControl.enabled && getLoopRange()) {
-      video.loop = false;
+      setVideoLoop(video, false);
       setupLoopListener(video);
     }
 
@@ -1412,7 +1696,7 @@
     if (loopControl.enabled) {
       const video = getVideoElement();
       if (video) {
-        video.loop = true;
+        setVideoLoop(video, true);
         removeLoopListener();
       }
     }
@@ -1435,17 +1719,17 @@
     removeLoopListener();
 
     if (!(_featureEnabled() && loopControl.enabled)) {
-      video.loop = false;
+      releaseVideoLoop(video);
       updateLoopProgressBar();
       notifyLoopStateChanged();
       return;
     }
 
     if (getLoopRange()) {
-      video.loop = false;
+      setVideoLoop(video, false);
       setupLoopListener(video);
     } else {
-      video.loop = true;
+      setVideoLoop(video, true);
     }
 
     updateLoopProgressBar();
@@ -1461,7 +1745,7 @@
       const state = JSON.parse(raw);
       if (!state || typeof state !== 'object') return;
 
-      const currentVid = getVideoId();
+      const currentVid = resolveVideoId();
       // Only the saved video's points are restored; another video's state is
       // neither applied nor erased.
       if (!currentVid || state.videoId !== currentVid) return;
@@ -1547,7 +1831,7 @@
     updateLoopProgressBar,
   };
 
-  // --- Classic controls loop button (extracted from basic.js) ---
+  // Classic controls loop button (extracted from basic.js)
   const formatLoopTime = /** @param {number|null} tVal */ tVal => {
     if (typeof tVal !== 'number') return '--:--';
     const m = Math.floor(tVal / 60);
@@ -1587,6 +1871,23 @@
       d.on(dropdown, 'click', selector, handler);
       offs.push(() => d.off(dropdown, 'click', selector, handler));
     }
+    // Escape and outside clicks close the popover natively; mirror that into
+    // the `.visible` state flag the module reads.
+    const onToggle = (/** @type {Event} */ event) => {
+      if (/** @type {ToggleEvent} */ (event).newState === 'closed') {
+        dropdown.classList.remove('visible');
+      }
+    };
+    const toggleKey = window.YouTubePlusCleanupManager?.registerListener?.(
+      dropdown,
+      'toggle',
+      onToggle,
+      undefined,
+      true
+    );
+    if (toggleKey) {
+      offs.push(() => window.YouTubePlusCleanupManager?.unregisterListener?.(toggleKey));
+    }
     classicLoopDropdownDelegation = {
       el: dropdown,
       dispose: () => {
@@ -1603,6 +1904,7 @@
     const isEnabled = state.enabled;
     const timeA = formatLoopTime(state.pointA);
     const timeB = formatLoopTime(state.pointB);
+    const hasPoints = typeof state.pointA === 'number' || typeof state.pointB === 'number';
 
     U.setSafeHTML?.(
       dropdown,
@@ -1610,7 +1912,7 @@
         <div class="studio-dropdown-item yp-classic-loop-item yp-classic-loop-toggle-item${isEnabled ? ' is-active' : ''}">
           <span class="yp-classic-loop-item-left">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
-            <span>${t('enableLoopLabel') || 'Повтор видео'}</span>
+            <span>${escapeHTML(t('enableLoopLabel')) || 'Повтор видео'}</span>
           </span>
           <span class="yp-classic-loop-status-badge">${isEnabled ? t('stateOn') : t('stateOff')}</span>
         </div>
@@ -1618,22 +1920,22 @@
         <div class="studio-dropdown-item yp-classic-loop-item yp-classic-set-a-item${typeof state.pointA === 'number' ? ' has-point' : ''}">
           <span class="yp-classic-loop-item-left">
             <span class="yp-classic-loop-point-badge">A</span>
-            <span>${t('setPointAHotkey') || 'Задать точку A'}</span>
+            <span>${escapeHTML(t('setPointAHotkey')) || 'Задать точку A'}</span>
           </span>
           <span class="yp-classic-loop-time-badge">${timeA}</span>
         </div>
         <div class="studio-dropdown-item yp-classic-loop-item yp-classic-set-b-item${typeof state.pointB === 'number' ? ' has-point' : ''}">
           <span class="yp-classic-loop-item-left">
             <span class="yp-classic-loop-point-badge">B</span>
-            <span>${t('setPointBHotkey') || 'Задать точку B'}</span>
+            <span>${escapeHTML(t('setPointBHotkey')) || 'Задать точку B'}</span>
           </span>
           <span class="yp-classic-loop-time-badge">${timeB}</span>
         </div>
         <div class="yp-classic-loop-divider"></div>
-        <div class="studio-dropdown-item yp-classic-loop-item yp-classic-reset-item">
+        <div class="studio-dropdown-item yp-classic-loop-item yp-classic-reset-item${hasPoints ? '' : ' is-disabled'}">
           <span class="yp-classic-loop-item-left">
             <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
-            <span>${t('loopPointsReset') || 'Сбросить A-B'}</span>
+            <span>${escapeHTML(t('loopPointsReset')) || 'Сбросить A-B'}</span>
           </span>
         </div>
       `
@@ -1661,7 +1963,11 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'ytp-button yp-loop-button';
-      btn.setAttribute('title', t('enableLoopLabel') || 'Loop');
+      btn.classList.toggle(
+        'is-looping',
+        Boolean(window.YouTubePlusTimeLoop?.getLoopState?.()?.enabled)
+      );
+      btn.setAttribute('data-yp-tip', t('enableLoopLabel') || 'Loop');
       btn.setAttribute('aria-label', t('enableLoopLabel') || 'Loop');
       btn.setAttribute('tabindex', '0');
       window.YouTubeUtils?.renderTemplateClone?.(
@@ -1683,6 +1989,7 @@
         dropdown.id = 'yp-classic-loop-dropdown';
         document.body.appendChild(dropdown);
       }
+      dropdown.setAttribute('popover', 'auto');
       // The dropdown delegation is created once per element; content refreshes
       // never register anything.
       ensureClassicLoopDropdownDelegation(dropdown);
@@ -1694,22 +2001,8 @@
           pointA: null,
           pointB: null,
         };
-        btn.style.color = state.enabled ? 'var(--yt-accent, #ff0033)' : '';
+        btn.classList.toggle('is-looping', state.enabled);
         populateClassicLoopDropdown(dropdown, state);
-      };
-
-      const positionDropdown = () => {
-        if (!dropdown) return;
-        const rect = btn.getBoundingClientRect();
-        if (rect.width === 0 && rect.height === 0) return;
-        const clampedLeft = Math.max(
-          120,
-          Math.min(window.innerWidth - 120, rect.left + rect.width / 2)
-        );
-        dropdown.style.left = `${clampedLeft}px`;
-        dropdown.style.bottom = `${window.innerHeight - rect.top + 10}px`;
-        dropdown.style.top = 'auto';
-        dropdown.style.right = 'auto';
       };
 
       // The classic popover wiring (button + shared dropdown listeners) is
@@ -1721,10 +2014,42 @@
         window.YouTubePlusEventDelegation?.attachHoverPopover?.(btn, dropdown, {
           show: () => {
             updateDropdown();
-            positionDropdown();
+            const rect = btn.getBoundingClientRect();
+            if (rect.width !== 0 || rect.height !== 0) {
+              dropdown.style.left = `${Math.max(
+                120,
+                Math.min(window.innerWidth - 120, rect.left + rect.width / 2)
+              )}px`;
+              dropdown.style.right = 'auto';
+              // The shared positioner decides up vs down; this classic anchor
+              // opens upward, matching the bar it hangs from.
+              window.YouTubePlusFeatureRegistry?.PopoverController?.positionDropdown?.(
+                btn,
+                dropdown,
+                { preferDown: false, gap: 10 }
+              );
+            }
+            const motion = window.YouTubePlusMotion;
+            // Already up (the pointer came back to the button): no second entrance.
+            const shown = dropdown.classList.contains('visible') && !motion?.leaving?.(dropdown);
             dropdown.classList.add('visible');
+            if (!dropdown.matches(':popover-open') && typeof dropdown.showPopover === 'function') {
+              dropdown.showPopover();
+            }
+            if (!shown) motion?.enter(dropdown, 'pop', btn);
           },
-          hide: () => dropdown.classList.remove('visible'),
+          hide: () => {
+            const hide = () => {
+              dropdown.classList.remove('visible');
+              if (dropdown.matches(':popover-open')) dropdown.hidePopover();
+            };
+            if (!dropdown.classList.contains('visible')) return;
+            const motion = window.YouTubePlusMotion;
+            // Escape may have closed it natively: then there is nothing left to play.
+            if (dropdown.matches(':popover-open') && motion?.live?.()) {
+              void motion.exit(dropdown, 'pop', hide);
+            } else hide();
+          },
         }) || null;
 
       // The session-lifetime state listener is registered exactly once; the
@@ -1784,7 +2109,7 @@
     timeSetTimeout_(loadLoopState, 1000);
   }
 
-  // --- FeatureRegistry descriptor: loop (Vision dock surface) ---
+  // FeatureRegistry descriptor: loop (Vision dock surface)
   // Owns the dock button and the hover loop pill; the loop feature has one
   // implementation.
   const descLoopIconSVG =
@@ -1818,7 +2143,7 @@
               ? `<img src="${frame}" class="yp-vision-loop-preview-img" alt="${pointTitle}" />`
               : `<div class="yp-vision-loop-preview-empty">
                   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="4"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
-                  <span>${t('noPreview') || 'Нет кадра'}</span>
+                  <span>${escapeHTML(t('noPreview')) || 'Нет кадра'}</span>
                  </div>`
           }
         </div>
@@ -1846,16 +2171,16 @@
         <div class="yp-vision-loop-header">
           <button class="yp-vision-loop-toggle-btn ${isEnabled ? 'is-active' : ''}" type="button">
             <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.1"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
-            <span>${t('loopState', { state: isEnabled ? t('stateOn') : t('stateOff') })}</span>
+            <span>${escapeHTML(t('loopState', { state: isEnabled ? t('stateOn') : t('stateOff') }))}</span>
           </button>
-          <button class="yp-vision-reset-btn yp-studio-btn" type="button" title="${t('resetLoopPoints')}">
+          <button class="yp-vision-reset-btn yp-studio-btn" type="button" data-yp-tip="${escapeHTML(t('resetLoopPoints'))}" aria-label="${escapeHTML(t('resetLoopPoints'))}">
             <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
           </button>
         </div>
         <div class="yp-vision-loop-cards">
           ${renderVisionLoopPreviewCard('A', labelA, timeA, state.frameA || '', state.pointA !== null)}
           <div class="yp-vision-loop-middle">
-            <span class="yp-vision-loop-middle-arrow">→</span>
+            <span class="yp-vision-loop-middle-arrow">${renderIcon('arrowRight', 16)}</span>
             ${durationSec ? `<span class="yp-vision-loop-middle-duration">${durationSec}</span>` : ''}
           </div>
           ${renderVisionLoopPreviewCard('B', labelB, timeB, state.frameB || '', state.pointB !== null)}
@@ -1921,7 +2246,7 @@
           btn.className = 'vision-dock-btn yp-loop-button';
           btn.id = 'yp-vision-loop-btn';
           const title = t('enableLoopLabel') || 'Loop';
-          btn.setAttribute('title', title);
+          btn.setAttribute('data-yp-tip', title);
           btn.setAttribute('aria-label', title);
           btn.setAttribute('tabindex', '0');
           if (U?.setSafeHTML) {
@@ -1933,12 +2258,19 @@
           }
           dock.appendChild(btn);
         }
+        // The loop is remembered between pages: a new button starts lit.
+        btn.classList.toggle(
+          'is-looping',
+          Boolean(window.YouTubePlusTimeLoop?.getLoopState?.()?.enabled)
+        );
 
         // Hover pill (was zoom.js setupVisionLoopPopover).
         let loopPill = /** @type {HTMLElement|null} */ (
           player.querySelector('#yp-vision-loop-pill')
         );
         if (!loopPill) {
+          // The pill of another player is stale once the dock has moved.
+          document.getElementById('yp-vision-loop-pill')?.remove();
           loopPill = document.createElement('div');
           loopPill.id = 'yp-vision-loop-pill';
           player.appendChild(loopPill);
@@ -1955,14 +2287,35 @@
         };
 
         const positionPill = () => {
+          if (!loopPill) return;
           const playerRect = player.getBoundingClientRect();
           const btnRect = btn.getBoundingClientRect();
           if (btnRect.width === 0 && btnRect.height === 0) return;
           const dockEl = window.YouTubePlusZoom?.closestDock?.(btn);
           const bottomAnchor = dockEl ? dockEl.getBoundingClientRect().bottom : btnRect.bottom;
-          const left = btnRect.left - playerRect.left + btnRect.width / 2;
-          const top = bottomAnchor - playerRect.top + 10;
-          loopPill.style.left = `${left}px`;
+          const pad = parseFloat(getComputedStyle(player).getPropertyValue('--yp-s-2')) || 8;
+          const width = loopPill.offsetWidth;
+          const height = loopPill.offsetHeight;
+          const playerRight = Number.isFinite(playerRect.right)
+            ? playerRect.right
+            : playerRect.left + playerRect.width;
+          // The popover is centred on its dock button (translateX(-50%)). At
+          // the player edges that would push half of it outside #movie_player,
+          // which clips it, so clamp the centre to the padded player box.
+          const minCenter = playerRect.left + pad + width / 2;
+          const maxCenter = playerRight - pad - width / 2;
+          const wantedCenter = btnRect.left + btnRect.width / 2;
+          const center =
+            maxCenter >= minCenter
+              ? Math.min(Math.max(wantedCenter, minCenter), maxCenter)
+              : playerRect.left + playerRect.width / 2;
+          let top = bottomAnchor - playerRect.top + 10;
+          if (height > 0) {
+            const minTop = pad;
+            const maxTop = playerRect.height - pad - height;
+            top = maxTop >= minTop ? Math.min(Math.max(top, minTop), maxTop) : minTop;
+          }
+          loopPill.style.left = `${center - playerRect.left}px`;
           loopPill.style.right = 'auto';
           loopPill.style.top = `${top}px`;
           loopPill.style.bottom = 'auto';
@@ -1979,9 +2332,22 @@
             show: () => {
               updatePillContent();
               positionPill();
+              btn.classList.add('yp-loop-pill-open');
+              const motion = window.YouTubePlusMotion;
+              const shown = loopPill.classList.contains('visible') && !motion?.leaving?.(loopPill);
               loopPill.classList.add('visible');
+              if (!shown) motion?.enter(loopPill, 'pop', btn);
             },
-            hide: () => loopPill.classList.remove('visible'),
+            hide: () => {
+              const hide = () => {
+                loopPill.classList.remove('visible');
+                btn.classList.remove('yp-loop-pill-open');
+              };
+              if (!loopPill.classList.contains('visible')) return;
+              const motion = window.YouTubePlusMotion;
+              if (motion?.live?.()) void motion.exit(loopPill, 'pop', hide);
+              else hide();
+            },
           }
         );
         loopPopoverWiring.set(
@@ -2024,6 +2390,7 @@
             pillClicks();
             loopPillClickDisposals.delete(loopPill);
           }
+          btn.classList.remove('yp-loop-pill-open');
         };
       } catch (e) {
         logS(e);

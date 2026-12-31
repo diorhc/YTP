@@ -1,9 +1,14 @@
 // Keyboard controls and download button for YouTube Shorts.
-// Public surface: window.YouTubePlusShorts (test hooks).
 (function () {
   const U = window.YouTubeUtils;
-  const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _label = undefined) =>
-    U?.logSuppressed?.(_err, _label || 'Shorts');
+  /**
+   * Shared SVG icons live in utils; a trimmed test double may omit them.
+   * @param {string} name
+   * @param {number} [size]
+   * @returns {string}
+   */
+  const renderIcon = (name, size) => window.YouTubeUtils?.renderIcon?.(name, size) || '';
+  const logS = window.YouTubePlusMakeLogS('Shorts');
 
   const { t, logger: shortsLogger, $: qs } = U?.helpers ?? {};
   const lifecycle = () => window.YouTubePlusFeatureRegistry?.FeatureLifecycle;
@@ -63,12 +68,37 @@
     },
   });
 
+  /** @type {Record<string, string>} */
+  const KEY_ICONS = {
+    ArrowLeft: 'arrowLeft',
+    ArrowRight: 'arrowRight',
+    ArrowUp: 'arrowUp',
+    ArrowDown: 'arrowDown',
+  };
+
+  /**
+   * A key cap: an arrow key shows its arrow, every other key its name.
+   * @param {string} key
+   * @param {string} [attributes] trusted markup, already escaped
+   */
+  const keyCap = (key, attributes = '') => {
+    const name = window.YouTubeSafeDOM.escapeHTML(key === ' ' ? 'Space' : key);
+    const icon = KEY_ICONS[key] ? renderIcon(KEY_ICONS[key], 14) : '';
+    return `<kbd ${attributes} aria-label="${name}">${icon || name}</kbd>`;
+  };
+
   // `shortcuts` is a plain mutable object: loadSettings and the rebind
   // dialog write into it.
   const config = {
     shortcuts: getDefaultShortcuts(),
-    storageKey: 'youtube_shorts_keyboard_settings',
   };
+
+  // Shorts state lives in `modules.shorts` once the shared blob exists, else
+  // its legacy localStorage keys; those are read once for the migration.
+  const SHORTS_MODULE = 'shorts';
+
+  /** @returns {YouTubePlusSettingsStore | null} the store when the blob exists */
+  const bridgedStore = () => window.YouTubePlusSettingsStore?.moduleBridge?.() ?? null;
 
   const state = {
     helpVisible: false,
@@ -140,13 +170,52 @@
     }
   };
 
-  const utils = {
-    /**
-     * Check if current page is a YouTube Shorts page
-     * @returns {boolean} True if on Shorts page
-     */
-    isInShortsPage: () => location.pathname.startsWith('/shorts/'),
+  /** @returns {Record<string, unknown> | null} the legacy shortcuts payload */
+  const readStoredShorts_ = () => {
+    const key = U.migrations?.keyOf?.('shorts');
+    const parsed = key ? U.storage?.get?.(key, null) : null;
+    return parsed && typeof parsed === 'object'
+      ? /** @type {Record<string, unknown>} */ (parsed)
+      : null;
+  };
 
+  /** @param {unknown} shortcuts */
+  const applyShortcuts_ = shortcuts => {
+    if (!shortcuts || typeof shortcuts !== 'object') return;
+    const defaultShortcuts = getDefaultShortcuts();
+    for (const [action, shortcut] of Object.entries(shortcuts)) {
+      applyStoredShortcut(action, shortcut, defaultShortcuts);
+    }
+  };
+
+  /** @returns {boolean} whether the first-visit tip was already shown */
+  const isHelpShown_ = () => {
+    const store = bridgedStore();
+    if (store) {
+      const mod = store.getModuleSettings(SHORTS_MODULE);
+      if (mod && mod.helpShown === true) return true;
+      const key = U.migrations?.keyOf?.('helpShown');
+      const legacy = key ? U.storage?.getItem?.(key) === 'true' : false;
+      if (legacy) store.updateModuleSettings(SHORTS_MODULE, { helpShown: true });
+      return legacy;
+    }
+    const legacyKey = U.migrations?.keyOf?.('helpShown');
+    return legacyKey ? U.storage?.getItem?.(legacyKey) === 'true' : false;
+  };
+
+  const markHelpShown_ = () => {
+    const store = bridgedStore();
+    if (store) {
+      store.updateModuleSettings(SHORTS_MODULE, { helpShown: true });
+      return;
+    }
+    const key = U.migrations?.keyOf?.('helpShown');
+    if (key) U.storage?.setItem?.(key, 'true');
+  };
+
+  const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock']);
+
+  const utils = {
     /**
      * Check if an input element currently has focus
      * @returns {boolean} True if input/textarea/contenteditable is focused
@@ -162,25 +231,23 @@
      * Load settings from storage with validation
      * @returns {void}
      */
+    // Blob namespace once it exists, else the legacy localStorage map.
     loadSettings: () => {
-      // Storage may hold corrupt text or be unavailable.
       try {
-        const saved = U.storage?.getItem(config.storageKey);
-        if (!saved) return;
-
-        const parsed = JSON.parse(saved);
-        if (typeof parsed !== 'object' || parsed === null) {
-          shortsLogger?.warn?.('Shorts', 'Invalid settings format');
+        const store = bridgedStore();
+        if (store) {
+          const mod = store.getModuleSettings(SHORTS_MODULE);
+          if (mod?.shortcuts && typeof mod.shortcuts === 'object') {
+            applyShortcuts_(mod.shortcuts);
+            return;
+          }
+          const legacy = readStoredShorts_();
+          if (legacy) applyShortcuts_(legacy.shortcuts);
+          utils.saveSettings();
           return;
         }
-
-        // Validate shortcuts object
-        if (parsed.shortcuts && typeof parsed.shortcuts === 'object') {
-          const defaultShortcuts = utils.getDefaultShortcuts();
-          for (const [action, shortcut] of Object.entries(parsed.shortcuts)) {
-            applyStoredShortcut(action, shortcut, defaultShortcuts);
-          }
-        }
+        const legacy = readStoredShorts_();
+        if (legacy) applyShortcuts_(legacy.shortcuts);
       } catch (error) {
         logS(error);
         shortsLogger?.error?.('Shorts', 'Error loading settings', error);
@@ -188,12 +255,18 @@
     },
 
     /**
-     * Save settings to storage with error handling
+     * Save settings through the blob bridge, or the legacy key before it.
      * @returns {void}
      */
     saveSettings: () => {
       try {
-        U.storage?.setItem(config.storageKey, JSON.stringify({ shortcuts: config.shortcuts }));
+        const store = bridgedStore();
+        if (store) {
+          store.updateModuleSettings(SHORTS_MODULE, { shortcuts: { ...config.shortcuts } });
+          return;
+        }
+        const key = U.migrations?.keyOf?.('shorts');
+        if (key) U.storage?.setItem(key, JSON.stringify({ shortcuts: config.shortcuts }));
       } catch (error) {
         logS(error);
         shortsLogger?.error?.('Shorts', 'Error saving settings', error);
@@ -227,28 +300,18 @@
 
       element = document.createElement('div');
       element.id = 'shorts-keyboard-feedback';
+      element.className = 'yp-mat';
       Object.assign(element.style, {
         position: 'fixed',
         top: '50%',
         left: '50%',
         transform: 'translate(-50%,-50%)',
-        background: 'var(--yt-glass-bg)',
-        backdropFilter: 'var(--yt-glass-blur)',
-        border: '1px solid var(--yt-glass-border)',
-        borderRadius: '20px',
-        color: 'var(--yt-text-primary,#fff)',
-        padding: '18px 32px',
-        fontSize: '20px',
-        fontWeight: '700',
-        zIndex: '10000',
+        zIndex: 'var(--yp-z-toast)',
         opacity: '0',
         visibility: 'hidden',
         pointerEvents: 'none',
-        transition: 'all .3s cubic-bezier(.4,0,.2,1)',
         textAlign: 'center',
-        boxShadow: 'var(--yt-glass-shadow)',
       });
-      element.style.setProperty('-webkit-backdrop-filter', 'var(--yt-glass-blur)');
       scope.own(element);
       document.body.appendChild(element);
       return element;
@@ -258,13 +321,24 @@
       /**
        * Display a short message in the middle of the player.
        * @param {string} text
+       * @param {{ icon?: string, label?: string }} [options]
        */
-      show: text => {
+      show: (text, options = {}) => {
         const scope = page();
         if (!scope) return;
         state.lastAction = text;
         const el = create(scope);
-        el.textContent = text;
+        el.setAttribute('role', 'status');
+        el.setAttribute('aria-label', options.label || text);
+        if (options.icon) {
+          const markup = `${renderIcon(options.icon, 18)}${
+            text ? `<span class="yp-shorts-feedback-text">${U.escapeHTML(text)}</span>` : ''
+          }`;
+          if (U.setSafeHTML) U.setSafeHTML(el, markup);
+          else el.textContent = options.label || text;
+        } else {
+          el.textContent = text;
+        }
 
         scope.frame(() => {
           el.style.opacity = '1';
@@ -407,7 +481,8 @@
         // Give the player a moment to update state, then show feedback based on video.muted
         page()?.timeout(() => {
           const v = getCurrentVideo();
-          if (v) feedback.show(v.muted ? '🔇' : '🔊');
+          if (v)
+            feedback.show('', { icon: v.muted ? 'volumeOff' : 'volumeOn', label: t('muteUnmute') });
         }, 60);
         return;
       }
@@ -415,7 +490,7 @@
       // Fallback: toggle programmatically
       if (video) {
         video.muted = !video.muted;
-        feedback.show(video.muted ? '🔇' : '🔊');
+        feedback.show('', { icon: video.muted ? 'volumeOff' : 'volumeOn', label: t('muteUnmute') });
       }
     },
 
@@ -438,8 +513,6 @@
     let panelScope = null;
     /** Drag wiring of the current render. @type {YouTubePlusFeatureContext | null} */
     let dragScope = null;
-    /** @type {(() => void) | null} */
-    let helpTrapCleanup = null;
 
     /**
      * Let the panel be dragged by its content area.
@@ -508,21 +581,18 @@
 
       panelScope = scope.scope();
       const owner = panelScope;
-      const p = document.createElement('div');
+      const p = /** @type {HTMLDialogElement} */ (document.createElement('dialog'));
       panel = p;
       p.id = 'shorts-keyboard-help';
-      p.className = 'shorts-help-panel yp-shorts-overlay';
-      p.setAttribute('role', 'dialog');
-      p.setAttribute('aria-modal', 'true');
-      p.tabIndex = -1;
+      p.className = 'shorts-help-panel yp-shorts-overlay yp-mat yp-modal-dialog';
 
       const render = () => {
         U.renderTemplateClone(
           p,
           `
             <div class="help-topbar">
-              <div class="help-header yp-settings-title">${t('keyboardShortcuts')}</div>
-              <button class="yp-settings-close help-close" data-shared-close-button="yp-close-settings" type="button" aria-label="${t('closeButton')}">
+              <div class="help-header">${window.YouTubeSafeDOM.escapeHTML(t('keyboardShortcuts'))}</div>
+              <button class="help-close" type="button" aria-label="${window.YouTubeSafeDOM.escapeHTML(t('closeButton'))}">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                     <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
                   </svg>
@@ -532,22 +602,29 @@
               <div class="help-content">
                 ${Object.entries(config.shortcuts)
                   .map(([action, shortcut]) => {
-                    const keyVal = shortcut.key === ' ' ? 'Space' : shortcut.key;
                     return `<div class="help-item">
-                    <kbd data-action="${window.YouTubeSafeDOM.escapeHTML(action)}" ${shortcut.editable === false ? 'class="non-editable"' : ''}>${window.YouTubeSafeDOM.escapeHTML(keyVal)}</kbd>
+                    ${keyCap(
+                      shortcut.key,
+                      `data-action="${window.YouTubeSafeDOM.escapeHTML(action)}" ${shortcut.editable === false ? 'class="non-editable"' : ''}`
+                    )}
                     <span>${window.YouTubeSafeDOM.escapeHTML(shortcut.description)}</span>
                   </div>`;
                   })
                   .join('')}
               </div>
               <div class="help-actions">
-                <button class="yp-button yp-button-primary reset-all-shortcuts">${t('resetAll')}</button>
+                <button class="reset-all-shortcuts">${window.YouTubeSafeDOM.escapeHTML(t('resetAll'))}</button>
               </div>
             </div>
           `
         );
         setupHelpContentDrag(owner, p);
       };
+
+      // A click on the dialog box itself is a backdrop click.
+      owner.listen(p, 'click', (/** @type {Event} */ ev) => {
+        if (ev.target === p) helpPanel.hide();
+      });
 
       // One delegated click handler survives every re-render.
       owner.listen(p, 'click', (/** @type {Event} */ ev) => {
@@ -571,8 +648,6 @@
       render();
       owner.own(p);
       owner.onDispose(() => {
-        helpTrapCleanup?.();
-        helpTrapCleanup = null;
         dragScope = null;
         if (panel === p) {
           panel = null;
@@ -603,20 +678,16 @@
       show: () => {
         const scope = page();
         if (!scope) return;
-        const p = create(scope);
-        p.classList.add('visible');
+        const p = /** @type {HTMLDialogElement} */ (create(scope));
+        if (!p.open) p.showModal();
         state.helpVisible = true;
         p.focus();
-        // a11y: trap Tab inside the open help dialog (shared trap).
-        helpTrapCleanup?.();
-        helpTrapCleanup = window.YouTubePlusModalHandlers?.createFocusTrap?.(p) || null;
       },
 
       hide: () => {
-        panel?.classList.remove('visible');
+        const p = /** @type {HTMLDialogElement | null} */ (panel);
+        if (p?.open) p.close();
         state.helpVisible = false;
-        helpTrapCleanup?.();
-        helpTrapCleanup = null;
       },
 
       toggle: () => (state.helpVisible ? helpPanel.hide() : helpPanel.show()),
@@ -639,20 +710,18 @@
     const scope = page();
     if (!scope) return;
     const dialogScope = scope.scope();
-    const dialog = document.createElement('div');
-    dialog.className = 'glass-modal shortcut-edit-dialog yp-shortcut-modal';
-    dialog.setAttribute('role', 'dialog');
-    dialog.setAttribute('aria-modal', 'true');
+    const dialog = /** @type {HTMLDialogElement} */ (document.createElement('dialog'));
+    dialog.className = 'shortcut-edit-dialog yp-shortcut-modal yp-modal-dialog';
     const sc = config.shortcuts;
     const esc = window.YouTubeSafeDOM.escapeHTML;
     U.renderTemplateClone(
       dialog,
       `
-        <div class="glass-panel shortcut-edit-content">
+        <div class="shortcut-edit-content">
           <h4>${esc(t('editShortcut'))}: ${esc(sc[actionKey]?.description || actionKey)}</h4>
           <p>${esc(t('pressAnyKey'))}</p>
-          <div class="current-shortcut">${esc(t('current'))}: <kbd>${esc(currentKey === ' ' ? 'Space' : currentKey)}</kbd></div>
-          <button class="yp-button yp-button-primary shortcut-cancel" type="button">${esc(t('cancel'))}</button>
+          <div class="current-shortcut">${esc(t('current'))}: ${keyCap(currentKey)}</div>
+          <button class="shortcut-cancel" type="button">${esc(t('cancel'))}</button>
         </div>
       `
     );
@@ -660,13 +729,15 @@
     dialogScope.own(dialog);
     document.body.appendChild(dialog);
     state.editingShortcut = actionKey;
-    // a11y: trap Tab inside the shortcut-edit dialog while it is open.
-    const dialogTrap = window.YouTubePlusModalHandlers?.createFocusTrap?.(dialog) || null;
     dialogScope.onDispose(() => {
-      dialogTrap?.();
       state.editingShortcut = null;
     });
-    const close = () => dialogScope.dispose();
+    dialogScope.listen(dialog, 'close', () => dialogScope.dispose());
+    const close = () => {
+      if (dialog.open) dialog.close();
+      else dialogScope.dispose();
+    };
+    dialog.showModal();
 
     const handleKey = /** @param {KeyboardEvent} e */ e => {
       e.preventDefault();
@@ -675,6 +746,8 @@
         close();
         return;
       }
+      // A held modifier is the start of a key such as `?`, not the key itself.
+      if (MODIFIER_KEYS.has(e.key)) return;
 
       const conflict = Object.keys(config.shortcuts).find(
         key => key !== actionKey && sc[key]?.key === e.key
@@ -695,6 +768,8 @@
       const target = ev.target instanceof Element ? ev.target : null;
       if (ev.target === dialog || target?.closest('.shortcut-cancel')) close();
     });
+    // Captures the keystroke while the rebind dialog is open.
+    // lint:custom:ignore local key: the rebind dialog reads the pressed key
     dialogScope.listen(document, 'keydown', /** @type {EventListener} */ (handleKey), true);
   };
 
@@ -724,15 +799,9 @@
     }
   };
 
-  /** @param {Event} ev */
-  const handleOutsideClick = ev => {
-    const tgt = ev.target instanceof Element ? ev.target : null;
-    if (state.helpVisible && !tgt?.closest('#shorts-keyboard-help')) helpPanel.hide();
-  };
-
   /**
    * Check if current route is /shorts page
-   * @returns {boolean} True if on /shorts/* route
+   * @returns {boolean} True on /shorts/* route
    */
   const isOnShortsPage = () => location.pathname.startsWith('/shorts/');
 
@@ -748,11 +817,11 @@
   };
 
   const showFirstVisitTip = () => {
-    if (U.storage?.getItem('shorts_keyboard_help_shown')) return;
+    if (isHelpShown_()) return;
     keysCtx?.timeout(() => {
       if (!isOnShortsPage()) return;
-      feedback.show('Press ? for shortcuts');
-      U.storage?.setItem('shorts_keyboard_help_shown', 'true');
+      feedback.show(t('shortsHelpTip', { key: config.shortcuts.showHelp?.key || '?' }));
+      markHelpShown_();
     }, 2000);
   };
 
@@ -764,14 +833,34 @@
     start(/** @type {YouTubePlusFeatureContext} */ ctx) {
       keysCtx = ctx;
       ctx.style(
-        'shorts-keyboard-styles',
-        window.YouTubePlusDesignSystem?.getStyle?.('shorts-keyboard-styles') || ''
+        'shorts-keyboard',
+        window.YouTubePlusDesignSystem?.getStyle?.('shorts-keyboard') || ''
       );
       utils.loadSettings();
-      ctx.listen(document, 'keydown', /** @type {EventListener} */ (handleKeydown), true);
-      ctx.listen(document, 'click', handleOutsideClick);
-      ctx.listen(window, 'yt-navigate-finish', syncKeysRoute);
-      ctx.listen(window, 'popstate', syncKeysRoute);
+      // The shortcut map is read live, and `Escape` joins it only while the
+      // help panel is visible. Extra modifiers are ignored, as this feature has
+      // always done.
+      ctx.hotkey(
+        () => {
+          /** @type {YouTubePlusHotkeyCombo[]} */
+          const combos = [];
+          const keys = Object.values(config.shortcuts)
+            .map(entry => entry?.key)
+            .filter(Boolean);
+          if (state.helpVisible) keys.push('Escape');
+          if (keys.length) combos.push({ key: keys, modifiers: 'at-least' });
+          // The numpad keys stand for +/- whatever the layout reports as `key`.
+          const numpad = { NumpadAdd: '+', NumpadSubtract: '-' };
+          const codes = Object.keys(numpad).filter(code =>
+            keys.includes(numpad[/** @type {keyof typeof numpad} */ (code)])
+          );
+          if (codes.length) combos.push({ code: codes, match: 'code', modifiers: 'at-least' });
+          return combos;
+        },
+        handleKeydown,
+        { label: 'shorts' }
+      );
+      ctx.onNavigate(syncKeysRoute);
       ctx.onDispose(() => {
         pageScope = null;
         state.helpVisible = false;
@@ -784,7 +873,7 @@
     },
   });
 
-  // ----- Shorts download button (follows `enableDownload`) -----
+  // Shorts download button (follows `enableDownload`)
 
   /** @type {YouTubePlusFeatureContext | null} */
   let downloadCtx = null;
@@ -813,11 +902,15 @@
   /** Place the download button next to the like button of the active Short. */
   const ensureShortsDownloadButton = () => {
     if (!(downloadPageScope && isOnShortsPage())) return;
+    // In Vision these buttons are in the dock over the video.
+    if (window.YouTubePlusDesignSystem?.getThemeVariant?.() === 'vision') {
+      buttonScope?.dispose();
+      buttonScope = null;
+      downloadButton = null;
+      return;
+    }
 
-    const getActiveReel = () =>
-      qs('ytd-reel-video-renderer[is-active]') ||
-      qs('ytd-reel-video-renderer[is-active="true"]') ||
-      qs('#shorts-player ytd-reel-video-renderer');
+    const getActiveReel = () => U.getShortsReel();
 
     const findActionBar = () => {
       const activeReel = getActiveReel();
@@ -851,8 +944,11 @@
         if (fromActive) return fromActive;
       }
 
-      const fromDocument = pickFrom(document);
-      if (fromDocument) return fromDocument;
+      // Never the page of the video just left: it stays in the document, and
+      // for a moment on screen, after the address has changed.
+      const shortsPage = document.querySelector('ytd-shorts');
+      const fromPage = shortsPage && pickFrom(shortsPage);
+      if (fromPage) return fromPage;
 
       if (activeReel instanceof Element) {
         for (const selector of selectors) {
@@ -897,7 +993,7 @@
       }
 
       for (const selector of likeSelectors) {
-        const node = document.querySelector(selector);
+        const node = document.querySelector(`ytd-shorts :is(${selector})`);
         if (node instanceof HTMLElement && node.offsetParent !== null) return node;
       }
 
@@ -915,6 +1011,7 @@
     if (
       downloadButton?.isConnected &&
       likeAnchor instanceof Element &&
+      downloadButton.parentElement === likeAnchor.parentElement &&
       (downloadButton.nextElementSibling === likeAnchor ||
         downloadButton.nextElementSibling?.classList?.contains('shortsStats'))
     ) {
@@ -929,7 +1026,7 @@
     btn.className = 'yp-shorts-download';
     btn.type = 'button';
     btn.setAttribute('aria-label', t('download'));
-    btn.setAttribute('title', t('downloadOptions') || t('download'));
+    btn.setAttribute('data-yp-tip', t('downloadOptions') || t('download'));
     U.renderTemplateClone(
       btn,
       '<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path opacity="0.5" d="M3 15C3 17.8284 3 19.2426 3.87868 20.1213C4.75736 21 6.17157 21 9 21H15C17.8284 21 19.2426 21 20.1213 20.1213C21 19.2426 21 17.8284 21 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path><path d="M12 3V16M12 16L16 11.625M12 16L8 11.625" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg>'
@@ -998,8 +1095,12 @@
     routes: ['shorts'],
     start(/** @type {YouTubePlusFeatureContext} */ ctx) {
       downloadCtx = ctx;
-      ctx.listen(window, 'yt-navigate-finish', syncDownloadRoute);
-      ctx.listen(window, 'popstate', syncDownloadRoute);
+      ctx.style(
+        'shorts-download',
+        window.YouTubePlusDesignSystem?.getStyle?.('shorts-download') || ''
+      );
+      ctx.onNavigate(syncDownloadRoute);
+      ctx.listen(document, 'yp-theme-variant-changed', syncDownloadRoute);
       syncDownloadRoute();
     },
     stop() {
@@ -1008,17 +1109,53 @@
     },
   });
 
+  // Open Shorts as regular videos (follows `shortsRedirect`)
+
+  /**
+   * The watch URL for a /shorts/ID location, or null for any other page.
+   * @param {{ pathname: string }} loc
+   * @returns {string | null}
+   */
+  const shortsWatchUrl = loc => {
+    const match = /^\/shorts\/([A-Za-z0-9_-]{6,})(?:[/?#]|$)/.exec(loc.pathname);
+    return match ? `/watch?v=${match[1]}` : null;
+  };
+
+  const redirectToWatch = () => {
+    const url = shortsWatchUrl(location);
+    // replace: Back returns to the page the Short was opened from.
+    if (url) U.navigateReplace?.(url);
+  };
+
+  const redirectFeature = lifecycle()?.define?.({
+    id: 'shortsRedirect',
+    settingsKey: 'shortsRedirect',
+    routes: ['shorts'],
+    start(/** @type {YouTubePlusFeatureContext} */ ctx) {
+      ctx.onNavigate(redirectToWatch);
+      redirectToWatch();
+    },
+  });
+
+  // Before DOM ready: a direct /shorts/ link should not paint the Shorts
+  // player first. sync() is idempotent, so the later call is a no-op.
+  if (isOnShortsPage()) redirectFeature?.sync();
+
   U.onDomReady(() => {
     keysFeature?.sync();
     downloadFeature?.sync();
+    redirectFeature?.sync();
   });
 
   window.YouTubePlusShorts = {};
   // Test-only surface: internal entry points and state accessors live here,
   // not on the facade root.
-  U?.exposeTestHooks?.(window.YouTubePlusShorts, {
+  // @test-only:start
+  U?.exposeTestHooks?.('YouTubePlusShorts', {
     isOnShortsPage,
+    shortsWatchUrl,
     getDefaultShortcuts,
     getSettings: () => ({ shortcuts: { ...config.shortcuts } }),
   });
+  // @test-only:end
 })();

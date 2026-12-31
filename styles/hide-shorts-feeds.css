@@ -1,0 +1,10 @@
+/* hide-shorts-feeds $ Hide single Shorts in feeds */
+
+/* A Short shown as an ordinary card (search results, subscriptions grid,
+   watch-page suggestions). A channel's own Shorts tab is left alone. */
+ytd-browse:not([page-subtype="channels"]) ytd-rich-item-renderer:has(a[href^="/shorts/"]),
+ytd-browse:not([page-subtype="channels"]) ytd-grid-video-renderer:has(a[href^="/shorts/"]),
+ytd-search ytd-video-renderer:has(a[href^="/shorts/"]),
+ytd-watch-flexy :is(yt-lockup-view-model, ytd-compact-video-renderer):has(a[href^="/shorts/"]) {
+  display: none !important;
+}

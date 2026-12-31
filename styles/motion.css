@@ -1,0 +1,34 @@
+/* motion $ motion switch + YouTube surfaces */
+@media (prefers-reduced-motion:no-preference){:root{--yp-dur-1:90ms;--yp-dur-2:150ms;--yp-dur-3:220ms;--yp-dur-4:320ms}
+:where(#page-manager > *){animation:yp-page-in var(--yp-dur-3) var(--yp-ease-out) backwards}
+@keyframes yp-page-in{from{opacity:0}}
+:where(ytd-rich-item-renderer,ytd-video-renderer,ytd-grid-video-renderer,ytd-playlist-renderer,ytd-channel-renderer,ytd-reel-item-renderer,ytm-shorts-lockup-view-model,:is(ytd-item-section-renderer,yt-item-section-renderer) yt-lockup-view-model,yt-horizontal-list-renderer yt-lockup-view-model,ytd-comment-thread-renderer,ytd-playlist-panel-video-renderer,ytd-playlist-video-renderer){animation:yp-card-in var(--yp-spring-item-dur, var(--yp-dur-4)) var(--yp-spring-item, var(--yp-ease-out)) backwards;@supports (animation-delay:calc(sibling-index()*1ms)){&:nth-child(-n+12){animation-delay:calc((sibling-index() - 1)*70ms)}}}
+@keyframes yp-card-in{from{opacity:0;translate:0 20px;scale:.97}}
+:where(ytd-feed-filter-chip-bar-renderer,ytd-rich-shelf-renderer #rich-shelf-header,ytd-shelf-renderer #title-container,ytd-rich-grid-renderer>#header){animation:yp-card-in var(--yp-spring-item-dur, var(--yp-dur-3)) var(--yp-spring-item, var(--yp-ease-out)) backwards}
+img.ytCoreImageLoaded{animation:yp-page-in .5s linear backwards}
+yt-thumbnail-view-model:has(img[src]):not(:has(.ytCoreImageLoaded))::after{content:'';position:absolute;inset:0;background:linear-gradient(105deg,#0000 30%,#ffffff1a 50%,#0000 70%);animation:yp-shimmer 1.4s linear 3}
+@keyframes yp-shimmer{from{translate:-100% 0}to{translate:100% 0}}
+:where(tp-yt-iron-dropdown ytd-menu-popup-renderer,tp-yt-iron-dropdown ytd-multi-page-menu-renderer,tp-yt-iron-dropdown tp-yt-paper-listbox){animation:yp-pop-in var(--yp-spring-pop-dur, var(--yp-dur-2)) var(--yp-spring-pop, var(--yp-ease-out)) backwards;transform-origin:top center}
+@keyframes yp-indeterminate{from{translate:-100% 0}to{translate:250% 0}}
+.yp-download-manager-item .yp-download-manager-item-progress-fill.is-indeterminate{width:40%;opacity:1;animation:yp-indeterminate 1.4s linear infinite}
+@keyframes yp-pop-in{from{opacity:0;transform:translateY(-4px) scale(.98)}}
+:where(tp-yt-paper-dialog,ytd-modal-with-title-and-button-renderer,yt-confirm-dialog-renderer,ytd-dialog){animation:yp-dialog-in var(--yp-spring-soft-dur, var(--yp-dur-3)) var(--yp-spring-soft, var(--yp-ease-out)) backwards}
+@keyframes yp-dialog-in{from{opacity:0;transform:scale(.97) translateY(4px)}}
+:where(iron-overlay-backdrop){animation:yp-page-in var(--yp-dur-3) linear backwards}
+:where(tp-yt-paper-tooltip){animation:yp-page-in var(--yp-dur-2) var(--yp-ease-out) backwards}
+
+@media (hover:hover) and (pointer:fine){:where(ytd-rich-item-renderer,ytd-video-renderer,ytd-grid-video-renderer,ytd-playlist-renderer,ytd-channel-renderer){:where(ytd-thumbnail){transition:transform var(--yp-dur-2) var(--yp-ease)}
+:where(ytd-thumbnail:hover){transform:scale(1.03)}}
+:where(yt-button-shape button,yt-chip-cloud-chip-renderer,ytd-guide-entry-renderer,ytd-mini-guide-entry-renderer,ytd-toggle-button-renderer button){transition:background-color var(--yp-dur-2) var(--yp-ease),color var(--yp-dur-2) var(--yp-ease)}}
+:is(yt-button-shape button,yt-chip-cloud-chip-renderer,ytd-toggle-button-renderer button,ytd-guide-entry-renderer tp-yt-paper-item,ytd-mini-guide-entry-renderer){transition:transform var(--yp-spring-knob-dur, var(--yp-dur-2)) var(--yp-spring-knob, var(--yp-ease-out));&:active{transform:scale(.96)}}
+#page-manager{transition:opacity var(--yp-dur-3) var(--yp-ease-out),scale var(--yp-dur-3) var(--yp-ease-out) !important}
+yt-searchbox{transition:scale var(--yp-dur-3) var(--yp-ease-out)}
+.ytmusic-guide-renderer{transition:opacity var(--yp-dur-4) var(--yp-ease)}
+
+ytmusic-player-bar,#player-bar-background{transition:background-color var(--yp-dur-4) var(--yp-ease),transform var(--yp-dur-4) var(--yp-ease),opacity var(--yp-dur-4) var(--yp-ease),box-shadow var(--yp-dur-4) var(--yp-ease) !important}
+#side-panel{transition:opacity var(--yp-dur-4) var(--yp-ease)}
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) ytd-comments,ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #chat{transition:opacity var(--yp-dur-4) var(--yp-ease) !important}
+ytd-rich-grid-media ytd-menu-renderer #button{transition:opacity var(--yp-dur-2) var(--yp-ease-out) !important}
+}
+/* The highlight marker's layout lives in base.css: markers exist whether or
+   not this bundle (or reduced motion) is active. */

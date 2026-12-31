@@ -1,0 +1,32 @@
+/* compact-feed $ Compact feed layout */
+
+/* Compact feed – reduced spacing, hover menus, inline details */
+ytd-rich-item-renderer {
+  margin-bottom: 15px !important;
+}
+
+ytd-rich-item-renderer[rendered-from-rich-grid] {
+  --ytd-rich-item-row-usable-width: calc(100% - var(--ytd-rich-grid-gutter-margin) * 1) !important;
+}
+
+ytd-rich-item-renderer #metadata.ytd-video-meta-block {
+  flex-direction: row !important;
+}
+
+ytd-rich-item-renderer #metadata.ytd-video-meta-block #metadata-line span:nth-child(3) {
+  height: 1em !important;
+  margin-left: 1em !important;
+}
+
+ytd-rich-grid-media {
+  border-radius: 1.2em;
+  height: 100% !important;
+}
+
+ytd-rich-grid-media ytd-menu-renderer #button {
+  opacity: 0 !important;
+}
+
+ytd-rich-grid-media:hover ytd-menu-renderer #button {
+  opacity: 1 !important;
+}

@@ -9,6 +9,9 @@
 
 const mockLocation = globalThis.mockLocation;
 
+/** The manager test/setup.js installs, before any suite replaces it. */
+const realCleanupManager = window.YouTubePlusCleanupManager;
+
 /** Mutable handle on the mocked facades for the currently loaded module. */
 let env = null;
 
@@ -72,6 +75,9 @@ function installDeps(opts = {}) {
   delete window.YouTubePlusSettingsStore;
   delete window.requestIdleCallback;
   delete window.cancelIdleCallback;
+  delete window.__ytp_history_wrapped;
+  require('../src/cleanup-manager.js');
+  require('../src/utils.js');
 
   mockLocation({
     hostname: 'www.youtube.com',
@@ -162,8 +168,8 @@ function installDeps(opts = {}) {
       onDomReady: jest.fn(cb => {
         if (typeof cb === 'function') cb();
       }),
-      ObserverRegistry: { track: jest.fn(), untrack: jest.fn() },
       cleanupManager,
+      onNavigate: globalThis.ytpOnNavigate,
     },
   });
 
@@ -265,6 +271,14 @@ function criticalCss() {
   return calls.length ? calls[calls.length - 1][1] : '';
 }
 
+/** Styles written under the Hide-section StyleManager key by the latest apply. */
+function declutterCss() {
+  const calls = window.YouTubeUtils.StyleManager.add.mock.calls.filter(
+    c => c[0] === 'style-declutter'
+  );
+  return calls.length ? calls[calls.length - 1][1] : '';
+}
+
 /** Styles written under the non-critical StyleManager key by the latest apply. */
 function nonCriticalCss() {
   const calls = window.YouTubeUtils.StyleManager.add.mock.calls.filter(
@@ -313,24 +327,42 @@ describe('Enhanced interface style bundle', () => {
         fixFeedLayout: true,
         theaterEnhancements: true,
         thumbnailHover: true,
-        transparentHeader: true,
         playerBlur: true,
         compactFeed: true,
       },
     });
     await settle();
 
-    expect(criticalCss()).toContain('.gen-yp-cls-prevention{}');
-    expect(criticalCss()).toContain('.gen-yp-hide-side-guide{}');
-    expect(criticalCss()).toContain('.gen-yp-fix-feed-layout{}');
-    expect(criticalCss()).toContain('.gen-yp-theater-enhancements{}');
-    expect(nonCriticalCss()).toContain('.gen-yp-thumbnail-hover{}');
-    expect(nonCriticalCss()).toContain('.gen-yp-transparent-header{}');
-    expect(nonCriticalCss()).toContain('.gen-yp-player-blur{}');
-    expect(nonCriticalCss()).toContain('.gen-yp-compact-feed{}');
+    expect(criticalCss()).toContain('.gen-cls{}');
+    expect(declutterCss()).toContain('.gen-hide-side-guide{}');
+    expect(criticalCss()).not.toContain('.gen-hide-side-guide{}');
+    expect(criticalCss()).toContain('.gen-feed-fix{}');
+    expect(criticalCss()).toContain('.gen-theater{}');
+    expect(nonCriticalCss()).toContain('.gen-thumbnail-hover{}');
+    expect(nonCriticalCss()).toContain('.gen-player-blur{}');
+    expect(nonCriticalCss()).toContain('.gen-compact-feed{}');
   });
 
-  test('adds the solid theme block for a legacy solid theme', async () => {
+  test('the feed fix leaves other lists on the page alone', () => {
+    const css = require('fs').readFileSync(
+      require('path').join(__dirname, '../styles/feed-fix.css'),
+      'utf8'
+    );
+    document.body.innerHTML = `
+      <style>${css}</style>
+      <ytd-rich-grid-renderer><div id="contents"></div></ytd-rich-grid-renderer>
+      <div id="related"><ytd-item-section-renderer><div id="contents"></div></ytd-item-section-renderer></div>`;
+    const rules = [...document.querySelector('style').sheet.cssRules].filter(rule =>
+      rule.cssText.includes('padding-left')
+    );
+    const padded = selector =>
+      rules.some(rule => document.querySelector(selector).matches(rule.selectorText));
+
+    expect(padded('ytd-rich-grid-renderer > #contents')).toBe(true);
+    expect(padded('#related #contents')).toBe(false);
+  });
+
+  test('does not add a separate solid theme stylesheet', async () => {
     installDeps();
     require('../src/enhanced.js');
     jest.advanceTimersByTime(0);
@@ -339,10 +371,11 @@ describe('Enhanced interface style bundle', () => {
     emitSettings({ enableStyles: true, styles: { themeVariant: 'solid' } });
     await settle();
 
-    expect(criticalCss()).toContain('.gen-yp-theme-solid{}');
+    // Solid lives in the token block; no bundle is appended for it.
+    expect(criticalCss()).not.toContain('theme-solid');
   });
 
-  test('skips the glass-only captions block for a solid theme', async () => {
+  test('keeps the captions block in solid: the material tokens remove the blur', async () => {
     installDeps();
     require('../src/enhanced.js');
     jest.advanceTimersByTime(0);
@@ -354,8 +387,77 @@ describe('Enhanced interface style bundle', () => {
     });
     await settle();
 
-    expect(nonCriticalCss()).not.toContain('.gen-yp-better-captions{}');
-    expect(nonCriticalCss()).toContain('.gen-yp-player-blur{}');
+    expect(nonCriticalCss()).toContain('.gen-captions{}');
+    expect(nonCriticalCss()).toContain('.gen-player-blur{}');
+  });
+
+  test('the Hide section applies with Styles off and leaves with its last switch', async () => {
+    installDeps();
+    require('../src/enhanced.js');
+    jest.advanceTimersByTime(0);
+    window.YouTubeUtils.StyleManager.add.mockClear();
+
+    emitSettings({
+      enableStyles: false,
+      styles: {
+        hideVoiceSearch: true,
+        hideTicketShelf: true,
+        hideMerchShelf: true,
+        hideShopButton: true,
+        hideThanksButton: true,
+        hidePlayerProducts: true,
+        hideShorts: true,
+        hideShortsShelves: true,
+        hideShortsInFeeds: true,
+        hideShortsGuide: true,
+        hideShortsChannelTab: true,
+      },
+    });
+    await settle();
+
+    const css = declutterCss();
+    for (const id of [
+      'hide-voice-search',
+      'hide-ticket-shelf',
+      'hide-merch-shelf',
+      'hide-shop-button',
+      'hide-thanks-button',
+      'hide-player-products',
+      'hide-shorts-shelves',
+      'hide-shorts-feeds',
+      'hide-shorts-guide',
+      'hide-shorts-channel-tab',
+    ]) {
+      expect(css).toContain(`.gen-${id}{}`);
+    }
+    expect(criticalCss()).toBe('');
+
+    emitSettings({ enableStyles: false, styles: {} });
+    await settle();
+    expect(window.YouTubeUtils.StyleManager.remove).toHaveBeenCalledWith('style-declutter');
+  });
+
+  test('the Shorts parts need the Shorts switch; the Hide switch turns everything off', async () => {
+    installDeps();
+    require('../src/enhanced.js');
+    jest.advanceTimersByTime(0);
+
+    const styles = { hideVoiceSearch: true, hideShortsShelves: true, hideShortsGuide: true };
+    emitSettings({ styles });
+    await settle();
+    expect(declutterCss()).toContain('.gen-hide-voice-search{}');
+    expect(declutterCss()).not.toContain('hide-shorts');
+
+    emitSettings({ styles: { ...styles, hideShorts: true } });
+    await settle();
+    expect(declutterCss()).toContain('.gen-hide-shorts-shelves{}');
+    expect(declutterCss()).toContain('.gen-hide-shorts-guide{}');
+    expect(declutterCss()).not.toContain('hide-shorts-feeds');
+
+    window.YouTubeUtils.StyleManager.remove.mockClear();
+    emitSettings({ enableHide: false, styles: { ...styles, hideShorts: true } });
+    await settle();
+    expect(window.YouTubeUtils.StyleManager.remove).toHaveBeenCalledWith('style-declutter');
   });
 
   test('removes both bundles when interface styles are switched off', async () => {
@@ -386,7 +488,6 @@ describe('Enhanced interface style bundle', () => {
         thumbnailHover: false,
         immersiveSearch: false,
         hideVoiceSearch: false,
-        transparentHeader: false,
         hideSideGuide: false,
         cleanSideGuide: false,
         fixFeedLayout: false,
@@ -432,7 +533,7 @@ describe('Enhanced interface style bundle', () => {
     await settle();
 
     // Navigation re-applies with the non-critical bundle in the same pass.
-    expect(nonCriticalCss()).toContain('.gen-yp-thumbnail-hover{}');
+    expect(nonCriticalCss()).toContain('.gen-thumbnail-hover{}');
   });
 
   test('sets and clears the side-video grid variables', async () => {
@@ -448,8 +549,7 @@ describe('Enhanced interface style bundle', () => {
     await settle();
 
     expect(document.documentElement.style.getPropertyValue('--yp-side-cols')).toBe('2');
-    expect(document.documentElement.style.getPropertyValue('--yp-side-width')).toBe('200%');
-    expect(nonCriticalCss()).toContain('.gen-yp-side-videos-grid{}');
+    expect(nonCriticalCss()).toContain('.gen-side-grid{}');
 
     emitSettings({
       enableStyles: true,
@@ -458,7 +558,6 @@ describe('Enhanced interface style bundle', () => {
     await settle();
 
     expect(document.documentElement.style.getPropertyValue('--yp-side-cols')).toBe('');
-    expect(document.documentElement.style.getPropertyValue('--yp-side-width')).toBe('');
   });
 
   test('uses a single column width and ignores an invalid column count', async () => {
@@ -472,7 +571,7 @@ describe('Enhanced interface style bundle', () => {
       styles: { sideVideosColumnsEnabled: true, sideVideosColumns: 1 },
     });
     await settle();
-    expect(document.documentElement.style.getPropertyValue('--yp-side-width')).toBe('100%');
+    expect(document.documentElement.style.getPropertyValue('--yp-side-cols')).toBe('1');
 
     emitSettings({
       enableStyles: true,
@@ -480,7 +579,7 @@ describe('Enhanced interface style bundle', () => {
     });
     await settle();
     expect(document.documentElement.style.getPropertyValue('--yp-side-cols')).toBe('');
-    expect(nonCriticalCss()).not.toContain('.gen-yp-side-videos-grid{}');
+    expect(nonCriticalCss()).not.toContain('.gen-side-grid{}');
   });
 
   test('migrates the legacy hideSideGuide flag', async () => {
@@ -500,7 +599,7 @@ describe('Enhanced interface style bundle', () => {
     window.dispatchEvent(new Event('youtube-plus-settings-updated'));
     await settle();
 
-    expect(criticalCss()).toContain('.gen-yp-hide-side-guide{}');
+    expect(declutterCss()).toContain('.gen-hide-side-guide{}');
   });
 
   test('migrates a legacy two-column layout when no column count is stored', async () => {
@@ -518,8 +617,7 @@ describe('Enhanced interface style bundle', () => {
     await settle();
 
     expect(document.documentElement.style.getPropertyValue('--yp-side-cols')).toBe('2');
-    expect(document.documentElement.style.getPropertyValue('--yp-side-width')).toBe('200%');
-    expect(nonCriticalCss()).toContain('.gen-yp-side-videos-grid{}');
+    expect(nonCriticalCss()).toContain('.gen-side-grid{}');
   });
 
   test('the legacy two-column flag keeps an explicitly stored column count', async () => {
@@ -538,7 +636,6 @@ describe('Enhanced interface style bundle', () => {
 
     // The legacy flag enables the grid, but the stored count is not migrated.
     expect(document.documentElement.style.getPropertyValue('--yp-side-cols')).toBe('1');
-    expect(document.documentElement.style.getPropertyValue('--yp-side-width')).toBe('100%');
   });
 
   test('keeps an unusable stored column count at zero', async () => {
@@ -556,7 +653,7 @@ describe('Enhanced interface style bundle', () => {
     await settle();
 
     expect(document.documentElement.style.getPropertyValue('--yp-side-cols')).toBe('');
-    expect(nonCriticalCss()).not.toContain('.gen-yp-side-videos-grid{}');
+    expect(nonCriticalCss()).not.toContain('.gen-side-grid{}');
   });
 
   test('derives the grid flag from the column count when it is not a boolean', async () => {
@@ -578,7 +675,7 @@ describe('Enhanced interface style bundle', () => {
 
   test('reads style settings from the settings store', async () => {
     installDeps({
-      storeSettings: { enableStyles: true, styles: { transparentHeader: true } },
+      storeSettings: { enableStyles: true, styles: { compactFeed: true } },
     });
     require('../src/enhanced.js');
     jest.advanceTimersByTime(0);
@@ -588,7 +685,7 @@ describe('Enhanced interface style bundle', () => {
     await settle();
 
     expect(window.YouTubePlusSettingsStore.load).toHaveBeenCalled();
-    expect(nonCriticalCss()).toContain('.gen-yp-transparent-header{}');
+    expect(nonCriticalCss()).toContain('.gen-compact-feed{}');
   });
 
   test('falls back to storage when the settings store cannot load', async () => {
@@ -605,7 +702,7 @@ describe('Enhanced interface style bundle', () => {
     window.dispatchEvent(new CustomEvent('yt-navigate-finish'));
     await settle();
 
-    expect(nonCriticalCss()).toContain('.gen-yp-immersive-search{}');
+    expect(nonCriticalCss()).toContain('.gen-immersive-search{}');
   });
 
   test('survives stored settings that cannot be parsed', async () => {
@@ -624,7 +721,7 @@ describe('Enhanced interface style bundle', () => {
     // The defaults still produce the always-on CLS prevention bundle.
     window.dispatchEvent(new Event('youtube-plus-settings-updated'));
     await settle();
-    expect(criticalCss()).toContain('.gen-yp-cls-prevention{}');
+    expect(criticalCss()).toContain('.gen-cls{}');
   });
 
   test('ignores a settings payload that is not an object', async () => {
@@ -636,7 +733,7 @@ describe('Enhanced interface style bundle', () => {
     window.dispatchEvent(new CustomEvent('yt-navigate-finish'));
     await settle();
 
-    expect(criticalCss()).toContain('.gen-yp-cls-prevention{}');
+    expect(criticalCss()).toContain('.gen-cls{}');
   });
 
   test('ignores a style block that is not an object', async () => {
@@ -649,10 +746,10 @@ describe('Enhanced interface style bundle', () => {
     await settle();
 
     // The defaults are used instead of the malformed block.
-    expect(nonCriticalCss()).toContain('.gen-yp-thumbnail-hover{}');
+    expect(nonCriticalCss()).toContain('.gen-thumbnail-hover{}');
   });
 
-  test('removes the searchbox listeners through the cleanup registration', async () => {
+  test('the searchbox hint keeps working after moving to another page', async () => {
     installDeps();
     require('../src/enhanced.js');
     jest.advanceTimersByTime(0);
@@ -665,17 +762,23 @@ describe('Enhanced interface style bundle', () => {
     input.dispatchEvent(new Event('focusin', { bubbles: true }));
     expect(searchbox.style.willChange).toBe('transform');
 
-    env.runCleanups().forEach(fn => {
-      fn();
-    });
-    searchbox.style.willChange = '';
-    input.dispatchEvent(new Event('focusin', { bubbles: true }));
+    input.dispatchEvent(new Event('focusout', { bubbles: true }));
     expect(searchbox.style.willChange).toBe('');
 
-    // The focusout handler is gone as well.
-    searchbox.style.willChange = 'transform';
-    input.dispatchEvent(new Event('focusout', { bubbles: true }));
+    for (const [release, options] of env.cleanupManager.register.mock.calls) {
+      if (options?.scope !== 'session') release();
+    }
+    input.dispatchEvent(new Event('focusin', { bubbles: true }));
     expect(searchbox.style.willChange).toBe('transform');
+    input.dispatchEvent(new Event('focusout', { bubbles: true }));
+    expect(searchbox.style.willChange).toBe('');
+
+    // The manager owns both for the whole session and releases them itself.
+    const kept = env.cleanupManager.registerListener.mock.calls.filter(
+      ([target, type]) => target === document && /^focus(in|out)$/.test(type)
+    );
+    expect(kept.length).toBeGreaterThan(1);
+    expect(kept.every(call => call[4])).toBe(true);
   });
 
   test('reports a style injection failure instead of breaking the page', async () => {
@@ -736,6 +839,15 @@ describe('Enhanced theater overlay runtime fixes', () => {
     expect(window.YouTubePlusMain.expandLiveChat).toHaveBeenCalled();
   });
 
+  test('a narrow window with a stretched player is not theater', async () => {
+    installDeps();
+    buildTheaterFlexy(['full-bleed-player', 'is-single-column']);
+    require('../src/enhanced.js');
+    jest.advanceTimersByTime(0);
+    await settle(200);
+    expect(window.YouTubePlusMain.expandLiveChat).not.toHaveBeenCalled();
+  });
+
   test('does nothing in fullscreen, in the default layout or off the watch page', async () => {
     installDeps();
     buildTheaterFlexy(['theater', 'fullscreen']);
@@ -780,6 +892,341 @@ describe('Enhanced theater overlay runtime fixes', () => {
     });
     await settle(200);
     expect(window.YouTubePlusMain.expandLiveChat).not.toHaveBeenCalled();
+  });
+
+  describe('theater panel switch', () => {
+    let saved;
+    const bar = () => document.getElementById('yp-theater-switch');
+    const button = panel => bar().querySelector(`[data-panel="${panel}"]`);
+    const shown = () =>
+      document.querySelector('ytd-watch-flexy').getAttribute('data-yp-theater-panel');
+
+    /** Boot on a theater page with the tabview tabs and a working store. */
+    const boot = async ({ realCleanup = false, chat = false, noComments = false } = {}) => {
+      installDeps({ storeSettings: () => saved });
+      if (realCleanup) {
+        window.YouTubePlusCleanupManager = realCleanupManager;
+      }
+      const store = window.YouTubePlusSettingsStore;
+      store.get = jest.fn((key, fallback) => saved[key] ?? fallback);
+      store.set = jest.fn((key, value) => {
+        saved = { ...saved, [key]: value };
+        emitSettings(saved);
+        return true;
+      });
+      buildTheaterFlexy(['theater']);
+      if (!chat) document.getElementById('chat').remove();
+      const tabs = document.createElement('div');
+      tabs.id = 'right-tabs';
+      tabs.innerHTML = '<div id="material-tabs"><a tyt-tab-content="#tab-comments"></a></div>';
+      if (noComments) tabs.querySelector('a').classList.add('tab-btn-hidden');
+      document.querySelector('ytd-watch-flexy').append(tabs);
+      require('../src/enhanced.js');
+      await settle(300);
+    };
+
+    beforeEach(() => {
+      saved = { enableStyles: true, styles: { theaterEnhancements: true } };
+    });
+
+    test('shows comments first, switches on click and remembers the choice', async () => {
+      await boot();
+      expect(shown()).toBe('comments');
+      expect(button('comments').getAttribute('aria-pressed')).toBe('true');
+
+      button('videos').querySelector('span').click();
+      await settle(300);
+      expect(shown()).toBe('videos');
+      expect(button('videos').getAttribute('aria-pressed')).toBe('true');
+      expect(button('comments').getAttribute('aria-pressed')).toBe('false');
+      expect(saved.theaterPanel).toBe('videos');
+      expect(document.querySelector('ytd-watch-flexy').hasAttribute('tyt-tab')).toBe(false);
+    });
+
+    test('keyboard focus on the switch marks the column, a mouse focus does not', async () => {
+      await boot();
+      const column = document.createElement('div');
+      column.id = 'secondary-inner';
+      const tabs = document.getElementById('right-tabs');
+      tabs.replaceWith(column);
+      column.append(tabs);
+      const marked = () => column.hasAttribute('data-yp-key-focus');
+      const target = button('videos');
+      let keyboard = true;
+      target.matches = selector => selector === ':focus-visible' && keyboard;
+
+      target.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      expect(marked()).toBe(true);
+      target.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      expect(marked()).toBe(false);
+      keyboard = false;
+      target.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      expect(marked()).toBe(false);
+    });
+
+    const offered = () =>
+      [...bar().querySelectorAll('button')].filter(b => !b.hidden).map(b => b.dataset.panel);
+
+    test('offers only the panels chosen in the settings', async () => {
+      saved.theaterPanels = { info: true, comments: false, videos: true, chat: true };
+      await boot();
+      expect(offered()).toEqual(['info', 'videos']);
+      // The default panel is switched off, so the first offered one shows.
+      expect(shown()).toBe('info');
+
+      saved = { ...saved, theaterPanels: { info: false, comments: false, videos: true } };
+      emitSettings(saved);
+      await settle(300);
+      expect(shown()).toBe('videos');
+      expect(bar().hasAttribute('data-single')).toBe(true);
+      const flexy = document.querySelector('ytd-watch-flexy');
+      expect(flexy.hasAttribute('data-yp-theater-single')).toBe(true);
+
+      saved = { ...saved, theaterPanels: { info: false, comments: false, videos: false } };
+      emitSettings(saved);
+      await settle(300);
+      expect(shown()).toBe('none');
+    });
+
+    test('a video without comments does not offer them', async () => {
+      await boot({ noComments: true });
+      expect(offered()).toEqual(['info', 'videos']);
+    });
+
+    const addTab = (tab, label, hidden = false) => {
+      const a = document.createElement('a');
+      a.setAttribute('tyt-tab-content', tab);
+      a.className = hidden ? 'tab-btn tab-btn-hidden' : 'tab-btn';
+      a.innerHTML = `<svg data-of="${tab}"></svg><span>${label}</span>`;
+      document.getElementById('material-tabs').append(a);
+      return a;
+    };
+    const flexy = () => document.querySelector('ytd-watch-flexy');
+    const changed = async () => {
+      env.coordinator._trigger('enhanced::overlayFlexy');
+      await settle(300);
+    };
+
+    test('a playlist opens first and keeps its own choice', async () => {
+      saved.theaterPanel = 'videos';
+      await boot();
+      window.YouTubePlusMain.openSide = jest.fn();
+      const tab = addTab('side:playlist', 'Playlist');
+      await changed();
+      expect(offered()).toEqual(['info', 'comments', 'videos', 'playlist']);
+      expect(shown()).toBe('playlist');
+      expect(window.YouTubePlusMain.openSide).toHaveBeenCalledWith('playlist');
+      expect(button('playlist').querySelector('svg').dataset.of).toBe('side:playlist');
+
+      button('info').click();
+      await settle(300);
+      expect(saved.theaterListPanel).toBe('info');
+      expect(saved.theaterPanel).toBe('videos');
+
+      tab.classList.add('tab-btn-hidden');
+      await changed();
+      expect(shown()).toBe('videos');
+    });
+
+    test('a transcript opened by YouTube is shown until it closes', async () => {
+      await boot();
+      window.YouTubePlusMain.openSide = jest.fn();
+      const side = document.createElement('div');
+      side.id = 'secondary-inner';
+      flexy().append(side);
+      const tab = addTab('side:panel', 'In this video', true);
+      await changed();
+      expect(offered()).not.toContain('panel');
+
+      tab.classList.remove('tab-btn-hidden');
+      flexy().setAttribute('tyt-egm-panel_', '');
+      await changed();
+      expect(shown()).toBe('panel');
+      expect(button('panel').textContent).toBe('In this video');
+      expect(flexy().hasAttribute('data-yp-theater-pinned')).toBe(true);
+      // The pointer visits the panel and leaves it.
+      side.dispatchEvent(new MouseEvent('pointerout', { bubbles: true }));
+      expect(flexy().hasAttribute('data-yp-theater-pinned')).toBe(false);
+
+      // Another panel can be picked meanwhile, and the visit is never saved.
+      button('videos').click();
+      await changed();
+      expect(shown()).toBe('videos');
+      button('panel').click();
+      await changed();
+      expect(shown()).toBe('panel');
+      expect(saved.theaterPanel).toBe('videos');
+
+      tab.classList.add('tab-btn-hidden');
+      flexy().removeAttribute('tyt-egm-panel_');
+      await changed();
+      expect(shown()).toBe('videos');
+    });
+
+    test("YouTube's ad panel neither opens nor is offered", async () => {
+      await boot();
+      addTab('side:panel', '');
+      flexy().setAttribute('tyt-egm-panel_', '');
+      flexy().insertAdjacentHTML(
+        'beforeend',
+        `<div id="panels"><div target-id="engagement-panel-ads"
+          visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"></div></div>`
+      );
+      await changed();
+      expect(offered()).not.toContain('panel');
+      expect(shown()).toBe('comments');
+      expect(flexy().hasAttribute('data-yp-theater-pinned')).toBe(false);
+    });
+
+    test('a long row of panels leaves the label to the shown one', async () => {
+      await boot();
+      addTab('side:playlist', 'Playlist');
+      await changed();
+      expect(bar().hasAttribute('data-crowded')).toBe(false);
+      addTab('side:panel', 'Chapters');
+      await changed();
+      expect(bar().hasAttribute('data-crowded')).toBe(true);
+      expect(button('panel').getAttribute('aria-label')).toBe('Chapters');
+    });
+
+    test('a live chat opens first and keeps its own choice', async () => {
+      await boot({ chat: true });
+      expect(offered()).toEqual(['info', 'comments', 'videos', 'chat']);
+      expect(shown()).toBe('chat');
+      expect(window.YouTubePlusMain.expandLiveChat).toHaveBeenCalled();
+
+      button('info').click();
+      await settle(300);
+      expect(shown()).toBe('info');
+      expect(saved.theaterLivePanel).toBe('info');
+      expect(saved.theaterPanel).toBeUndefined();
+
+      document.getElementById('chat').remove();
+      env.coordinator._trigger('enhanced::overlayFlexy');
+      await settle(300);
+      expect(shown()).toBe('comments');
+    });
+
+    test('the chat document turns to glass inside the theater panel and the rail', async () => {
+      await boot({ chat: true });
+      const flexy = document.querySelector('ytd-watch-flexy');
+      const frame = document.createElement('iframe');
+      frame.id = 'chatframe';
+      flexy.append(frame);
+      const glass = () => frame.contentDocument.documentElement.hasAttribute('yp-chat-glass');
+
+      frame.dispatchEvent(new Event('load'));
+      expect(glass()).toBe(true);
+      expect(frame.contentDocument.querySelectorAll('style#yp-chat-glass')).toHaveLength(1);
+
+      flexy.removeAttribute('theater');
+      env.coordinator._trigger('enhanced::overlayFlexy');
+      await settle(300);
+      expect(glass()).toBe(false);
+
+      flexy.setAttribute('theater', '');
+      env.coordinator._trigger('enhanced::overlayFlexy');
+      await settle(300);
+      expect(glass()).toBe(true);
+      expect(frame.contentDocument.querySelectorAll('style#yp-chat-glass')).toHaveLength(1);
+
+      saved = { ...saved, styles: { theaterEnhancements: false } };
+      emitSettings(saved);
+      await settle(300);
+      expect(glass()).toBe(false);
+
+      // As a tab of the rail it shows the page behind it, like the other tabs.
+      flexy.removeAttribute('theater');
+      const rail = document.createElement('secondary-wrapper');
+      flexy.append(rail);
+      rail.append(frame);
+      frame.dispatchEvent(new Event('load'));
+      expect(glass()).toBe(true);
+    });
+
+    test('the chat document gets the material of the page for its own menus', async () => {
+      await boot({ chat: true });
+      const page = document.documentElement;
+      const frame = document.createElement('iframe');
+      frame.id = 'chatframe';
+      document.querySelector('ytd-watch-flexy').append(frame);
+      const chat = frame.contentDocument;
+      const blur = () => chat.documentElement.style.getPropertyValue('--yp-mat-blur');
+
+      page.setAttribute('data-yp-style', 'glass');
+      page.style.setProperty('--yp-mat-blur', 'blur(18px)');
+      frame.dispatchEvent(new Event('load'));
+      expect(chat.documentElement.getAttribute('data-yp-style')).toBe('glass');
+      expect(chat.querySelector('style#yp-chat-popups').textContent).toContain('.gen-popups{}');
+      // The chat is transparent: without a backing, text shows through the blur.
+      expect(blur()).toBe('blur(18px) url(#yp-chat-backing)');
+      expect(chat.querySelectorAll('filter#yp-chat-backing')).toHaveLength(1);
+
+      page.setAttribute('data-yp-style', 'solid');
+      page.style.setProperty('--yp-mat-blur', 'none');
+      document.dispatchEvent(new CustomEvent('yp-theme-variant-changed'));
+      await settle(300);
+      expect(chat.documentElement.getAttribute('data-yp-style')).toBe('solid');
+      expect(blur()).toBe('none');
+      expect(chat.querySelectorAll('filter#yp-chat-backing')).toHaveLength(1);
+
+      page.removeAttribute('data-yp-style');
+      page.style.removeProperty('--yp-mat-blur');
+    });
+
+    test('a switched off chat is neither offered nor expanded', async () => {
+      saved.theaterPanels = { info: true, comments: true, videos: true, chat: false };
+      await boot({ chat: true });
+      expect(offered()).toEqual(['info', 'comments', 'videos']);
+      expect(shown()).toBe('comments');
+      expect(window.YouTubePlusMain.expandLiveChat).not.toHaveBeenCalled();
+    });
+
+    test('opens on the remembered panel', async () => {
+      saved.theaterPanel = 'videos';
+      await boot();
+      expect(shown()).toBe('videos');
+    });
+
+    test('still switches after a route change releases route listeners', async () => {
+      await boot({ realCleanup: true });
+      const routeOnly = jest.fn();
+      window.YouTubePlusCleanupManager.registerListener(bar(), 'click', routeOnly);
+      window.YouTubePlusCleanupManager.cleanup();
+
+      button('videos').click();
+      await settle(300);
+      expect(routeOnly).not.toHaveBeenCalled();
+      expect(shown()).toBe('videos');
+    });
+
+    test('appears with the tabs even when the DOM cache still misses them', async () => {
+      await boot();
+      const tabs = document.getElementById('right-tabs');
+      bar().remove();
+      const lookup = window.YouTubeUtils.$.getMockImplementation();
+      window.YouTubeUtils.$.mockImplementation(sel => (sel === '#right-tabs' ? null : lookup(sel)));
+      env.coordinator._trigger('enhanced::overlayFlexy');
+      await settle(300);
+      expect(bar()?.parentElement).toBe(tabs);
+    });
+
+    test('moves into rebuilt tabs and leaves with the feature', async () => {
+      await boot();
+      document.getElementById('right-tabs').remove();
+      const tabs = document.createElement('div');
+      tabs.id = 'right-tabs';
+      document.querySelector('ytd-watch-flexy').append(tabs);
+      env.coordinator._trigger('enhanced::overlayFlexy');
+      await settle(300);
+      expect(bar().parentElement).toBe(tabs);
+
+      saved = { ...saved, styles: { theaterEnhancements: false } };
+      emitSettings(saved);
+      await settle(300);
+      expect(bar()).toBeNull();
+      expect(shown()).toBeNull();
+    });
   });
 
   test('runs when no settings are stored at all', async () => {
@@ -844,6 +1291,26 @@ describe('Enhanced theater overlay runtime fixes', () => {
 
     const watchedTargets = env.watched.filter(entry => entry.id === 'enhanced::overlayFlexy');
     expect(watchedTargets[watchedTargets.length - 1].target).toBe(replacement);
+    expect(window.YouTubePlusMain.expandLiveChat).toHaveBeenCalled();
+  });
+
+  test('still follows theater mode after moving to another video', async () => {
+    installDeps();
+    const flexy = buildTheaterFlexy([]);
+    require('../src/enhanced.js');
+    await settle(200);
+    expect(window.YouTubePlusMain.expandLiveChat).not.toHaveBeenCalled();
+
+    // Leaving a page runs everything that was not registered for the session.
+    for (const [release, options] of env.cleanupManager.register.mock.calls) {
+      if (options?.scope !== 'session') release();
+    }
+    window.dispatchEvent(new CustomEvent('yt-navigate-finish'));
+    await settle(400);
+
+    flexy.setAttribute('theater', '');
+    env.coordinator._trigger('enhanced::overlayFlexy');
+    await settle(200);
     expect(window.YouTubePlusMain.expandLiveChat).toHaveBeenCalled();
   });
 

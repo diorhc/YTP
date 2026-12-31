@@ -1,0 +1,280 @@
+/* ui $ Shared UI surfaces */
+
+.glass-panel{
+  background: var(--yp-mat-bg);
+  border: 1px solid var(--yp-mat-line);
+  border-radius: var(--yp-r-md);
+  box-shadow:var(--yp-mat-shadow)
+}
+
+.glass-card{
+  background: var(--yp-mat-bg);
+  border: 1px solid var(--yp-mat-line);
+  border-radius: var(--yp-r-md);
+  padding: var(--yp-s-4);
+  box-shadow:var(--yp-shadow-1)
+}
+
+.stats-value,
+.yp-dislike-text,
+.speed-control-btn,
+.yp-voting-comments-icon{
+  font-variant-numeric:tabular-nums
+}
+
+.yp-gallery-modal{
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--yp-text-1);
+  overflow: auto;
+}
+
+.yp-gallery-modal[open]{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.yp-gallery-modal::backdrop{
+  background: var(--yp-scrim);
+}
+
+.yp-gallery-content{
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--yp-s-3);
+  padding: var(--yp-s-5);
+  background: var(--yp-mat-thick-bg);
+  border: 1px solid var(--yp-mat-thick-line);
+  border-radius: var(--yp-r-lg);
+  box-shadow: var(--yp-mat-thick-shadow);
+}
+
+.yp-gallery-img{
+  display: block;
+  max-width: 88vw;
+  max-height: 72vh;
+  border-radius: var(--yp-r-md);
+  background: var(--yp-scrim);
+}
+
+.glass-button{
+  background: var(--yp-fill-2);
+  border: 1px solid var(--yp-mat-line);
+  border-radius: var(--yp-r-md);
+  padding: var(--yp-s-2) var(--yp-s-4);
+  color: var(--yp-text-1);
+  cursor: pointer;
+  transition: background-color var(--yp-dur-3) var(--yp-ease), transform var(--yp-dur-1) var(--yp-ease), box-shadow var(--yp-dur-3) var(--yp-ease), color var(--yp-dur-3) var(--yp-ease), border-color var(--yp-dur-3) var(--yp-ease);
+}
+
+.glass-button:hover{
+  background: var(--yp-fill-2);
+  transform: translateY(-1px);
+  box-shadow:var(--yp-shadow-1)
+}
+
+.glass-button:active{
+  transform:scale(0.96)
+}
+
+.glass-button.danger{
+  background: var(--yp-danger-soft);
+  border-color: var(--yp-danger);
+  color:var(--yp-danger)
+}
+
+.glass-button.danger:hover{
+  background:var(--yp-danger-soft)
+}
+
+.download-site-controls{
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top:4px
+}
+
+.download-site-input{
+  width: 100%;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--yp-mat-line);
+  background: var(--yp-fill-1);
+  color: var(--yp-text-1);
+  padding: 10px 12px;
+  box-sizing:border-box
+}
+
+.download-site-input.small{
+  height: 32px;
+  font-size: 12px;
+  padding:6px 10px
+}
+
+.download-site-input:focus{
+  background: var(--yp-fill-2);
+  outline:none
+}
+
+.download-site-cta{
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  box-sizing:border-box
+}
+
+.download-site-cta.one-btn{
+  justify-content:center
+}
+
+.download-site-cta .glass-button{
+  flex:1
+}
+
+.download-site-cta.one-btn .glass-button{
+  width:100%
+}
+
+.glass-dropdown{
+  position: relative;
+  display: inline-block;
+  min-width: 110px;
+  box-sizing:border-box
+}
+
+.yp-download-subtitle-dropdown,
+#report-type-dropdown,
+.yp-settings-item .glass-dropdown{
+  display: block;
+  width:100%
+}
+
+.glass-dropdown__toggle{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--yp-s-2);
+  width: 100%;
+  min-height: 36px;
+  padding: var(--yp-s-2) var(--yp-s-3);
+  border-radius: var(--yp-r-sm);
+  background: var(--yp-fill-1);
+  color: var(--yp-text-1);
+  border: 1px solid var(--yp-line-1);
+  font-family: inherit;
+  font-size: var(--yp-fs-sm);
+  cursor: pointer;
+  box-sizing: border-box;
+  user-select: none;
+  transition: background-color var(--yp-dur-2) var(--yp-ease), border-color var(--yp-dur-2) var(--yp-ease), color var(--yp-dur-2) var(--yp-ease);
+}
+
+.glass-dropdown__toggle:hover{
+  background: var(--yp-fill-2);
+  border-color:var(--yp-line-2)
+}
+
+.glass-dropdown__toggle:active{
+  background:var(--yp-fill-3)
+}
+
+.glass-dropdown__toggle:focus-visible{
+  outline: 2px solid var(--yp-accent);
+  outline-offset:2px
+}
+
+.glass-dropdown__label{
+  position: relative;
+  font-size: var(--yp-fs-sm);
+  font-weight: 400;
+  color: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  flex:1
+}
+
+.glass-dropdown__chev{
+  flex-shrink: 0;
+  color: var(--yp-text-2);
+  opacity: 0.85;
+  transition: transform var(--yp-dur-2) var(--yp-ease);
+}
+
+.glass-dropdown__toggle[aria-expanded="true"] .glass-dropdown__chev{
+  transform:rotate(180deg)
+}
+
+.glass-dropdown__list{
+  /* popover=auto: top layer, native Escape and outside-click dismissal. */
+  inset:auto;
+  position:fixed;
+  margin:0;
+  padding:var(--yp-s-1);
+  list-style:none;
+  max-height:220px;
+  overflow-y:auto;
+  overflow-x:hidden;
+  box-sizing:border-box;
+  border-radius:var(--yp-r-sm);
+  color:var(--yp-text-1);
+}
+
+.glass-dropdown__list.is-open{
+  display:block
+}
+
+.glass-dropdown__item{
+  padding: var(--yp-s-2) var(--yp-s-3);
+  border-radius: var(--yp-r-sm);
+  margin: 2px 0;
+  cursor: pointer;
+  color: var(--yp-text-1);
+  font-size: var(--yp-fs-sm);
+  font-weight: 400;
+  user-select: none;
+  box-sizing: border-box;
+  transition: background-color var(--yp-dur-2) var(--yp-ease), color var(--yp-dur-2) var(--yp-ease);
+}
+
+.glass-dropdown__item:hover{
+  background:var(--yp-fill-2)
+}
+
+.glass-dropdown__item:active{
+  background:var(--yp-fill-3)
+}
+
+.glass-dropdown__item[aria-selected="true"]{
+  background: var(--yp-accent-soft);
+  color: var(--yp-text-1);
+  font-weight:500
+}
+
+.yp-screenshot-button,
+.yp-pip-button,
+.yp-thumbnail-button,
+.yp-zoom-button,
+.yp-stats-button,
+.yp-loop-button,
+.videoStats.ytp-button{
+  transition: opacity var(--yp-dur-2) var(--yp-ease), transform var(--yp-dur-2) var(--yp-ease);
+}
+
+.yp-notification-action{
+  transition: background-color var(--yp-dur-3) var(--yp-ease), border-color var(--yp-dur-3) var(--yp-ease), color var(--yp-dur-3) var(--yp-ease);
+}
+
+.yp-report-field{
+  transition: border-color var(--yp-dur-3) var(--yp-ease), box-shadow var(--yp-dur-3) var(--yp-ease);
+}

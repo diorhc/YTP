@@ -53,6 +53,7 @@ describe('ModalHandlers', () => {
         }),
         unregisterListener: jest.fn(),
         registerAnimationFrame: jest.fn(id => id),
+        requestFrame: jest.fn(cb => requestAnimationFrame(cb)),
         timeout: jest.fn(),
       },
     });
@@ -90,7 +91,117 @@ describe('ModalHandlers', () => {
     expect(typeof window.YouTubePlusModalHandlers.toggleDownloadSiteControls).toBe('function');
     expect(typeof window.YouTubePlusModalHandlers.handleSimpleSettingToggle).toBe('function');
     expect(typeof window.YouTubePlusModalHandlers.applySettingLive).toBe('function');
-    expect(typeof window.YouTubePlusModalHandlers.createFocusTrap).toBe('function');
+    expect(typeof window.YouTubePlusModalHandlers.initGlassDropdown).toBe('function');
+  });
+
+  test('resets the external downloader and mirrors the defaults into the modal', () => {
+    const modal = document.createElement('div');
+    const container = document.createElement('div');
+    container.className = 'download-site-option';
+    const nameInput = document.createElement('input');
+    nameInput.className = 'download-site-input';
+    nameInput.dataset.site = 'externalDownloader';
+    nameInput.dataset.field = 'name';
+    nameInput.value = 'custom';
+    const urlInput = document.createElement('input');
+    urlInput.className = 'download-site-input';
+    urlInput.dataset.site = 'externalDownloader';
+    urlInput.dataset.field = 'url';
+    urlInput.value = 'https://example.com/{videoId}';
+    const nameDisplay = document.createElement('span');
+    nameDisplay.className = 'download-site-name';
+    container.append(nameInput, urlInput, nameDisplay);
+    modal.appendChild(container);
+
+    const settings = { downloadSiteCustomization: {} };
+    const saveSettings = jest.fn();
+    const showNotification = jest.fn();
+    window.YouTubePlusModalDownloadHandlers.handleExternalDownloaderReset(
+      modal,
+      settings,
+      saveSettings,
+      showNotification,
+      key => key
+    );
+
+    expect(settings.downloadSiteCustomization.externalDownloader).toEqual({
+      name: 'SSYouTube',
+      url: 'https://ssyoutube.com/watch?v={videoId}',
+    });
+    expect(nameInput.value).toBe('SSYouTube');
+    expect(urlInput.value).toBe('https://ssyoutube.com/watch?v={videoId}');
+    expect(nameDisplay.textContent).toBe('SSYouTube');
+    expect(saveSettings).toHaveBeenCalled();
+    expect(showNotification).toHaveBeenCalledWith('externalDownloaderReset');
+  });
+
+  test('creates the external downloader structure and falls back without a translator', () => {
+    const settings = {};
+    const showNotification = jest.fn();
+    window.YouTubePlusModalDownloadHandlers.handleExternalDownloaderReset(
+      document.createElement('div'),
+      settings,
+      jest.fn(),
+      showNotification,
+      null
+    );
+
+    expect(settings.downloadSiteCustomization.externalDownloader).toEqual({
+      name: 'SSYouTube',
+      url: 'https://ssyoutube.com/watch?v={videoId}',
+    });
+    expect(showNotification).toHaveBeenCalledWith('Settings reset');
+  });
+
+  test('rebuilds the download dropdown and survives a throwing rebuild', () => {
+    const rebuild = jest.fn();
+    window.YouTubePlusDownloadButton = { rebuildDownloadDropdown: rebuild };
+    try {
+      window.YouTubePlusModalDownloadHandlers.handleExternalDownloaderReset(
+        document.createElement('div'),
+        {},
+        jest.fn(),
+        jest.fn(),
+        key => key
+      );
+      expect(rebuild).toHaveBeenCalled();
+
+      rebuild.mockImplementation(() => {
+        throw new Error('rebuild failed');
+      });
+      expect(() =>
+        window.YouTubePlusModalDownloadHandlers.handleExternalDownloaderReset(
+          document.createElement('div'),
+          {},
+          jest.fn(),
+          jest.fn(),
+          key => key
+        )
+      ).not.toThrow();
+      expect(window.YouTubePlusLogger.warn).toHaveBeenCalled();
+    } finally {
+      delete window.YouTubePlusDownloadButton;
+    }
+  });
+
+  test('shows a fallback notification when the translator path throws', () => {
+    const showNotification = jest
+      .fn()
+      .mockImplementationOnce(() => {
+        throw new Error('notification failed');
+      })
+      .mockImplementation(() => {});
+
+    expect(() =>
+      window.YouTubePlusModalDownloadHandlers.handleExternalDownloaderReset(
+        document.createElement('div'),
+        {},
+        jest.fn(),
+        showNotification,
+        key => key
+      )
+    ).not.toThrow();
+    expect(showNotification).toHaveBeenNthCalledWith(2, 'Settings reset');
   });
 
   describe('setSettingByPath', () => {
@@ -187,20 +298,27 @@ describe('ModalHandlers', () => {
   });
 
   describe('applySettingLive', () => {
-    test('applies theme preference through design system', () => {
-      const applyThemePreference = window.YouTubePlusDesignSystem.applyThemePreference;
+    test('refreshes the shared page surfaces and delegates the rest to owners', () => {
+      const updatePageBasedOnSettings = jest.fn();
+      const refreshDownloadButton = jest.fn();
       const context = {
         settings: { styles: { themePreference: 'dark' } },
+        updatePageBasedOnSettings,
+        refreshDownloadButton,
       };
 
       window.YouTubePlusModalHandlers.applySettingLive('styles.themePreference', context);
 
-      expect(applyThemePreference).toHaveBeenCalledWith('dark');
+      // The theme owner (design-system) reacts to its own key; the modal only
+      // refreshes the shared surfaces.
+      expect(updatePageBasedOnSettings).toHaveBeenCalled();
+      expect(refreshDownloadButton).toHaveBeenCalled();
+      expect(window.YouTubePlusDesignSystem.applyThemePreference).not.toHaveBeenCalled();
     });
   });
 
   describe('handleSimpleSettingToggle', () => {
-    test('writes checked state to settings and fills default columns', () => {
+    test('writes the checked state and saves', () => {
       const target = document.createElement('input');
       target.type = 'checkbox';
       target.checked = true;
@@ -219,7 +337,6 @@ describe('ModalHandlers', () => {
       );
 
       expect(settings.styles.sideVideosColumnsEnabled).toBe(true);
-      expect(settings.styles.sideVideosColumns).toBe(1);
       expect(saveSettings).toHaveBeenCalled();
     });
   });
@@ -253,49 +370,6 @@ describe('ModalHandlers', () => {
     });
   });
 
-  describe('createFocusTrap', () => {
-    test('returns a cleanup function that removes the listener', () => {
-      const container = document.createElement('div');
-      const button = document.createElement('button');
-      // jsdom reports offsetParent === null for unattached elements, so stub it
-      // so the real focus-trap code considers the button focusable.
-      Object.defineProperty(button, 'offsetParent', { value: container, configurable: true });
-      container.appendChild(button);
-      document.body.appendChild(container);
-
-      const removeTrap = window.YouTubePlusModalHandlers.createFocusTrap(container);
-      expect(typeof removeTrap).toBe('function');
-
-      // The real focus handler calls e.preventDefault() when the activeElement
-      // equals the last focusable element and Tab is pressed.  Set the active
-      // element and focusable stub so the condition is satisfied.
-      button.focus();
-      Object.defineProperty(document, 'activeElement', { value: button, configurable: true });
-
-      const activeEvent = new KeyboardEvent('keydown', {
-        key: 'Tab',
-        bubbles: true,
-        cancelable: true,
-      });
-      button.dispatchEvent(activeEvent);
-      expect(activeEvent.defaultPrevented).toBe(true);
-
-      // After cleanup, the same event should no longer be intercepted.
-      removeTrap();
-      const inactiveEvent = new KeyboardEvent('keydown', {
-        key: 'Tab',
-        bubbles: true,
-        cancelable: true,
-      });
-      button.dispatchEvent(inactiveEvent);
-      expect(inactiveEvent.defaultPrevented).toBe(false);
-
-      // Restore the real activeElement getter for the following tests.
-      delete document.activeElement;
-      container.remove();
-    });
-  });
-
   describe('handleModalClickActions', () => {
     test('dispatches sidebar navigation when nav item is clicked', () => {
       const modal = document.createElement('div');
@@ -318,7 +392,7 @@ describe('ModalHandlers', () => {
       expect(handlers.handleSidebarNavigation).toHaveBeenCalledWith(navItem, modal);
     });
 
-    test('saves settings, fires event, removes modal, and shows notification on save button click', () => {
+    test('saves settings, closes the session, and shows notification on save button click', () => {
       const modal = document.createElement('div');
       document.body.appendChild(modal);
       const saveBtn = document.createElement('button');
@@ -329,16 +403,25 @@ describe('ModalHandlers', () => {
       const showNotification = jest.fn();
       const closedEventSpy = jest.fn();
       document.addEventListener('youtube-plus-settings-modal-closed', closedEventSpy);
+      // The modal session owns closing: the Save branch delegates to closeModal.
+      const closeModal = jest.fn(() => {
+        modal.remove();
+        document.dispatchEvent(
+          new CustomEvent('youtube-plus-settings-modal-closed', { bubbles: true })
+        );
+      });
 
       window.YouTubePlusModalHandlers.handleModalClickActions(
         saveBtn,
         modal,
         {},
         { saveSettings, showNotification },
-        key => `translated:${key}`
+        key => `translated:${key}`,
+        closeModal
       );
 
       expect(saveSettings).toHaveBeenCalled();
+      expect(closeModal).toHaveBeenCalled();
       expect(closedEventSpy).toHaveBeenCalled();
       expect(document.body.contains(modal)).toBe(false);
       expect(showNotification).toHaveBeenCalledWith('translated:settingsSaved');
@@ -440,99 +523,32 @@ describe('ModalHandlers', () => {
       saveSettings: jest.fn(),
     });
 
-    test('enableDownload applies create the button when missing and remove it when off', () => {
-      const rightControls = document.createElement('div');
-      rightControls.className = 'ytp-right-controls';
-      document.body.appendChild(rightControls);
+    test('feature toggles delegate to the page surfaces, not to the modal', () => {
+      const context = makeContext({ enableDownload: true, enableSpeedControl: true });
 
-      const on = makeContext({ enableDownload: true });
-      window.YouTubePlusModalHandlers.applySettingLive('enableDownload', on);
-      expect(on.updatePageBasedOnSettings).toHaveBeenCalled();
-      expect(on.addDownloadButton).toHaveBeenCalledWith(rightControls);
-      expect(on.refreshDownloadButton).toHaveBeenCalled();
+      window.YouTubePlusModalHandlers.applySettingLive('enableDownload', context);
+      window.YouTubePlusModalHandlers.applySettingLive('enableSpeedControl', context);
 
-      const existing = document.createElement('button');
-      existing.className = 'yp-download-button';
-      document.body.appendChild(existing);
-      const dropdown = document.createElement('div');
-      dropdown.className = 'download-options';
-      document.body.appendChild(dropdown);
-
-      const off = makeContext({ enableDownload: false });
-      window.YouTubePlusModalHandlers.applySettingLive('enableDownload', off);
-      expect(document.querySelector('.yp-download-button')).toBeNull();
-      expect(document.querySelector('.download-options')).toBeNull();
+      // The download/speed lifecycle features own their buttons; the modal only
+      // asks the enhancer to refresh the shared surfaces.
+      expect(context.updatePageBasedOnSettings).toHaveBeenCalledTimes(2);
+      expect(context.refreshDownloadButton).toHaveBeenCalledTimes(2);
+      expect(context.addDownloadButton).not.toHaveBeenCalled();
+      expect(context.addSpeedControlButton).not.toHaveBeenCalled();
     });
 
-    test('enableSpeedControl delegates to the module and manages its button', () => {
-      const refresh = jest.fn();
-      Object.defineProperty(window, 'YouTubePlusSpeedControl', {
-        configurable: true,
-        writable: true,
-        value: { refreshVisibility: refresh },
-      });
-      const rightControls = document.createElement('div');
-      rightControls.className = 'ytp-right-controls';
-      document.body.appendChild(rightControls);
+    test('scheduleThemeReload announces and schedules the reload', () => {
+      const cmTimeout = jest
+        .spyOn(window.YouTubePlusCleanupManager, 'timeout')
+        .mockImplementation(() => {
+          /* swallow the pending reload */
+        });
+      const context = makeContext();
 
-      const on = makeContext({ enableSpeedControl: true });
-      window.YouTubePlusModalHandlers.applySettingLive('enableSpeedControl', on);
-      expect(refresh).toHaveBeenCalledWith(true);
-      expect(on.addSpeedControlButton).toHaveBeenCalledWith(rightControls);
+      window.YouTubePlusModalHandlers.scheduleThemeReload(context);
 
-      const existing = document.createElement('div');
-      document.body.appendChild(existing);
-      const options = document.createElement('div');
-      options.className = 'speed-options';
-      document.body.appendChild(options);
-
-      const off = makeContext({ enableSpeedControl: false });
-      window.YouTubePlusModalHandlers.applySettingLive('enableSpeedControl', off);
-      expect(document.querySelector('.speed-options')).toBeNull();
-
-      delete window.YouTubePlusSpeedControl;
-    });
-
-    test('theme preference changes apply the cookie and schedule the reload', () => {
-      const applyThemePreference = jest.fn();
-      Object.defineProperty(window, 'YouTubePlusDesignSystem', {
-        configurable: true,
-        writable: true,
-        value: { applyThemePreference, applyThemeVariant: jest.fn() },
-      });
-      const cmTimeout = jest.fn();
-      Object.defineProperty(window, 'YouTubePlusCleanupManager', {
-        configurable: true,
-        writable: true,
-        value: {
-          registerListener: window.YouTubePlusCleanupManager.registerListener,
-          timeout: cmTimeout,
-        },
-      });
-
-      const context = makeContext({ styles: { themePreference: 'dark' } });
-      window.YouTubePlusModalHandlers.applySettingLive('styles.themePreference', context);
-      expect(applyThemePreference).toHaveBeenCalledWith('dark');
       expect(context.showNotification).toHaveBeenCalled();
       expect(cmTimeout).toHaveBeenCalledWith(expect.any(Function), 1200);
-    });
-
-    test('theme variant changes rebuild the button surface immediately', () => {
-      const applyThemeVariant = jest.fn();
-      Object.defineProperty(window, 'YouTubePlusDesignSystem', {
-        configurable: true,
-        writable: true,
-        value: { applyThemePreference: jest.fn(), applyThemeVariant },
-      });
-      const rebuild = jest.fn();
-      window.YouTubePlusZoom = /** @type {any} */ ({ rebuildUI: rebuild });
-
-      const context = makeContext({ styles: { themeVariant: 'classic' } });
-      window.YouTubePlusModalHandlers.applySettingLive('styles.themeVariant', context);
-      expect(applyThemeVariant).toHaveBeenCalledWith('classic', 'glass');
-      expect(rebuild).toHaveBeenCalled();
-
-      delete window.YouTubePlusZoom;
     });
 
     test('simple toggle writes the setting, applies live, saves and syncs submenus', () => {
@@ -704,7 +720,7 @@ describe('ModalHandlers', () => {
         document.body.appendChild(modal);
 
         window.YouTubePlusModalHandlers.handleSidebarNavigation(nav, modal);
-        expect(window.YouTubePlusCleanupManager.registerAnimationFrame).toHaveBeenCalledTimes(1);
+        expect(window.YouTubePlusCleanupManager.requestFrame).toHaveBeenCalledTimes(1);
         // The registered frame fires and initializes the slider.
         jest.advanceTimersByTime(20);
         expect(initSlider).toHaveBeenCalled();
@@ -724,14 +740,13 @@ describe('ModalHandlers', () => {
       expect(handlers.isMusicSetting('enableStyles')).toBe(false);
     });
 
-    test('delegates to the settings helpers and the music module when present', () => {
-      const updateMusicSettings = jest.fn();
-      const getMusicSettings = jest.fn(() => ({ enableMusic: true }));
-      window.YouTubePlusSettingsHelpers = /** @type {any} */ ({
+    test('writes the music setting through the store bridge only', () => {
+      const updateMusicSettings = jest.fn(() => true);
+      window.YouTubePlusSettingsStore = /** @type {any} */ ({
         updateMusicSettings,
-        getMusicSettings,
+        getMusicSettings: jest.fn(() => ({ enableMusic: true })),
       });
-      const music = { saveSettings: jest.fn(), applySettingsChanges: jest.fn() };
+      const music = { applySettingsChanges: jest.fn() };
       window.YouTubePlusMusic = /** @type {any} */ (music);
 
       const box = /** @type {HTMLInputElement} */ (document.createElement('input'));
@@ -739,43 +754,21 @@ describe('ModalHandlers', () => {
       window.YouTubePlusModalHandlers.handleMusicSettingToggle(box, 'enableMusic');
 
       expect(updateMusicSettings).toHaveBeenCalledWith({ enableMusic: true });
-      expect(music.saveSettings).toHaveBeenCalledWith({ enableMusic: true });
-      expect(music.applySettingsChanges).toHaveBeenCalled();
-
-      delete window.YouTubePlusSettingsHelpers;
+      // The music module re-applies from the store event, so the modal must not
+      // poke it directly.
+      expect(music.applySettingsChanges).not.toHaveBeenCalled();
       delete window.YouTubePlusMusic;
     });
 
-    test('routes the fallback through the store music bridge when present', () => {
-      // A SettingsHelpers without the bridge forces the store branch.
+    test('a settings-helpers bridge is ignored: the store stays the single writer', () => {
       window.YouTubePlusSettingsHelpers = /** @type {any} */ ({
-        getMusicSettings: jest.fn(() => ({ enableMusic: false })),
+        updateMusicSettings: jest.fn(),
+        getMusicSettings: jest.fn(() => ({ enableMusic: true })),
       });
-      const getMusicSettings = jest.fn(() => ({ enableMusic: false, hoverStyles: true }));
       const updateMusicSettings = jest.fn(() => true);
       window.YouTubePlusSettingsStore = /** @type {any} */ ({
-        getMusicSettings,
         updateMusicSettings,
-      });
-      const saved = jest.fn();
-      window.YouTubeUtils.storage.setItem = saved;
-
-      const box = /** @type {HTMLInputElement} */ (document.createElement('input'));
-      box.checked = true;
-      window.YouTubePlusModalHandlers.handleMusicSettingToggle(box, 'enableMusic');
-
-      expect(updateMusicSettings).toHaveBeenCalledWith({ enableMusic: true });
-      expect(saved).not.toHaveBeenCalled();
-      delete window.YouTubePlusSettingsHelpers;
-    });
-
-    test('a helper with only updateMusicSettings falls through to the store bridge', () => {
-      window.YouTubePlusSettingsHelpers = /** @type {any} */ ({ updateMusicSettings: jest.fn() });
-      const updateMusicSettings = jest.fn(() => true);
-      const getMusicSettings = jest.fn(() => ({ enableMusic: true }));
-      window.YouTubePlusSettingsStore = /** @type {any} */ ({
-        updateMusicSettings,
-        getMusicSettings,
+        getMusicSettings: jest.fn(() => ({ enableMusic: true })),
       });
 
       const box = /** @type {HTMLInputElement} */ (document.createElement('input'));
@@ -783,6 +776,7 @@ describe('ModalHandlers', () => {
       window.YouTubePlusModalHandlers.handleMusicSettingToggle(box, 'enableMusic');
 
       expect(updateMusicSettings).toHaveBeenCalledWith({ enableMusic: true });
+      expect(window.YouTubePlusSettingsHelpers.updateMusicSettings).not.toHaveBeenCalled();
       delete window.YouTubePlusSettingsHelpers;
     });
 
@@ -797,33 +791,6 @@ describe('ModalHandlers', () => {
       expect(() =>
         window.YouTubePlusModalHandlers.handleMusicSettingToggle(box, 'enableMusic')
       ).not.toThrow();
-      expect(saved).not.toHaveBeenCalled();
-    });
-
-    test('without the store bridge mirrors the music card and writes nothing', () => {
-      const saved = jest.fn();
-      window.YouTubeUtils.storage.setItem = saved;
-      const section = document.createElement('div');
-      section.className = 'yp-settings-section';
-      const submenu = document.createElement('div');
-      submenu.className = 'music-submenu';
-      submenu.dataset.submenu = 'music';
-      section.appendChild(submenu);
-      const toggleBtn = document.createElement('button');
-      toggleBtn.className = 'yp-submenu-toggle';
-      toggleBtn.dataset.submenu = 'music';
-      section.appendChild(toggleBtn);
-      document.body.appendChild(section);
-
-      const box = /** @type {HTMLInputElement} */ (document.createElement('input'));
-      section.appendChild(box);
-      box.checked = true;
-      window.YouTubePlusModalHandlers.handleMusicSettingToggle(box, 'enableMusic');
-
-      expect(submenu.style.display).toBe('block');
-      expect(toggleBtn.hasAttribute('disabled')).toBe(false);
-      expect(toggleBtn.style.display).toBe('inline-flex');
-      expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
       expect(saved).not.toHaveBeenCalled();
     });
 
@@ -866,7 +833,7 @@ describe('ModalHandlers', () => {
       }
     });
 
-    test('opens via the toggle with overflow direction handling and closes outside', () => {
+    test('opens via the toggle, positions against the viewport and dismisses natively', () => {
       const { dropdown, toggle, hidden } = buildDropdown();
       window.YouTubePlusModalHandlers.initGlassDropdown({ dropdown, hiddenSelect: hidden });
 
@@ -874,17 +841,78 @@ describe('ModalHandlers', () => {
       expect(dropdown.querySelector('.glass-dropdown__toggle').getAttribute('aria-expanded')).toBe(
         'true'
       );
-      expect(dropdown.querySelector('.glass-dropdown__list').style.display).toBe('block');
-      expect(
-        document
-          .querySelector('.glass-dropdown__list')
-          .classList.contains('glass-dropdown__list--down')
-      ).toBe(true);
+      const list = /** @type {HTMLElement} */ (dropdown.querySelector('.glass-dropdown__list'));
+      expect(list.matches(':popover-open')).toBe(true);
+      expect(list.classList.contains('glass-dropdown__list--down')).toBe(true);
 
-      document.body.click();
+      // A click outside a popover makes the platform close it.
+      list.hidePopover();
       expect(dropdown.querySelector('.glass-dropdown__toggle').getAttribute('aria-expanded')).toBe(
         'false'
       );
+    });
+
+    test('the direction follows the rendered list height, not an estimate', () => {
+      const { dropdown, toggle, hidden } = buildDropdown();
+      window.YouTubePlusModalHandlers.initGlassDropdown({ dropdown, hiddenSelect: hidden });
+      const list = /** @type {HTMLElement} */ (dropdown.querySelector('.glass-dropdown__list'));
+      // 188px below the toggle; the rendered list needs 120px.
+      jest
+        .spyOn(toggle, 'getBoundingClientRect')
+        .mockReturnValue(
+          /** @type {DOMRect} */ ({ top: 680, bottom: 712, left: 40, width: 200, height: 32 })
+        );
+      const savedInnerHeight = window.innerHeight;
+      window.innerHeight = 900;
+      const height = jest.spyOn(list, 'offsetHeight', 'get').mockReturnValue(120);
+
+      toggle.click();
+      expect(list.classList.contains('glass-dropdown__list--down')).toBe(true);
+      expect(list.style.top).toBe('720px');
+      list.hidePopover();
+
+      // A list taller than the room below opens upward.
+      height.mockReturnValue(220);
+      toggle.click();
+      expect(list.classList.contains('glass-dropdown__list--down')).toBe(false);
+      expect(list.style.bottom).toBe('228px');
+      window.innerHeight = savedInnerHeight;
+    });
+
+    test('an open list follows its toggle as it moves, and stops once closed', () => {
+      jest.useFakeTimers();
+      // The real manager schedules the follow frames.
+      require('../src/cleanup-manager.js');
+      try {
+        const { dropdown, toggle, hidden } = buildDropdown();
+        window.YouTubePlusModalHandlers.initGlassDropdown({ dropdown, hiddenSelect: hidden });
+        const list = /** @type {HTMLElement} */ (dropdown.querySelector('.glass-dropdown__list'));
+        let top = 200;
+        const rect = jest
+          .spyOn(toggle, 'getBoundingClientRect')
+          .mockImplementation(
+            () =>
+              /** @type {DOMRect} */ ({ top, bottom: top + 32, left: 40, width: 200, height: 32 })
+          );
+
+        toggle.click();
+        expect(list.style.top).toBe('240px');
+
+        // The section shifts (no scroll event): the toggle moves up by 150px.
+        top = 50;
+        jest.advanceTimersByTime(48);
+        expect(list.style.top).toBe('90px');
+
+        list.hidePopover();
+        jest.advanceTimersByTime(48);
+        const readsAfterClose = rect.mock.calls.length;
+        top = 400;
+        jest.advanceTimersByTime(200);
+        expect(rect.mock.calls.length).toBe(readsAfterClose);
+        expect(list.style.top).toBe('90px');
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     test('list click commits the selection through the hidden select change', () => {
@@ -999,56 +1027,49 @@ describe('ModalHandlers', () => {
       // One toggle registration, one document registration, one keydown, one list click.
       expect(dropdown.querySelectorAll('.glass-dropdown__toggle').length).toBe(1);
     });
-  });
 
-  describe('focus trap', () => {
-    // jsdom has no layout: it reports offsetParent as null, which the trap's
-    // visibility filter rejects. Report connected elements as laid out.
-    const originalOffsetParent = Object.getOwnPropertyDescriptor(
-      HTMLElement.prototype,
-      'offsetParent'
-    );
-    beforeAll(() => {
-      Object.defineProperty(HTMLElement.prototype, 'offsetParent', {
+    test('open/close uses pop and a list highlight, selection rolls the label', () => {
+      const { dropdown, hidden, toggle } = buildDropdown();
+      const destroy = jest.fn();
+      const motion = {
+        live: () => true,
+        enter: jest.fn(),
+        exit: jest.fn((_el, _name, done) => {
+          done?.();
+          return Promise.resolve();
+        }),
+        highlight: jest.fn(() => ({ destroy })),
+        roll: jest.fn((slot, text) => {
+          slot.textContent = text;
+        }),
+      };
+      Object.defineProperty(window, 'YouTubePlusMotion', {
         configurable: true,
-        get: function () {
-          return this.parentElement || document.body;
-        },
+        writable: true,
+        value: motion,
       });
-    });
-    afterAll(() => {
-      if (originalOffsetParent) {
-        Object.defineProperty(HTMLElement.prototype, 'offsetParent', originalOffsetParent);
+      try {
+        window.YouTubePlusModalHandlers.initGlassDropdown({ dropdown, hiddenSelect: hidden });
+        toggle.click();
+
+        const list = dropdown.querySelector('.glass-dropdown__list');
+        expect(motion.enter).toHaveBeenCalledWith(list, 'pop');
+        expect(motion.highlight).toHaveBeenCalledWith(
+          list,
+          expect.objectContaining({ item: '.glass-dropdown__item', hover: true })
+        );
+
+        dropdown.querySelector('li[data-value="ctrl"]').click();
+        expect(motion.roll).toHaveBeenCalledWith(
+          dropdown.querySelector('.glass-dropdown__label'),
+          'Ctrl'
+        );
+        expect(motion.exit).toHaveBeenCalledWith(list, 'pop', expect.any(Function));
+        expect(destroy).toHaveBeenCalledTimes(1);
+        expect(list.matches(':popover-open')).toBe(false);
+      } finally {
+        delete window.YouTubePlusMotion;
       }
-    });
-
-    test('Tab cycles within the container and cleanup removes it', () => {
-      const container = document.createElement('div');
-      const first = document.createElement('button');
-      const last = document.createElement('button');
-      container.appendChild(first);
-      container.appendChild(last);
-      document.body.appendChild(container);
-      document.activeElement?.blur?.();
-      last.focus();
-      expect(document.activeElement).toBe(last);
-
-      const cleanup = window.YouTubePlusModalHandlers.createFocusTrap(container);
-      container.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
-      expect(document.activeElement).toBe(first);
-
-      first.focus();
-      container.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true })
-      );
-      expect(document.activeElement).toBe(last);
-
-      cleanup();
-      first.focus();
-      container.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true })
-      );
-      expect(document.activeElement).toBe(first);
     });
   });
 
@@ -1082,12 +1103,20 @@ describe('ModalHandlers', () => {
       };
       document.addEventListener('youtube-plus-settings-modal-closed', onClosed);
       try {
+        // The Save branch closes through the session-provided closeModal only.
+        const closeModal = () => {
+          modal.remove();
+          document.dispatchEvent(
+            new CustomEvent('youtube-plus-settings-modal-closed', { bubbles: true })
+          );
+        };
         window.YouTubePlusModalHandlers.handleModalClickActions(
           saveBtn,
           modal,
           window.YouTubePlusModalHandlers,
           { settings: {}, saveSettingsBound: save, showNotificationBound: notify },
-          key => key
+          key => key,
+          closeModal
         );
         expect(save).toHaveBeenCalled();
         expect(closed).toBe(1);
@@ -1244,7 +1273,27 @@ describe('ModalHandlers', () => {
       expect(context.settings.styles.themeVariant).toBe('classic');
       expect(cardB.classList.contains('active')).toBe(true);
       expect(cardA.classList.contains('active')).toBe(false);
-      expect(styleBtn.classList.contains('active')).toBe(true);
+      // Classic opens solid; the glass button is not the active one.
+      expect(context.settings.styles.themeStyle).toBe('solid');
+      expect(styleBtn.classList.contains('active')).toBe(false);
+
+      // Clicking the card that is already active keeps the chosen material.
+      context.settings.styles.themeStyle = 'glass';
+      const click = card =>
+        window.YouTubePlusModalHandlers.handleThemeOptionsClick(
+          card,
+          modal,
+          window.YouTubePlusModalHandlers,
+          context
+        );
+      click(cardB);
+      expect(context.settings.styles.themeStyle).toBe('glass');
+      context.settings.styles.themeStyle = 'solid';
+      click(cardA);
+      expect(context.settings.styles).toMatchObject({
+        themeVariant: 'vision',
+        themeStyle: 'glass',
+      });
     });
 
     test('unrelated targets are not handled', () => {

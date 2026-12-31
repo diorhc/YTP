@@ -1,0 +1,44 @@
+/* speed--vision $ Speed menu and hint, Vision */
+/* Vision variant only. StyleManager registers this bundle together with its
+ * base bundle while Vision is active, so the rules need no variant selector
+ * of their own. */
+:root .speed-options{
+  gap: 2px;
+  width: 112px;
+  max-height: 80vh;
+  padding: 8px;
+  border-radius: 22px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+:root .speed-option-item{
+  flex: none;
+  height: 34px;
+  border-radius: 14px;
+  color: var(--yp-text-1);
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 34px;
+}
+
+:root .speed-option-item:hover{
+  background: var(--yp-tile-hover);
+}
+
+:root .speed-option-active,:root .speed-option-active:hover{
+  background: var(--yp-ink);
+  box-shadow: var(--yp-ink-shadow);
+  color: var(--yp-text-on-ink);
+  font-weight: 600;
+}
+
+:root #speed-indicator{
+  width: 104px;
+  height: 64px;
+  border-radius: 32px;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 64px;
+}

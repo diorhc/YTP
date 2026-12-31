@@ -26,12 +26,13 @@ describe('Thumbnail Module', () => {
     require('../src/cleanup-manager.js');
     require('../src/utils.js');
     require('../src/settings-store.js');
+    require('../src/migrations.js');
     require('../src/safe-dom.js');
     require('../src/mutation-coordinator.js');
     require('../src/event-delegation.js');
     require('../src/i18n.js');
     require('../src/feature-registry.js');
-    require('../src/design-system.js');
+    require('../src/styles.js');
   });
 
   afterEach(() => {
@@ -44,7 +45,7 @@ describe('Thumbnail Module', () => {
   const host = () => document.querySelector('yt-thumbnail-view-model');
 
   test('the stylesheet shows an overlay while its host is hovered', () => {
-    const css = window.YouTubePlusDesignSystem.getStyle('thumbnail-overlay-styles');
+    const css = window.YouTubePlusDesignSystem.getStyle('thumbnail');
     expect(css).toContain('[data-yp-thumb-host]:hover>.thumbnail-base-overlay{opacity:1}');
     expect(css).toContain('.thumb-overlay:hover');
     expect(css).toContain('.avatar-overlay:hover');
@@ -62,6 +63,22 @@ describe('Thumbnail Module', () => {
     expect(overlay.onmouseleave).toBeNull();
     expect(host().hasAttribute('data-yp-thumb-host')).toBe(true);
     expect(host().onmouseenter).toBeNull();
+  });
+
+  test('a recycled card opens the thumbnail of the video it shows now', () => {
+    require('../src/thumbnail.js');
+    jest.advanceTimersByTime(400);
+    const image = /** @type {HTMLImageElement} */ (host().querySelector('img'));
+    image.src = 'https://i.ytimg.com/vi/recycled_01/hqdefault.jpg';
+    const requested = [];
+    const originalFetch = global.fetch;
+    window.fetch = global.fetch = jest.fn(url => {
+      requested.push(String(url));
+      return Promise.resolve({ ok: true });
+    });
+    document.querySelector('.thumb-overlay').click();
+    window.fetch = global.fetch = originalFetch;
+    expect(requested).toEqual(['https://i.ytimg.com/vi/recycled_01/maxresdefault.jpg']);
   });
 
   test('10 on/off cycles leave no overlay, host change, listener or timer behind', () => {
@@ -88,15 +105,19 @@ describe('Thumbnail Module', () => {
     expect(document.querySelector('.thumb-overlay')).not.toBeNull();
   });
 
-  test('the image modal closes with Escape and is removed when the feature stops', () => {
+  test('the image modal closes when the dialog closes and is removed when the feature stops', () => {
     require('../src/thumbnail.js');
     jest.advanceTimersByTime(2000);
     const baseline = listenerCount();
     const url = 'https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg';
 
     window.YouTubePlusThumbnail.showImageModal(url);
-    expect(document.querySelector('.thumbnail-modal-overlay')).not.toBeNull();
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    const dialog = /** @type {HTMLDialogElement} */ (
+      document.querySelector('.thumbnail-modal-overlay')
+    );
+    expect(dialog).not.toBeNull();
+    expect(dialog.open).toBe(true);
+    dialog.close();
     expect(document.querySelector('.thumbnail-modal-overlay')).toBeNull();
     expect(listenerCount()).toBe(baseline);
 
@@ -107,6 +128,115 @@ describe('Thumbnail Module', () => {
     expect(document.querySelector('.thumbnail-modal-overlay')).toBeNull();
     window.YouTubePlusThumbnail.showImageModal(url);
     expect(document.querySelector('.thumbnail-modal-overlay')).toBeNull();
+  });
+
+  describe('the window of the dock button', () => {
+    const settle = async () => {
+      for (let i = 0; i < 12; i += 1) await Promise.resolve();
+    };
+    const realFetch = global.fetch;
+    /** @type {jest.Mock} */
+    let decode;
+    let motion;
+
+    const mountDock = () => {
+      require('../src/thumbnail.js');
+      jest.advanceTimersByTime(2000);
+      const dock = document.body.appendChild(document.createElement('div'));
+      dock.className = 'vision-top-center-dock';
+      /** @type {any} */ (window.YouTubePlusThumbnail).DESCRIPTOR.mountDock(document.body, dock);
+      return /** @type {HTMLButtonElement} */ (dock.querySelector('#yp-vision-thumbnail-btn'));
+    };
+    const overlay = () => document.querySelector('.thumbnail-modal-overlay');
+
+    beforeEach(() => {
+      window.fetch = global.fetch = jest.fn(() => Promise.resolve({ ok: true }));
+      decode = jest.fn(() => Promise.resolve());
+      /** @type {any} */ (HTMLImageElement.prototype).decode = decode;
+      motion = { live: () => true, enter: jest.fn(), stop: jest.fn(), dismiss: jest.fn() };
+      Object.defineProperty(window, 'YouTubePlusMotion', {
+        configurable: true,
+        writable: true,
+        value: motion,
+      });
+    });
+
+    afterEach(() => {
+      window.fetch = global.fetch = realFetch;
+      delete (/** @type {any} */ (HTMLImageElement.prototype).decode);
+      delete window.YouTubePlusMotion;
+    });
+
+    test('grows out of the button with the picture already loaded', async () => {
+      const button = mountDock();
+      button.click();
+      await settle();
+
+      const wrapper = overlay().firstElementChild;
+      expect(motion.stop).toHaveBeenCalledWith(overlay(), { css: true });
+      expect(motion.enter).toHaveBeenCalledWith(wrapper, 'modal', button);
+      const picture = overlay().querySelector('.thumbnail-modal-img');
+      expect(decode.mock.contexts).toEqual([picture]);
+
+      /** @type {HTMLElement} */ (overlay()).click();
+      expect(motion.dismiss).toHaveBeenLastCalledWith(overlay(), null, wrapper);
+    });
+
+    test('opens without the picture when it is late, and with a new one when it failed', async () => {
+      const button = mountDock();
+      decode.mockReturnValueOnce(new Promise(() => {}));
+      button.click();
+      await settle();
+      expect(overlay()).toBeNull();
+      jest.advanceTimersByTime(600);
+      await settle();
+      expect(overlay()).not.toBeNull();
+
+      /** @type {HTMLDialogElement} */ (overlay()).close();
+      decode.mockReturnValueOnce(Promise.reject(new Error('broken')));
+      button.click();
+      await settle();
+      // The failed one has already fired `error`: the message needs a fresh load.
+      const picture = overlay().querySelector('.thumbnail-modal-img');
+      expect(picture).not.toBe(decode.mock.contexts.at(-1));
+      picture.dispatchEvent(new Event('error'));
+      expect(overlay().querySelector('.thumbnail-modal-error')).not.toBeNull();
+    });
+
+    test('a second click while it loads leaves the icon in place', async () => {
+      const button = mountDock();
+      const icon = button.querySelector('svg');
+      button.click();
+      button.click();
+      expect(button.querySelector('svg')).not.toBe(icon);
+      await settle();
+      expect(button.querySelector('svg')).toBe(icon);
+      expect(motion.enter).toHaveBeenCalledTimes(1);
+    });
+
+    test('the Classic button waits for the picture too, and moves the dialog', async () => {
+      const controls = document.body.appendChild(document.createElement('div'));
+      controls.innerHTML = '<div class="ytp-right-controls"></div>';
+      controls.id = 'movie_player';
+      require('../src/thumbnail.js');
+      jest.advanceTimersByTime(2000);
+      const button = /** @type {HTMLButtonElement} */ (
+        document.querySelector('#thumbnailPreview-player-button')
+      );
+      button.click();
+      await settle();
+      expect(decode.mock.contexts).toEqual([overlay().querySelector('.thumbnail-modal-img')]);
+      expect(motion.enter).toHaveBeenCalledWith(overlay(), 'modal', null);
+    });
+
+    test('a window opened elsewhere moves as a whole dialog', () => {
+      mountDock();
+      window.YouTubePlusThumbnail.showImageModal(
+        'https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg'
+      );
+      expect(motion.stop).not.toHaveBeenCalled();
+      expect(motion.enter).toHaveBeenCalledWith(overlay(), 'modal', undefined);
+    });
   });
 
   test('the player button follows the feature', () => {
@@ -297,6 +427,50 @@ describe('Thumbnail Module', () => {
       expect(bannerHost.hasAttribute('data-yp-thumb-position')).toBe(false);
     });
 
+    test('one pass settles every new host, and keeps a positioned one as it is', () => {
+      const hosts = ['static', 'absolute', 'static'].map(position => {
+        const host = document.createElement('yt-image-banner-view-model');
+        if (position !== 'static') host.style.position = position;
+        const img = document.createElement('img');
+        img.src = 'https://i.ytimg.com/banner/test.jpg';
+        host.appendChild(img);
+        document.body.appendChild(host);
+        return host;
+      });
+      // jsdom leaves the initial position unresolved; a browser says "static".
+      const real = window.getComputedStyle.bind(window);
+      const spy = jest
+        .spyOn(window, 'getComputedStyle')
+        .mockImplementation(el =>
+          hosts.includes(el) ? { position: el.style.position || 'static' } : real(el)
+        );
+      startFeature();
+      spy.mockRestore();
+      expect(hosts.map(host => host.style.position)).toEqual(['relative', 'absolute', 'relative']);
+      stopFeature();
+      expect(hosts.map(host => host.style.position)).toEqual(['', 'absolute', '']);
+    });
+
+    test('an address that only mentions ggpht.com is not taken for an avatar', () => {
+      const sources = [
+        'https://yt.example/?from=ggpht.com',
+        'https://ggpht.com.yt.example/a.jpg',
+        'https://ytggpht.com/a.jpg',
+      ];
+      const hosts = sources.map(src => {
+        const host = document.createElement('yt-avatar-shape');
+        const img = document.createElement('img');
+        img.src = src;
+        host.appendChild(img);
+        document.body.appendChild(host);
+        return host;
+      });
+
+      startFeature();
+      expect(hosts.map(host => host.querySelector('.avatar-overlay'))).toEqual([null, null, null]);
+      stopFeature();
+    });
+
     test('avatar overlays appear for ggpht sources and skip shorts lockups', () => {
       const avatarHost = document.createElement('yt-avatar-shape');
       const img = document.createElement('img');
@@ -398,6 +572,101 @@ describe('Thumbnail Module', () => {
         '_blank',
         'noopener,noreferrer'
       );
+    });
+  });
+
+  describe('Shorts thumbnail and image load fallback', () => {
+    test('resolves shorts thumbnail URLs and restores button SVG after dock trigger', async () => {
+      const mockFetch = jest.fn(() => Promise.resolve({ ok: true }));
+      Object.defineProperty(window, 'fetch', {
+        configurable: true,
+        writable: true,
+        value: mockFetch,
+      });
+      global.fetch = mockFetch;
+
+      require('../src/thumbnail.js');
+      jest.advanceTimersByTime(2000);
+
+      mockLocation({
+        href: 'https://www.youtube.com/shorts/dQw4w9WgXcQ',
+        hostname: 'www.youtube.com',
+        pathname: '/shorts/dQw4w9WgXcQ',
+      });
+
+      const player = document.createElement('div');
+      const dock = document.createElement('div');
+      const descriptor = window.YouTubePlusThumbnail.DESCRIPTOR;
+      descriptor.mountDock(player, dock);
+
+      const btn = /** @type {HTMLButtonElement} */ (dock.querySelector('#yp-vision-thumbnail-btn'));
+      expect(btn).toBeTruthy();
+
+      btn.click();
+      for (let i = 0; i < 10; i++) {
+        // eslint-disable-next-line no-await-in-loop
+        await Promise.resolve();
+      }
+
+      const modal = document.querySelector('.thumbnail-modal-overlay');
+      expect(modal).not.toBeNull();
+      const img = /** @type {HTMLImageElement} */ (document.querySelector('.thumbnail-modal-img'));
+      expect(img?.src).toContain('dQw4w9WgXcQ');
+
+      // Check button SVG restored after spinner
+      expect(btn.querySelector('svg')).not.toBeNull();
+
+      // Modal image load and error handling
+      Object.defineProperty(img, 'naturalWidth', { configurable: true, value: 1280 });
+      Object.defineProperty(img, 'naturalHeight', { configurable: true, value: 720 });
+      img.dispatchEvent(new Event('load'));
+      expect(document.querySelector('.thumbnail-classic-res-text')?.textContent).toContain(
+        '1280 × 720 px'
+      );
+
+      img.dispatchEvent(new Event('error'));
+      expect(document.querySelector('.thumbnail-modal-content')?.textContent).toContain(
+        'thumbnailLoadFailed'
+      );
+
+      // Command opens thumbnail directly
+      const executed = descriptor.command();
+      expect(executed).toBe(true);
+    });
+
+    test('falls back to image load check when HEAD request fails and exercises player button', async () => {
+      Object.defineProperty(window, 'fetch', {
+        configurable: true,
+        writable: true,
+        value: jest.fn(() => Promise.reject(new TypeError('HEAD failed'))),
+      });
+
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        '<div id="movie_player"><div class="ytp-right-controls"></div></div>'
+      );
+
+      require('../src/thumbnail.js');
+      jest.advanceTimersByTime(2000);
+
+      const playerBtn = /** @type {HTMLButtonElement} */ (
+        document.querySelector('#thumbnailPreview-player-button')
+      );
+      expect(playerBtn).toBeTruthy();
+
+      playerBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // Probe img created during checkViaImageLoad fallback
+      const probeImg = document.querySelector('body > img[style*="display: none"]');
+      if (probeImg) {
+        probeImg.dispatchEvent(new Event('load'));
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(playerBtn.querySelector('svg')).not.toBeNull();
     });
   });
 });

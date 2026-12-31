@@ -1,0 +1,12 @@
+/* play-all--vision $ Play all button, Vision */
+/* Vision variant only. StyleManager registers this bundle together with its
+ * base bundle while Vision is active, so the rules need no variant selector
+ * of their own. */
+/* A capsule among YouTube's chips. The values are inherited properties, because
+ * the button can sit in the chip bar's shadow root. */
+:root{
+  --yp-play-all-fill: var(--yp-fill-2);
+  --yp-play-all-text: var(--yp-text-1);
+  --yp-play-all-radius: 999px;
+  --yp-play-all-pad: 16px;
+}

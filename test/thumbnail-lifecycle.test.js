@@ -9,11 +9,12 @@ function loadChain() {
   require('../src/cleanup-manager.js');
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/safe-dom.js');
   require('../src/event-delegation.js');
   require('../src/i18n.js');
   require('../src/feature-registry.js');
-  require('../src/design-system.js');
+  require('../src/styles.js');
   require('../src/mutation-coordinator.js');
   require('../src/thumbnail.js');
 }
@@ -95,14 +96,14 @@ describe('thumbnail on the lifecycle contract', () => {
     await waitForCondition(() => document.querySelector('.yp-thumbnail-button'));
     expect(document.querySelectorAll('.thumb-overlay')).toHaveLength(1);
     expect(document.querySelectorAll('.avatar-overlay')).toHaveLength(1);
-    expect(window.YouTubePlusDesignSystem.StyleManager.has('thumbnail-viewer-styles')).toBe(true);
+    expect(window.YouTubePlusDesignSystem.StyleManager.has('thumbnail')).toBe(true);
 
     store().set('enableThumbnail', false);
     await waitForCondition(() => !document.querySelector('.yp-thumbnail-button'), 1000);
     expect(document.querySelectorAll('.thumb-overlay')).toHaveLength(0);
     expect(document.querySelectorAll('.avatar-overlay')).toHaveLength(0);
-    // The viewer bundle also styles the stats modal, so it stays loaded.
-    expect(window.YouTubePlusDesignSystem.StyleManager.has('thumbnail-viewer-styles')).toBe(true);
+    // The viewer bundle is owned by the feature, so it goes away with it.
+    expect(window.YouTubePlusDesignSystem.StyleManager.has('thumbnail')).toBe(false);
 
     const baseline = counts();
     const css = styleText();

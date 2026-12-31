@@ -1,0 +1,94 @@
+/* comment-delete--vision $ Comment manager panel, Vision */
+/* Vision variant only. StyleManager registers this bundle together with its
+ * base bundle while Vision is active, so the rules need no variant selector
+ * of their own. */
+:root .comment-controls-panel{
+  gap: 14px;
+  width: 280px;
+  max-width: none;
+  padding: 12px;
+  border-radius: var(--yp-r-panel);
+  box-sizing: border-box;
+}
+
+:root .comment-controls-header{
+  padding-inline-start: 10px;
+}
+
+:root .comment-controls-title,
+:root .comment-controls-panel.is-collapsed .comment-controls-title{
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  opacity: 1;
+}
+
+:root .comment-controls-panel.is-collapsed{
+  padding: 12px;
+}
+
+:root .comment-controls-close{
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--yp-fill-2);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+}
+
+:root .comment-controls-close:is(:hover,:active){
+  background: var(--yp-fill-3);
+  color: var(--yp-text-1);
+  transform: none;
+}
+
+:root .comment-controls-panel.is-collapsed .comment-controls-close{
+  transform: rotate(45deg);
+}
+
+:root .comment-controls-actions{
+  gap: 8px;
+}
+
+:root .comment-controls-button{
+  height: 40px;
+  padding: 0 16px;
+  border: none;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-fill-2);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+  color: var(--yp-text-1);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+:root .comment-controls-button:not(:disabled):hover{
+  background: var(--yp-fill-3);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+  transform: none;
+}
+
+:root .comment-controls-button--danger:not(:disabled){
+  background: var(--yp-ink);
+  box-shadow: var(--yp-ink-shadow);
+  color: var(--yp-text-on-ink);
+}
+
+:root .comment-controls-button--danger:not(:disabled):hover{
+  background: color-mix(in srgb,var(--yp-ink) 88%,transparent);
+  box-shadow: var(--yp-ink-shadow);
+}
+
+@media(max-width:768px){
+  :root .comment-controls-panel{
+    width: auto;
+  }
+  :root .comment-controls-button{
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  :root .comment-controls-button--danger{
+    flex-basis: 100%;
+  }
+}

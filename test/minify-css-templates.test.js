@@ -16,12 +16,15 @@ describe('minifyCssTemplates', () => {
   test('minifies a CSS template literal and keeps its expressions', () => {
     const code = `const border = 'red';\nconst styles = \`${css}\`;\n`;
     const out = minifyCssTemplates(code);
+    // Only layout whitespace is dropped: comments, spaces around `{`, `}`, `;`
+    // and after `,`. A space that changes meaning (descendant combinator,
+    // `calc()` operands, a value list) survives.
     expect(out).toContain(
-      `\`.a{color:red;margin:0 auto}.b>.c{display:flex;gap:4px}.d:hover{opacity:0.5;padding:2px 4px}.e{border:1px solid ${BORDER};background:transparent}.f{font-size:12px;line-height:1.4}\``
+      `\`.a{color: red;margin: 0 auto}.b > .c{display: flex;gap: 4px}.d:hover{opacity: 0.5;padding: 2px 4px}.e{border: 1px solid ${BORDER};background: transparent}.f{font-size: 12px;line-height: 1.4}\``
     );
     // The result is still valid code that builds the same rules.
     const fn = new Function(`${out}; return styles;`);
-    expect(fn()).toContain('.e{border:1px solid red;');
+    expect(fn()).toContain('.e{border: 1px solid red;');
   });
 
   test('a backtick in a comment never turns code into CSS', () => {

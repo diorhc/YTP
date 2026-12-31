@@ -1,0 +1,136 @@
+/* shorts-keyboard--vision $ Shorts keyboard help and feedback, Vision */
+/* Vision variant only. StyleManager registers this bundle together with its
+ * base bundle while Vision is active, so the rules need no variant selector
+ * of their own. */
+:root .shorts-help-panel{
+  gap: 14px;
+  width: 380px;
+  padding: 16px;
+  border-radius: var(--yp-r-window);
+  box-shadow: var(--yp-rim),var(--yp-lift);
+  box-sizing: border-box;
+}
+
+:root .help-topbar{
+  padding-inline-start: 10px;
+}
+
+:root .help-header{
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+}
+
+:root .help-close{
+  width: 40px;
+  height: 40px;
+  border: none;
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+}
+
+:root .help-content{
+  padding: 6px 14px;
+  border: none;
+  border-radius: var(--yp-r-tile);
+  background: var(--yp-fill-1);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+  scrollbar-width: none;
+}
+
+:root .help-item{
+  gap: 14px;
+  min-height: 44px;
+  margin: 0;
+}
+
+:root .help-item span{
+  color: var(--yp-text-1);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+:root :is(.help-item,.current-shortcut) kbd{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 64px;
+  height: 30px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: var(--yp-fill-2);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+  color: var(--yp-text-1);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  box-sizing: border-box;
+}
+
+:root .help-item kbd:not(.non-editable):hover{
+  background: var(--yp-fill-3);
+  transform: none;
+}
+
+:root .help-item kbd.non-editable{
+  box-shadow: none;
+  opacity: 1;
+}
+
+:root :is(.reset-all-shortcuts,.shortcut-cancel){
+  width: 100%;
+  height: 44px;
+  border: none;
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+:root .shortcut-edit-content{
+  gap: 0;
+  width: min(360px,calc(100vw - 32px));
+  min-width: 0;
+  margin: 0;
+  padding: 28px 16px 16px;
+  border-radius: var(--yp-r-window);
+  box-shadow: var(--yp-rim),var(--yp-lift);
+  box-sizing: border-box;
+}
+
+:root .shortcut-edit-content h4{
+  margin: 0 12px 6px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+:root .shortcut-edit-content p{
+  margin: 0;
+  font-size: 14px;
+}
+
+:root .current-shortcut{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 18px 0 24px;
+  font-size: 14px;
+}
+
+:root #shorts-keyboard-feedback{
+  min-width: 64px;
+  padding: 18px 26px;
+  border-radius: 32px;
+  box-sizing: border-box;
+  line-height: 28px;
+}
+
+:root .yp-shorts-feedback-text{
+  color: var(--yp-text-1);
+}
+
+@media(max-width:480px){
+  :root .shorts-help-panel{
+    width: calc(100vw - 24px);
+  }
+}

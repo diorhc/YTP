@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // @ts-check
-// Measures how much of src/main.js#executionScript the tabview e2e specs run.
+// Measures how much of src/tabview.js the tabview e2e specs run.
 // The tabview core executes in the page realm, where jest sees almost none of
 // it. This builds the unminified bundle (so the injected text is byte-identical
-// to src/main.js), runs the tabview specs in Chromium with `page.coverage`, and
-// maps the coverage back to src/main.js lines. Run after `npx jest --coverage`
-// so the ratchet can check the written floor.
+// to src/tabview.js), runs the tabview specs in Chromium with
+// `page.coverage`, and maps the coverage back to the core's lines. Run after
+// `npx jest --coverage` so the ratchet can check the written floor.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -114,7 +114,7 @@ function writeReport() {
   const { rows } = readRows();
   const summary = summarize(rows);
   const payload = {
-    source: 'src/main.js#executionScript',
+    source: 'src/tabview.js',
     sourceURL: 'debug://tabview-youtube/tabview.execution.js',
     bundle: path.relative(ROOT, BUNDLE).replace(/\\/g, '/'),
     coveredLines: summary.coveredLines,
@@ -124,7 +124,7 @@ function writeReport() {
   };
   fs.writeFileSync(REPORT, `${JSON.stringify(payload, null, 2)}\n`);
   console.log(
-    `✓ Tabview e2e coverage of src/main.js#executionScript: ${summary.coveredLines}/${summary.totalLines} lines (${summary.percentage.toFixed(2)}%)`
+    `✓ Tabview e2e coverage of src/tabview.js: ${summary.coveredLines}/${summary.totalLines} lines (${summary.percentage.toFixed(2)}%)`
   );
   for (const range of payload.uncoveredRanges) {
     console.log(`  uncovered ${range.start}-${range.end} (${range.lines} lines)`);

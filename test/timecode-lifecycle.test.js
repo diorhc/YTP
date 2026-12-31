@@ -2,7 +2,7 @@
  * Timecode module (src/timecode.js) on the FeatureLifecycle contract
  * (feature-registry.js). Real CleanupManager, SettingsStore, EventDelegation,
  * MutationCoordinator and DesignSystem; the store key is `timecodeEnabled`
- * and the panel preferences stay in the legacy `youtube_timecode_settings`.
+ * and the per-video timecodes live in the `ytp_timecodes_v1` standalone key.
  * @jest-environment jsdom
  */
 
@@ -10,11 +10,12 @@ function loadChain() {
   require('../src/cleanup-manager.js');
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/safe-dom.js');
   require('../src/event-delegation.js');
   require('../src/i18n.js');
   require('../src/feature-registry.js');
-  require('../src/design-system.js');
+  require('../src/styles.js');
   require('../src/mutation-coordinator.js');
   require('../src/timecode.js');
   // NotificationManager ships with basic.js in the bundle; tests stub it.
@@ -91,16 +92,16 @@ describe('timecode on the lifecycle contract', () => {
 
     // The panel CSS waits for the panel: a running feature with no panel open
     // registers none.
-    expect(window.YouTubePlusDesignSystem.StyleManager.has('timecode-panel-styles')).toBe(false);
+    expect(window.YouTubePlusDesignSystem.StyleManager.has('timecode')).toBe(false);
     openPanel();
-    expect(window.YouTubePlusDesignSystem.StyleManager.has('timecode-panel-styles')).toBe(true);
+    expect(window.YouTubePlusDesignSystem.StyleManager.has('timecode')).toBe(true);
     expect(window.YouTubePlusEventDelegation.getStats().totalHandlers).toBeGreaterThan(0);
 
     store().set('timecodeEnabled', false);
     expect(lifecycle().isRunning('timecode')).toBe(false);
     expect(document.getElementById('timecode-panel')).toBeNull();
     expect(api().state.dom.panel).toBeNull();
-    expect(window.YouTubePlusDesignSystem.StyleManager.has('timecode-panel-styles')).toBe(false);
+    expect(window.YouTubePlusDesignSystem.StyleManager.has('timecode')).toBe(false);
 
     const baseline = counts();
     const css = styleText();
@@ -131,7 +132,8 @@ describe('timecode on the lifecycle contract', () => {
     api().state.dom.labelInput.value = 'Intro chapter';
     panel.querySelector('#timecode-form-save').click();
     expect(panel.querySelectorAll('.timecode-item')).toHaveLength(1);
-    expect(localStorage.getItem('yt_tc_lifecycle')).toContain('"t":10');
+    const stored = JSON.parse(localStorage.getItem('ytp_timecodes_v1') || '{}');
+    expect(stored.videos.lifecycle.items[0].t).toBe(10);
 
     // Seek through the list item delegation.
     panel.querySelector('.timecode-item').click();

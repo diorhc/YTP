@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  *
- * Tests the real stats.js module surface through window.YouTubeStats / window.YouTubePlusStats.
+ * Tests the real stats modules surface through window.YouTubeStats / window.YouTubePlusStats.
  * Exercises lifecycle initialization, teardown, and version verification on the real exported API.
  */
 
@@ -34,7 +34,10 @@ describe('Stats Module (real API)', () => {
       value: {
         StyleManager: { add: jest.fn(), remove: jest.fn() },
         getVideoIdFromUrl: canonUtils.getVideoIdFromUrl,
+        buildInnerTubeUrl: canonUtils.buildInnerTubeUrl,
         getVideoIdFromLocation: canonUtils.getVideoIdFromLocation,
+        getShortsReel: canonUtils.getShortsReel,
+        isShortsRoute: canonUtils.isShortsRoute,
         logError: jest.fn(),
         debounce: fn => fn,
         logger: { debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -146,6 +149,7 @@ describe('Stats Module (real API)', () => {
               own: el => el,
               onDispose: jest.fn(),
               scope: () => makeCtx(),
+              onNavigate: globalThis.ytpOnNavigate,
               dispose: jest.fn(),
             });
             const ctx = makeCtx();
@@ -193,7 +197,8 @@ describe('Stats Module (real API)', () => {
   beforeEach(() => {
     jest.resetModules();
     setupStatsDeps();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     // The settings-modal listener is the off-route path that initializes the
     // channel scope; dispatch it so its API is available on the watch route.
     document.dispatchEvent(new Event('youtube-plus-settings-modal-opened'));
@@ -234,7 +239,10 @@ describe('Stats Module (real API)', () => {
       writable: true,
       value: { escapeHTML: s => `sd:${s}` },
     });
-    expect(() => require('../src/stats.js')).not.toThrow();
+    expect(() => {
+      require('../src/stats-video.js');
+      require('../src/stats-channel.js');
+    }).not.toThrow();
     document.dispatchEvent(new Event('youtube-plus-settings-modal-opened'));
     expect(typeof window.YouTubeStats.init).toBe('function');
   });
@@ -251,7 +259,8 @@ describe('Stats Module (real API)', () => {
     checkbox.id = 'yp-setting-enableStatsButton';
     document.body.appendChild(checkbox);
 
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     document.dispatchEvent(new Event('youtube-plus-settings-modal-opened'));
 
     // Both scopes initialize: video stats through its watch-route start,
@@ -298,7 +307,7 @@ describe('Stats Module (real API)', () => {
 
       btn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 
-      expect(openModalSpy).toHaveBeenCalledWith('video', 'dQw4w9WgXcQ');
+      expect(openModalSpy).toHaveBeenCalledWith('video', 'dQw4w9WgXcQ', btn);
     });
 
     test('exports canonical DESCRIPTOR on window.YouTubePlusStats with required contract', () => {
@@ -373,7 +382,7 @@ describe('Stats Module (real API)', () => {
 
       const result = statsDesc.command();
       expect(result).toBe(true);
-      expect(openModalSpy).toHaveBeenCalledWith('video', 'dQw4w9WgXcQ');
+      expect(openModalSpy).toHaveBeenCalledWith('video', 'dQw4w9WgXcQ', undefined);
     });
 
     test('ensureShortsStatsButton mounts .shortsStats in Shorts action bar instead of masthead', () => {

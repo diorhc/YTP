@@ -3,7 +3,7 @@
  *
  * The Vision dock's visibility is owned entirely by the stylesheet
  * (`.ytp-autohide`/`.ytp-hide-controls .vision-top-center-dock` in
- * yp-player-surface-styles), so it matches YouTube's control bar with no inline
+ * player), so it matches YouTube's control bar with no inline
  * styles. A YouTube player rebuild drops the dock, so it is re-inserted on the
  * player lifecycle events.
  */
@@ -68,4 +68,19 @@ test('a dock dropped without a lifecycle event is re-inserted by ensureVisible',
   player.querySelector('.vision-top-center-dock')?.remove();
   host.ensureVisible();
   expect(player.querySelector('.vision-top-center-dock')).not.toBeNull();
+});
+
+test('the dock writes no inline styles (док не пишет inline-стили)', () => {
+  const player = makePlayer();
+  const host = window.YouTubePlusFeatureRegistry.VisionDockHost;
+  const dock = host.mount(player);
+  expect(dock).not.toBeNull();
+  expect(dock?.getAttribute('style')).toBeNull();
+  expect(dock?.style.cssText).toBe('');
+
+  host.ensureVisible();
+  expect(dock?.getAttribute('style')).toBeNull();
+
+  document.dispatchEvent(new Event('yt-player-updated'));
+  expect(dock?.getAttribute('style')).toBeNull();
 });

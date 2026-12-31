@@ -9,8 +9,11 @@
 
 // Mirrors the utils.js test-hook gate: the mock YouTubeUtils objects below
 // stand in for the real surface, so they carry the same gated exposure.
-const exposeTestHooks = (facade, hooks) => {
-  if (window.__YTP_TEST_HOOKS__ === true) facade.testHooks = hooks;
+const exposeTestHooks = (facadeName, hooks) => {
+  if (window.__YTP_TEST_HOOKS__ !== true) return;
+  const facade = (window[facadeName] ||= {});
+  facade.testHooks = hooks;
+  Object.assign(facade, hooks);
 };
 
 /** Point the lifecycle gate at a watch page and arm the harness facades. */
@@ -109,6 +112,18 @@ describe('PiP Module', () => {
 
   test('loads persisted PiP settings from storage at runtime start', () => {
     jest.resetModules();
+    const legacyPipStorage = {
+      getItem: jest.fn(key =>
+        key === 'youtube_pip_settings'
+          ? JSON.stringify({
+              enabled: false,
+              shortcut: { key: 'I', shiftKey: false, altKey: true, ctrlKey: false },
+            })
+          : null
+      ),
+      setItem: jest.fn(),
+      removeItem: jest.fn(),
+    };
     Object.defineProperty(window, 'YouTubeUtils', {
       configurable: true,
       writable: true,
@@ -118,17 +133,8 @@ describe('PiP Module', () => {
         t: jest.fn(key => key || ''),
         $: jest.fn(sel => document.querySelector(sel)),
         loadFeatureEnabled: jest.fn(() => true),
-        storage: {
-          getItem: jest.fn(key =>
-            key === 'youtube_pip_settings'
-              ? JSON.stringify({
-                  enabled: false,
-                  shortcut: { key: 'I', shiftKey: false, altKey: true, ctrlKey: false },
-                })
-              : null
-          ),
-          setItem: jest.fn(),
-        },
+        storage: legacyPipStorage,
+        migrations: global.ytpMigrations,
         cleanupManager: {
           registerListener: jest.fn(),
           registerTimeout: jest.fn(id => id),
@@ -171,6 +177,7 @@ describe('PiP Module', () => {
         },
         StyleManager: { add: jest.fn(), remove: jest.fn() },
         storage: { getItem: jest.fn(() => null), setItem },
+        migrations: global.ytpMigrations,
         onSectionActive: jest.fn((_section, callback) => {
           onAdvancedActivated = callback;
         }),
@@ -203,8 +210,6 @@ describe('PiP Module', () => {
     expect(onAdvancedActivated).toBeInstanceOf(Function);
     onAdvancedActivated();
     await new Promise(resolve => setTimeout(resolve, 50));
-    const styleManager = /** @type {any} */ (window.YouTubeUtils).StyleManager;
-    expect(styleManager.add).toHaveBeenCalledWith('pip-styles', '');
 
     const checkbox = document.getElementById('pip-enable-checkbox');
     checkbox.checked = false;
@@ -237,6 +242,7 @@ describe('PiP Module', () => {
           setTimeout_: (fn, ms) => setTimeout(fn, ms),
         },
         storage: { getItem: jest.fn(() => stored), setItem: jest.fn() },
+        migrations: global.ytpMigrations,
         cleanupManager: window.YouTubePlusCleanupManager,
         SETTINGS_KEY: 'youtube_plus_settings',
       },
@@ -613,7 +619,7 @@ describe('PiP Module — bridge script injection', () => {
       pathname: '/@channel/videos',
       href: 'https://www.youtube.com/@channel/videos',
     });
-    window.dispatchEvent(new Event('yp-history-navigate'));
+    window.dispatchEvent(new CustomEvent('yp-navigate', { detail: { phase: 'finish' } }));
     expect(
       gmAddElement.mock.calls.some(call =>
         String(call[1]?.textContent).includes("window.removeEventListener('keydown'")

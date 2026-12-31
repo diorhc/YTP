@@ -1,0 +1,28 @@
+/* base--classic $ Notifications, Classic */
+/* Classic variant only. StyleManager registers this bundle together with its
+ * base bundle while Classic is active, so the rules need no variant selector
+ * of their own. */
+/* Notifications read like YouTube's own: larger plain text, no countdown line. */
+:root .youtube-enhancer-notification{
+  gap: var(--yp-s-4);
+  padding: 10px var(--yp-s-4);
+  font-size: var(--yp-fs-md);
+  font-weight: 400;
+  line-height: 20px;
+}
+:root .yp-notification-action{
+  height: 32px;
+  margin: -4px -8px -4px 0;
+  padding: 0 var(--yp-s-3);
+  border: 0;
+  border-radius: var(--yp-r-pill);
+  font-family: inherit;
+  font-size: var(--yp-fs-md);
+  font-weight: 500;
+}
+:root .yp-notification-action:hover{
+  background: var(--yp-fill-3);
+}
+:root .yp-toast-countdown{
+  display: none;
+}

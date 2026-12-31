@@ -1,0 +1,782 @@
+/* download $ Download button, dropdown and modal */
+
+.yp-download-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  vertical-align: top;
+  cursor: pointer;
+}
+
+.download-options {
+  /* popover=auto: top layer, native Escape and outside-click dismissal. */
+  inset: auto;
+  position: fixed;
+  margin: 0;
+  padding: 0;
+  background: var(--yp-mat-bg);
+  color: var(--yp-text-1);
+  border-radius: var(--yp-r-md);
+  width: 150px;
+  box-shadow: var(--yp-mat-shadow);
+  border: 1px solid var(--yp-mat-line);
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(8px) scale(.97);
+  box-sizing: border-box;
+  transition: opacity var(--yp-dur-3) var(--yp-ease-out), transform var(--yp-dur-3) var(--yp-ease-out), overlay var(--yp-dur-3) allow-discrete;
+}
+
+.download-options:popover-open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+
+@starting-style {
+  .download-options:popover-open {
+    opacity: 0;
+    transform: translateY(8px) scale(.97);
+  }
+}
+
+.download-options-list {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+.download-option-item {
+  cursor: pointer;
+  padding: 12px;
+  text-align: center;
+  width: 100%;
+  transition: background-color var(--yp-dur-3) var(--yp-ease), color var(--yp-dur-3) var(--yp-ease);
+}
+
+.download-option-item:hover {
+  background: var(--yp-fill-2);
+  color: var(--yp-accent);
+}
+
+.yp-download-modal-overlay {
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow: auto;
+}
+
+.yp-download-modal-overlay[open] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.yp-download-modal-overlay::backdrop {
+  background: var(--yp-scrim);
+}
+
+.yp-download-modal-shell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  max-width: 95vw;
+}
+
+.yp-download-modal-box {
+  width: 440px;
+  max-width: 94vw;
+  color: var(--yp-text-1);
+  border-radius: 24px;
+  font-family: inherit;
+  
+  
+  padding: 16px 18px 20px 18px;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.yp-download-modal-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  justify-content: center;
+  align-items: stretch;
+  background: var(--yp-mat-bg);
+  border: 1px solid var(--yp-mat-line);
+  border-radius: 8px;
+  box-sizing: border-box;
+}
+
+.yp-download-modal-tab {
+  flex: 1;
+  position: relative;
+  isolation: isolate;
+  padding: 8px 6px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: var(--yp-text-2);
+  border-radius: 4px;
+  outline: none;
+  user-select: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  box-sizing: border-box;
+  transition: transform var(--yp-dur-3) var(--yp-ease), background-color var(--yp-dur-3) var(--yp-ease), color var(--yp-dur-3) var(--yp-ease);
+}
+
+.yp-download-tab-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: inherit;
+  line-height: 1.2;
+}
+
+.yp-download-tab-sub {
+  font-size: 10px;
+  font-weight: 500;
+  opacity: 0.7;
+  line-height: 1;
+}
+
+.yp-download-modal-tab:hover {
+  color: var(--yp-text-1);
+  background: var(--yp-fill-2);
+}
+
+.yp-download-modal-tab.active {
+  color: var(--yp-text-1);
+  box-shadow: var(--yp-shadow-1);
+}
+
+.yp-download-modal-tab.active > .yp-tab-pill {
+  background: var(--yp-fill-2);
+}
+
+.yp-download-modal-tab.active .yp-download-tab-sub {
+  opacity: 0.9;
+}
+
+.yp-download-modal-tab:active {
+  transform: scale(0.96);
+}
+
+.yp-download-modal-content {
+  padding: 16px 4px 10px 4px;
+}
+
+.yp-download-quality {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 0;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+}
+
+.yp-download-quality-label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 12px 0 8px 0;
+}
+
+.yp-download-quality-label-line {
+  flex: 1;
+  border-top: 1px solid var(--yp-mat-line);
+}
+
+.yp-download-quality-label-text {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--yp-text-2);
+  padding: 0 4px;
+}
+
+.yp-download-pill {
+  padding: 8px 14px;
+  border-radius: var(--yp-r-md);
+  border: 1px solid var(--yp-mat-line);
+  background: var(--yp-fill-1);
+  color: var(--yp-text-2);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  transition: transform var(--yp-dur-2) var(--yp-ease), background-color var(--yp-dur-2) var(--yp-ease), color var(--yp-dur-2) var(--yp-ease);
+}
+
+.yp-download-pill:hover {
+  background: var(--yp-fill-2);
+  border-color: var(--yp-line-2);
+  color: var(--yp-text-1);
+  transform: translateY(-1px);
+}
+
+.yp-download-pill.active {
+  background: var(--yp-text-1);
+  color: var(--yp-mat-bg);
+  border-color: var(--yp-text-1);
+  box-shadow: var(--yp-shadow-1);
+  font-weight: 700;
+}
+
+.yp-download-pill.small {
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.yp-download-pill:active {
+  transform: scale(0.96);
+}
+
+.glass-dropdown.yp-download-source-dropdown {
+  display: none;
+}
+
+.yp-download-actions-wrap {
+  display: flex;
+  flex: 1;
+  gap: 12px;
+}
+
+.yp-download-form-row {
+  display: flex;
+  gap: 12px;
+  padding: 12px 4px 0 4px;
+  justify-content: center;
+}
+
+.yp-download-btn {
+  flex: 1;
+  height: 42px;
+  border-radius: var(--yp-r-md);
+  border: 1px solid var(--yp-mat-line);
+  background: var(--yp-fill-2);
+  color: var(--yp-text-1);
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform var(--yp-dur-3) var(--yp-ease), background-color var(--yp-dur-3) var(--yp-ease);
+}
+
+.yp-download-btn:hover {
+  background: var(--yp-fill-2);
+  transform: translateY(-1px);
+}
+
+.yp-download-btn.primary {
+  background: var(--yp-accent);
+  border: 1px solid var(--yp-accent);
+  color: var(--yp-text-on-accent);
+  font-weight: 700;
+  box-shadow: var(--yp-shadow-2);
+}
+
+.yp-download-btn.primary:hover {
+  background: var(--yp-accent);
+  box-shadow: var(--yp-shadow-3);
+}
+
+.yp-download-btn:active {
+  transform: scale(0.97);
+}
+
+.yp-download-progress {
+  display: none;
+  margin-top: 12px;
+}
+
+.yp-download-progress-bar {
+  width: 100%;
+  height: 5px;
+  background: var(--yp-fill-1);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+
+.yp-download-progress-fill {
+  width: 100%;
+  transform: scaleX(var(--p, 0));
+  transform-origin: left;
+  height: 100%;
+  background: var(--yp-accent);
+  border-radius: 999px;
+  transition: transform var(--yp-dur-3) var(--yp-ease);
+}
+
+html[dir="rtl"] .yp-download-progress-fill {
+  transform-origin: right;
+}
+
+.yp-download-progress-text {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--yp-text-2);
+  text-align: center;
+}
+
+.yp-download-embed-label {
+  font-size: 13px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--yp-text-1);
+  padding: 8px 0;
+  cursor: pointer;
+}
+
+.yp-download-subtitle-wrapper {
+  display: none;
+}
+
+.yp-download-select-wrap {
+  display: flex;
+  gap: 8px;
+  padding: 6px 0;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+}
+
+.yp-download-source-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+.yp-download-source-wrap[hidden] {
+  display: none;
+}
+
+.yp-download-source-select {
+  background: var(--yp-mat-bg);
+  border: 1.5px solid var(--yp-mat-line);
+  border-radius: 999px;
+  padding: 4px 6px;
+  gap: 4px;
+  
+  
+  box-shadow: var(--yp-mat-shadow);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  box-sizing: border-box;
+}
+
+.yp-download-source-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  padding: 6px 14px;
+  border: none;
+  background: transparent;
+  color: var(--yp-text-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+  white-space: nowrap;
+  transition: background-color var(--yp-dur-2) var(--yp-ease), color var(--yp-dur-2) var(--yp-ease);
+}
+
+.yp-download-source-btn:hover {
+  background: var(--yp-fill-2);
+  color: var(--yp-text-1);
+}
+
+.yp-download-source-btn.active {
+  background: var(--yp-accent-soft);
+  color: var(--yp-accent);
+}
+
+.yp-download-source-btn:active {
+  transform: scale(0.96);
+}
+
+.yp-download-source-hint {
+  display: none;
+  font-size: 11px;
+  color: var(--yp-text-2);
+  text-align: center;
+  padding: 0 4px;
+  margin-top: 6px;
+  line-height: 1.4;
+}
+
+/* Download Manager Widget */
+.yp-download-manager {
+  /* popover=manual: the manager stays above dialogs and the fullscreen player. */
+  inset: auto;
+  position: fixed;
+  top: 24px;
+  right: 24px;
+  margin: 0;
+  padding: 0;
+  width: 360px;
+  max-width: calc(100vw - 48px);
+  max-height: 70vh;
+  color: var(--yp-text-1);
+  border-radius: var(--yp-r-lg);
+  border: 1px solid var(--yp-mat-line);
+  opacity: 0;
+  transform: translateX(120%);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  font-family: inherit;
+  transition: opacity var(--yp-dur-3) var(--yp-ease), transform var(--yp-dur-3) var(--yp-ease), overlay var(--yp-dur-3) allow-discrete;
+}
+
+.yp-download-manager:popover-open {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.yp-download-manager-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--yp-mat-line);
+  background: transparent;
+}
+
+.yp-download-manager-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.yp-download-manager-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--yp-text-1);
+  letter-spacing: 0.2px;
+}
+
+.yp-download-manager-counter {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--yp-accent);
+  color: var(--yp-text-on-accent);
+  line-height: 1.2;
+}
+
+.yp-download-manager-history-btn,
+.yp-download-manager-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  color: var(--yp-text-2);
+  cursor: pointer;
+  padding: 0;
+}
+
+.yp-download-manager-history-btn:hover,
+.yp-download-manager-close:hover {
+  background: var(--yp-fill-2);
+  color: var(--yp-text-1);
+  transform: scale(1.08);
+}
+
+.yp-download-manager-list {
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.yp-download-manager-item {
+  /* A long history list: only the visible rows are laid out. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+  padding: 12px 14px;
+  background: var(--yp-fill-1);
+  border: 1px solid var(--yp-mat-line);
+  border-radius: var(--yp-r-md);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: transform var(--yp-dur-3) var(--yp-ease), opacity var(--yp-dur-3) var(--yp-ease);
+}
+
+.yp-download-manager-item:last-child {
+  margin-bottom: 0;
+}
+
+.yp-download-manager-item.completed .yp-download-manager-item-info {
+  color: #22c55e;
+}
+
+.yp-download-manager-item.error .yp-download-manager-item-info {
+  color: var(--yp-danger);
+}
+
+.yp-download-manager-item-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.yp-download-manager-item-filename {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--yp-text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.yp-download-manager-item-cancel {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--yp-accent-soft);
+  border: none;
+  color: var(--yp-accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: transform var(--yp-dur-2) var(--yp-ease), background-color var(--yp-dur-2) var(--yp-ease), color var(--yp-dur-2) var(--yp-ease);
+}
+
+.yp-download-manager-item-cancel:hover {
+  background: var(--yp-accent);
+  color: var(--yp-text-on-accent);
+  transform: scale(1.1);
+}
+
+.yp-download-status-icon.success {
+  color: #22c55e;
+  display: flex;
+  align-items: center;
+}
+
+.yp-download-manager-item-meta {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.yp-download-manager-item-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: var(--yp-r-xs);
+  background: var(--yp-fill-2);
+  color: var(--yp-text-2);
+  letter-spacing: 0.3px;
+}
+
+.yp-download-manager-item-badge.badge-video {
+  background: rgba(59,130,246,0.15);
+  color: #60a5fa;
+}
+
+.yp-download-manager-item-badge.badge-audio {
+  background: rgba(168,85,247,0.15);
+  color: #c084fc;
+}
+
+.yp-download-manager-item-badge.badge-source {
+  background: var(--yp-accent-soft);
+  color: var(--yp-accent);
+}
+
+.yp-download-manager-item-progress {
+  position: relative;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.yp-download-manager-item-progress-bar {
+  width: 100%;
+  height: 5px;
+  background: var(--yp-fill-1);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.yp-download-manager-item-progress-fill {
+  width: 100%;
+  transform: scaleX(var(--p, 0));
+  transform-origin: left;
+  height: 100%;
+  background: var(--yp-accent);
+  border-radius: 999px;
+  transition: transform var(--yp-dur-3) var(--yp-ease);
+}
+
+html[dir="rtl"] .yp-download-manager-item-progress-fill {
+  transform-origin: right;
+}
+
+/* The size is unknown: a pale full bar; the motion bundle makes it travel. */
+.yp-download-manager-item-progress-fill.is-indeterminate {
+  transform: none;
+  opacity: 0.4;
+}
+
+.yp-download-manager-item.completed .yp-download-manager-item-progress-fill {
+  transform: none;
+}
+
+.yp-download-manager-item-info {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  color: var(--yp-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.yp-download-manager-history {
+  padding: 10px 14px;
+  border-top: 1px solid var(--yp-mat-line);
+  background: var(--yp-fill-1);
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.yp-download-manager-history-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--yp-text-2);
+  margin-bottom: 8px;
+  text-transform: uppercase;
+  letter-spacing: .03em;
+}
+
+.yp-download-manager-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.yp-download-manager-history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.yp-download-manager-history-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--yp-text-1);
+}
+
+.yp-download-manager-history-meta {
+  flex-shrink: 0;
+  color: var(--yp-text-2);
+  font-size: 11px;
+}
+
+.yp-download-manager-history-status {
+  flex-shrink: 0;
+  font-size: 10px;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--yp-mat-line);
+}
+
+.yp-download-manager-history-status.status-completed {
+  color: var(--yp-success);
+  border-color: var(--yp-success);
+}
+
+.yp-download-manager-history-status.status-error {
+  color: var(--yp-danger);
+  border-color: var(--yp-danger);
+}
+
+.yp-download-manager-history-status.status-cancelled {
+  color: var(--yp-text-2);
+  border-color: var(--yp-text-2);
+}
+
+.yp-download-manager-history-empty {
+  font-size: 12px;
+  color: var(--yp-text-2);
+  text-align: center;
+  padding: 8px 0;
+}
+
+@media(max-width:420px) {
+  .yp-download-manager {
+    width: calc(100vw - 24px);
+    right: 12px;
+  }
+
+}
+
+@media(max-width:360px) {
+  .yp-download-manager {
+    width: 100vw;
+    right: 0;
+    top: 0;
+    bottom: auto;
+    max-height: 50vh;
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+  }
+
+}
+
+.yp-download-manager-history-btn, .yp-download-manager-close {
+  transition: transform var(--yp-dur-2) var(--yp-ease), background-color var(--yp-dur-2) var(--yp-ease), color var(--yp-dur-2) var(--yp-ease);
+}

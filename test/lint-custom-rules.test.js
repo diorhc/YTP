@@ -8,7 +8,14 @@
  * a stray timer with no managed transfer (negative fixture).
  */
 
-const { analyzeLines, analyzeComments } = require('../scripts/lint-custom-rules');
+const {
+  analyzeLines,
+  analyzeComments,
+  findGlyphIcons,
+  glyphViolationsInJs,
+  glyphViolationsInCss,
+  glyphViolationsInLocale,
+} = require('../scripts/lint-custom-rules');
 
 const fs = require('fs');
 const os = require('os');
@@ -81,7 +88,7 @@ describe('custom-lint timer ownership analysis', () => {
         '    state.observerFallbackTimerId = setInterval(() => {\n      rescan();\n    }, config.observerThrottleMs);\n    window.YouTubePlusCleanupManager?.registerInterval?.(state.observerFallbackTimerId);',
       ],
       [
-        'src/stats.js',
+        'src/utils.js',
         '      const id = setInterval(() => {\n        if (!document.hidden) callback();\n      }, delay);\n      window.YouTubePlusCleanupManager?.registerInterval?.(id);',
       ],
     ];
@@ -203,25 +210,216 @@ describe('duplicate helper declarations ratchet check', () => {
     expect(dups).toHaveLength(2);
   });
 
-  test('duplicate-ratchet.json baseline matches 56 total ceiling', () => {
-    const baseline = JSON.parse(fs.readFileSync(path.join(ROOT, 'duplicate-ratchet.json'), 'utf8'));
-    expect(baseline.total).toBe(56);
-    expect(baseline.byFunction.logS).toBe(37);
-    expect(baseline.byFunction.escapeHTML).toBe(3);
-    expect(baseline.byFunction.sanitizeHTML).toBe(2);
-    expect(baseline.byFunction.getVideoId).toBe(3);
-    expect(baseline.byFunction.getCurrentVideoId).toBe(5);
-    expect(baseline.byFunction.registerListenerSafe).toBe(3);
-    expect(baseline.byFunction.positionDropdown).toBe(3);
+  test('delegation proxy to YouTubeSafeDOM with fallback escaping passes in the owner module', () => {
+    const violations = analyzeLines('src/utils.js', [
+      'const sanitizeHTML = html => {',
+      "  if (typeof html !== 'string') return '';",
+      "  return window.YouTubeSafeDOM?.sanitizeHTML?.(html) ?? '';",
+      '};',
+      'const escapeHTML = input => {',
+      "  if (typeof input !== 'string') return '';",
+      '  const dom = window.YouTubeSafeDOM;',
+      '  if (dom?.escapeHTML) return dom.escapeHTML(input);',
+      '  return input',
+      "    .replace(/&/g, '&amp;')",
+      "    .replace(/</g, '&lt;')",
+      "    .replace(/>/g, '&gt;')",
+      "    .replace(/\"/g, '&quot;')",
+      "    .replace(/'/g, '&#39;');",
+      '};',
+    ]);
+    expect(violations.filter(v => v.rule === 'duplicate-helper-declaration')).toHaveLength(0);
   });
 
-  test('lint-custom-rules CLI --report-duplicates prints helper counts', () => {
+  test('the same delegation proxy outside the owner module is flagged', () => {
+    const cases = ['src/basic.js', 'src/modal-handlers.js'];
+    for (const rel of cases) {
+      const violations = analyzeLines(rel, [
+        'const sanitizeHTML = html => {',
+        "  if (typeof html !== 'string') return '';",
+        "  return window.YouTubeSafeDOM?.sanitizeHTML?.(html) ?? '';",
+        '};',
+      ]);
+      const dups = violations.filter(v => v.rule === 'duplicate-helper-declaration');
+      expect(dups).toHaveLength(1);
+      expect(dups[0].message).toContain('Duplicate declaration of');
+    }
+  });
+
+  test('copy with own logic in any module is flagged', () => {
+    const violations = analyzeLines('src/sample-other.js', [
+      "const escapeHTML = str => str.replace(/&/g, '&amp;');",
+      'const sanitizeHTML = html => {',
+      "  const div = document.createElement('div');",
+      '  div.innerHTML = html;',
+      '  return div.textContent;',
+      '};',
+    ]);
+    const dups = violations.filter(v => v.rule === 'duplicate-helper-declaration');
+    expect(dups).toHaveLength(2);
+  });
+
+  test('escapeHtml in any case is caught outside owner when defining own implementation', () => {
+    const cases = [
+      'const escapeHtml = str => str;',
+      'function escapeHtml(str) { return str; }',
+      'const ESCAPEHTML = str => str;',
+      'function EscapeHTML(str) { return str; }',
+    ];
+    for (const snippet of cases) {
+      const violations = analyzeLines('src/sample-other.js', [snippet]);
+      const dups = violations.filter(v => v.rule === 'duplicate-helper-declaration');
+      expect(dups).toHaveLength(1);
+    }
+  });
+
+  test('duplicate-ratchet.json baseline matches the lowered 0 total ceiling', () => {
+    const baseline = JSON.parse(fs.readFileSync(path.join(ROOT, 'duplicate-ratchet.json'), 'utf8'));
+    expect(baseline.total).toBe(0);
+    expect(baseline.byFunction.logS).toBe(0);
+    expect(baseline.byFunction.escapeHTML).toBe(0);
+    expect(baseline.byFunction.sanitizeHTML).toBe(0);
+    expect(baseline.byFunction.getVideoId).toBe(0);
+    expect(baseline.byFunction.getCurrentVideoId).toBe(0);
+    expect(baseline.byFunction.registerListenerSafe).toBe(0);
+    expect(baseline.byFunction.positionDropdown).toBe(0);
+  });
+
+  test('lint-custom-rules CLI --report-duplicates prints 0 duplicates', () => {
     const out = execFileSync(process.execPath, [SCRIPT, '--report-duplicates'], {
       cwd: ROOT,
       encoding: 'utf8',
     });
-    expect(out).toContain('Duplicate helper declarations: 54');
-    expect(out).toContain('logS');
-    expect(out).toContain('escapeHTML');
+    expect(out).toContain('Duplicate helper declarations: 0');
+  });
+
+  describe('navigation event ownership rule', () => {
+    test('the navigation source and the Tabview core may name the lifecycle events', () => {
+      for (const rel of ['src/utils.js', 'src/basic.js']) {
+        const violations = analyzeLines(rel, [
+          "window.addEventListener('yt-navigate-finish', onFinish);",
+          "document.dispatchEvent(new Event('popstate'));",
+        ]);
+        expect(violations.filter(v => v.rule === 'no-direct-navigation-event')).toHaveLength(0);
+      }
+    });
+
+    test('any other module subscribing to a lifecycle event is flagged', () => {
+      const cases = [
+        "ctx.listen(document, 'yt-navigate-finish', handle, { passive: true });",
+        "ctx.listen(document, 'yt-navigate-start', sweep);",
+        "ctx.listen(document, 'yt-page-data-updated', refresh);",
+        "ctx.listen(document, 'yt-page-data-fetched', refresh);",
+        "window.addEventListener('popstate', checkUrlChange);",
+      ];
+      for (const snippet of cases) {
+        const flagged = analyzeLines('src/sample-other.js', [snippet]).filter(
+          v => v.rule === 'no-direct-navigation-event'
+        );
+        expect(flagged).toHaveLength(1);
+      }
+    });
+
+    test('the single navigation event and its phases are not flagged', () => {
+      const violations = analyzeLines('src/sample-other.js', [
+        "ctx.onNavigate(() => scheduleProcess(), { phase: 'finish' });",
+        "U.onNavigate(syncPageScopedFeatures, { phase: 'start', scope: 'session' });",
+        "ctx.listen(window, 'yp-navigate', handler, { passive: true });",
+      ]).filter(v => v.rule === 'no-direct-navigation-event');
+      expect(violations).toHaveLength(0);
+    });
+
+    test('comments naming a lifecycle event are not flagged', () => {
+      const violations = analyzeLines('src/sample-other.js', [
+        '// The yt-navigate-finish event fires for every SPA transition.',
+        ' * popstate is mapped onto the finish phase.',
+      ]).filter(v => v.rule === 'no-direct-navigation-event');
+      expect(violations).toHaveLength(0);
+    });
+  });
+
+  describe('glyph-icon rule', () => {
+    test('emoji and text glyph icons in source strings are flagged', () => {
+      const cases = [
+        "const icon = '\u{1F4AC}';",
+        "el.textContent = '\u270E';",
+        "const close = '&times;';",
+        "const arrow = '\u2192';",
+      ];
+      for (const snippet of cases) {
+        const flagged = glyphViolationsInJs('src/sample.js', [snippet]);
+        expect(flagged).toHaveLength(1);
+        expect(flagged[0].rule).toBe('no-glyph-icon');
+      }
+    });
+
+    test('comments and the measurement sign are not flagged', () => {
+      const flagged = glyphViolationsInJs('src/sample.js', [
+        '// flips false\u2192true',
+        '/* \u270E pencil in prose */',
+        'const dim = w + " \u00D7 " + h + " px";',
+      ]);
+      expect(flagged).toHaveLength(0);
+    });
+
+    test('CSS content glyphs are flagged, comments and empty content are not', () => {
+      expect(glyphViolationsInCss('styles/x.css', ['  content: "\u270E";'])).toHaveLength(1);
+      expect(
+        glyphViolationsInCss('styles/x.css', ['  content: "";', '  /* \u270E */'])
+      ).toHaveLength(0);
+    });
+
+    test('the A \u2192 B loop phrase is allowed in locales, other glyphs are not', () => {
+      expect(
+        glyphViolationsInLocale('locales/en.json', ['  "loopSegmentTitle": "Loop A \u2192 B",'])
+      ).toHaveLength(0);
+      expect(
+        glyphViolationsInLocale('locales/en.json', ['  "noComments": "No comments \u{1F4AC}",'])
+      ).toHaveLength(1);
+    });
+
+    test('the repository has no glyph icons', () => {
+      expect(findGlyphIcons()).toEqual([]);
+    });
+  });
+
+  describe('pre-3.0 key ownership rule', () => {
+    test('a module naming a registered key is flagged', () => {
+      // Built from a char code so the fixture is not itself a template literal.
+      const dollar = String.fromCharCode(36);
+      const cases = [
+        "const key = 'youtube_pip_settings';",
+        'const key = "youtube_adblocker_settings";',
+        'const key = `youtube_playback_speed`;',
+        `const key = \`yt_tc_${dollar}{videoId}\`;`,
+      ];
+      for (const snippet of cases) {
+        const flagged = analyzeLines('src/sample-other.js', [snippet]).filter(
+          v => v.rule === 'no-legacy-key-name'
+        );
+        expect(flagged).toHaveLength(1);
+        expect(flagged[0].message).toContain('U.migrations');
+      }
+    });
+
+    test('the two owner files may name the keys', () => {
+      for (const rel of ['src/migrations.js', 'src/settings-store.js']) {
+        const violations = analyzeLines(rel, [
+          "const key = 'youtube_pip_settings';",
+          "const other = 'youtube_adblocker_settings';",
+        ]).filter(v => v.rule === 'no-legacy-key-name');
+        expect(violations).toHaveLength(0);
+      }
+    });
+
+    test('a comment, a URL parameter and a longer key are not flagged', () => {
+      const violations = analyzeLines('src/sample-other.js', [
+        '// the youtube_pip_settings key moved into the blob',
+        "params.set('ytp-random', mode);",
+        "params.set('ytp-random-initial', '1');",
+        "const longer = 'youtube_pip_settings_extra';",
+      ]).filter(v => v.rule === 'no-legacy-key-name');
+      expect(violations).toHaveLength(0);
+    });
   });
 });

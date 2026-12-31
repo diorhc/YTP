@@ -1,38 +1,8 @@
 /**
- * YouTube+ Internationalization (i18n): translation service.
- *
- * Responsibilities:
- *   - Translation lookup with parameter interpolation.
- *   - Embedded / CDN-backed translation loading.
- *   - Language detection (YouTube HTML lang, hl param, ytcfg, browser).
- *   - Language change subscriptions (in-process + window CustomEvent).
- *   - Locale-aware number / date / plural formatting.
- *
- * Public surface:
- *   window.YouTubePlusI18n
- *     - t(key, params?) / translate(key, params?)
- *     - getLanguage() / setLanguage(lang) / detectLanguage()
- *     - getAllTranslations() / getAvailableLanguages()
- *     - hasTranslation(key) / addTranslation(key, value) / addTranslations({...})
- *     - onLanguageChange(cb) -> unsubscribe
- *     - formatNumber(num, options?) / formatDate(date, options?) / pluralize(...)
- *     - clearCache() / getCacheStats()
- *     - isReady() / loadTranslations() / initialize()
- *     - translations            [read-only snapshot]
- *     - currentLanguage         [read-only snapshot]
- *     - getStats()              [for diagnostics]
- *
- * Non-responsibilities:
- *   - Settings modal internals (settings-helpers.js / modal-handlers.js).
- *   - DOM / feature logic.
- *   - Mutating window.YouTubeUtils: utils.js is the compatibility
- *     facade and already exposes t / getLanguage on YouTubeUtils.
+ * Translations: language detection, dictionary loading (embedded English,
+ * GitHub, jsDelivr, GM cache), lookup and locale-aware formatting.
  */
 (function () {
-  // ---------------------------------------------------------------------------
-  // Constants
-  // ---------------------------------------------------------------------------
-
   const GITHUB_CONFIG = {
     owner: 'diorhc',
     repo: 'YTP',
@@ -53,35 +23,35 @@
   // biome-ignore format: generated data block
   /** @type {{ version: string; keysCount: number; candidateDigest: string; localeDigests: Readonly<Record<string, string>> }} */
   const LOCALE_DELIVERY_MANIFEST = Object.freeze({
-    version: "3.0.1",
-    keysCount: 425,
-    candidateDigest: "57a279429b0f251d675c28b234a8bcd24884c1b6adcbb04f8fc9702da9b0fb4c",
+    version: "3.1.0",
+    keysCount: 465,
+    candidateDigest: "adcf93109380a69c5b63866997da768f4bdd7df1660e25d4426544592ab73937",
     localeDigests: Object.freeze({
-      "ar": "e2705520e5a5ba896cdd343131ab8498d2a47b0c742d4263e44d1cf662c7b7a0",
-      "az": "414845721fe3d7cac99c93b9c90f63b267f99544398c2dc8c1e8eae69376bccf",
-      "be": "874e4fab14c831a2ebffd56438007126db38b7738e560d1e2f1dce8d28f93916",
-      "bg": "ad099e10cd36c1472140a6574fe1dfc03492881fe6543f4e70fe48ad74921ee4",
-      "de": "2ab3620ef9fc573e72c2215d7b2f4f58ffe2bacddf2c48d900ccbb0048ce540c",
-      "en": "10834fd7ec1e86dac1c23c56008a5e8721729579bc6ccc02fda1b99eaacd43c9",
-      "es": "88a1f778ac699643b7518602c22034942b334b366bfa886dafe2cb58e3f69838",
-      "fr": "3a7732f4a18c7e5b51b40189864dd2e33e81dec2069aee1672216f124b90ea42",
-      "hi": "b2fb3dba03c299d1bea4f2fc4473f94a3346edd2db19bca1c2a2ace51ad662c5",
-      "id": "a34575d67870205a4acbaeec6fcf09b1c15ba34b0bf35f2aebb475b023f99293",
-      "it": "f8502f8afb0379ba79928bfb11b1f4bdad642853d016cb2a9db779361fc32936",
-      "ja": "0d7181220de2b19a253cdb192c503367f9e7fd39d81da3c0e656e2d4182fbc2c",
-      "kk": "4b308268178a7d7a3fdfbbb75c7e5387a7b38777b729e30762150c5a6766cb14",
-      "ko": "546134a72275d86014834529be35b10d88e4903e6417fd7dd675f6aec6312039",
-      "ky": "264ff8d2aa8ec29d885cccc6c483f77c05ab31a209ab3791f066e3a15666dd89",
-      "nl": "83b16a5c7464c069fcd36fbd3903aa26c95386c075ecd47abe1ae565af0b0280",
-      "pl": "d230d2cc3224375976445f3cbac1ac1b03e0286d6e8350bdec151ca46a093963",
-      "pt": "dcf70624609e15d2631eadb21206cdc1a92244cfc5dad565845904db4bc785e8",
-      "ru": "ca4c638617b4dd62f27a1d0f67aeb44b9d223ea1d957ecb779270d60a99d050d",
-      "tr": "795eb99fe2de31d7441b5d234c759d2e391e73e3b374076dcd111d9eb52f7257",
-      "uk": "8a5577bccf02fb3646b39582ff717b54213d7304e40bc1e522f15c6a42eea53a",
-      "uz": "d9079637ded0de878ad74d521c5a3362c681ebfd2ddf52b603d6e76277b162cf",
-      "vi": "3db2000191c8c9500855947e049e05bf0133dc0858193f4cef36d15233b57f41",
-      "zh-CN": "c6464c532a85cc5292d6cc17a82dc738403cc4258fcbab1278956092f29ab26b",
-      "zh-TW": "1bb5b1f728c87b4e1e1c020808488c7591bbd2416d61875a1fd4efa23a308eec",
+      "ar": "1b7bf86ed18e76c4495f6c24f6019e271c2c97c65bc550088a934c78bf0151fa",
+      "az": "18ac6e63845559166b1216d135d57fa6f99ee5a080d0bc420cd5be1336e1590c",
+      "be": "701de0c4417a5f345d24a3081bac5760790463034643e9959ea818ad6a3399e0",
+      "bg": "5eb297c7109f73748b808c8a76b9373927c154a590127784097e6a240dd465ff",
+      "de": "5da29ed7bc66a92ea2a42dd5c25c62587c422aad576865eee7c63b2da190e536",
+      "en": "9f2745dcde5104bcffcefe2f61e8407dc8bc841a2adbeba8589b8f9ff34b663d",
+      "es": "8b210c2c87e5eae24d7c8d73e4d38c622e58d7966c6f10ba21ee180c41c57dc5",
+      "fr": "532e38f67f7c58668f636782812f5be1c43347f3445b6b98e9cfe5644497aa04",
+      "hi": "4addb70d018309711e0ecb6ff0254982b905f8225d2250580e99a558cfe0d55e",
+      "id": "f61b43c2b008957b291b22d485212a0ba9a137dd8996b871d2eb9791885bfca6",
+      "it": "10bbda9575a8fe30f19856019094cff6c37e828bd4b8c898f10e63769d474f64",
+      "ja": "6aa2106490528ac9dd6ed638dac6e4421d3c798f6abfe0376ddc2a3d88aa0187",
+      "kk": "dc30dc6cf4bdd9da33233a783f215f6be11d720450d81bfa4b759e3077245222",
+      "ko": "fd13ceba0feeb4fecc72c367d696cd15bdfb93332e036d28493d50f9c3b058db",
+      "ky": "1048b8c77725fef435dc03a25608029d0536e10a7496e5b7d4bb568a4465579f",
+      "nl": "eb86e7e29c083031c9a1e9e2e7c62f90d5f6bbaa54bc392669baf2af38094565",
+      "pl": "1ba90c7dd6468473893a99373bfc278ef5c931ac4a169978d4e198c62de5d9a1",
+      "pt": "b4dc58a7f3574cb84942dba54b289fdd04adee976aad54a8cde226c7a7c99b60",
+      "ru": "5004d0ea6d8548b67fc21ebc295e4422e9f4eb79214657f25e59e9777fb572b0",
+      "tr": "0ee72e1d1b682fb6f9e8a04cde6e5469b57f06a6e63c9f602024e8d3cecf452b",
+      "uk": "d38a61cbfb6d88d6d8ca59252690f95972f39d705be6afdd5454339ad13b1e16",
+      "uz": "3b9a2252749e19ebcf4e76fe2318d86b9921bf022cc5e963afff6bacf36bd4d7",
+      "vi": "9b350bd373972504fe2192675b3dde619948d04bf87467a23bb191035dfbf1cc",
+      "zh-CN": "d43e45ce3e767115393f86b9c2b540349b1698928960b24be88ab5651cf7b330",
+      "zh-TW": "3c06de9af794cf9b1addbd17935043426ba76880cee11f6efb9cb42257ae660c",
     }),
   });
   // AUTO-GENERATED-END: LOCALE_DELIVERY_MANIFEST
@@ -401,10 +371,6 @@
     az: 'az-AZ',
   };
 
-  // ---------------------------------------------------------------------------
-  // State
-  // ---------------------------------------------------------------------------
-
   const setTimeout_ = setTimeout.bind(window);
   const logger = window.YouTubePlusLogger || window.YouTubeUtils?.logger || null;
 
@@ -449,23 +415,6 @@
   // that verified embedded payload is available.
 
   /**
-   * UTF-8 bytes of a string without TextEncoder (unavailable in some jsdom
-   * builds). encodeURIComponent escapes every non-ASCII byte as %XX, so the
-   * binary-safe reconstruction below yields the exact UTF-8 byte sequence.
-   * @param {string} str
-   * @returns {Uint8Array}
-   */
-  function utf8Bytes_(str) {
-    if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(str);
-    const binary = encodeURIComponent(str).replace(/%([0-9A-F]{2})/g, (_m, h) =>
-      String.fromCharCode(parseInt(h, 16))
-    );
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return bytes;
-  }
-
-  /**
    * SHA-256 over the payload's sorted-key UTF-8 form. Stays identical to
    * canonicalDigest() in scripts/sync-locale-metadata.js; the expected values
    * in LOCALE_DELIVERY_MANIFEST.localeDigests were computed with this form.
@@ -479,11 +428,7 @@
       const cryptoHost = /** @type {{ subtle?: SubtleCrypto }} */ (globalThis.crypto);
       if (!cryptoHost?.subtle) return '';
       const canonical = JSON.stringify(data, Object.keys(data).sort());
-      const buf = await cryptoHost.subtle.digest(
-        'SHA-256',
-        /** @type {BufferSource} */
-        (utf8Bytes_(canonical))
-      );
+      const buf = await cryptoHost.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
       return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
     } catch (_e) {
       return '';
@@ -508,9 +453,7 @@
     return Object.keys(data).length === CANDIDATE_METADATA.keysCount;
   }
 
-  // ---------------------------------------------------------------------------
   // Loader (GitHub / jsDelivr)
-  // ---------------------------------------------------------------------------
 
   /**
    * @param {string} url
@@ -613,9 +556,13 @@
   }
 
   const CACHE_CONFIG = {
+    // One GM key holds every language as { [lang]: { version, timestamp, data } }.
+    storeKey: 'ytp_locale_cache_v1',
+    // Legacy per-language localStorage keys shared this prefix; they are purged.
     storageKeyPrefix: 'ytp_locale_cache_v',
     version: LOCALE_DELIVERY_MANIFEST.version,
     ttlMs: 24 * 60 * 60 * 1000, // 24 hours
+    maxLanguages: 5,
   };
 
   /** @type {Map<string, { isFallback: boolean; isStale: boolean; isOffline?: boolean; keysCount: number; timestamp: number }>} */
@@ -681,15 +628,6 @@
   }
 
   /**
-   * Get versioned storage key for language cache.
-   * @param {string} lang
-   * @returns {string}
-   */
-  function getCacheKey(lang) {
-    return `${CACHE_CONFIG.storageKeyPrefix}${CACHE_CONFIG.version}_${lang}`;
-  }
-
-  /**
    * The English dictionary baked into the bundle by build.js (locales/en.json,
    * digest verified at build time). A payload is trusted only when the
    * SHA-256 recomputed over its sorted-key form matches the locale delivery
@@ -719,58 +657,138 @@
     return flat;
   }
 
+  // The dictionary cache lives in the manager's GM storage as ONE map keyed by
+  // language, so it is one read and one write and never sits in the page's own
+  // localStorage (which any script on youtube.com can read or plant).
+  // `localeCacheMap` is the session copy, and the only cache when GM storage is
+  // unavailable.
+  /** @type {Record<string, { version: string; timestamp: number; data: Record<string, string> }> | null} */
+  let localeCacheMap = null;
+
+  /** @returns {boolean} */
+  const localeGmAvailable = () =>
+    typeof GM_getValue === 'function' && typeof GM_setValue === 'function';
+
   /**
-   * Read a translation dictionary from the persistent browser cache. Entries
-   * written under a different cache version, or that fail the shape check, are
-   * dropped. Age is not a rejection here: the caller serves a stale entry and
-   * revalidates it in the background.
+   * The manager store that owns GM reads/writes. Null when i18n runs without it
+   * (isolation tests); the cache then stays in memory for the session.
+   * @returns {{ readGmValue: (key: string) => unknown, writeGmValue: (key: string, value: unknown) => boolean } | null}
+   */
+  function localeStore() {
+    const store = typeof window !== 'undefined' ? window.YouTubePlusSettingsStore : null;
+    if (
+      store &&
+      typeof store.readGmValue === 'function' &&
+      typeof store.writeGmValue === 'function'
+    ) {
+      return store;
+    }
+    return null;
+  }
+
+  /** Drop the pre-3.1 per-language localStorage cache entries once per session. */
+  let legacyLocaleCachePurged = false;
+  function purgeLegacyLocaleCache() {
+    if (legacyLocaleCachePurged) return;
+    legacyLocaleCachePurged = true;
+    try {
+      if (typeof localStorage === 'undefined') return;
+      const doomed = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith(CACHE_CONFIG.storageKeyPrefix) && key !== CACHE_CONFIG.storeKey) {
+          doomed.push(key);
+        }
+      }
+      for (const key of doomed) localStorage.removeItem(key);
+    } catch (_e) {
+      /* ignore storage errors */
+    }
+  }
+
+  /**
+   * The whole cache map: GM on first use, else the session map.
+   * @returns {Record<string, { version: string; timestamp: number; data: Record<string, string> }>}
+   */
+  function readLocaleCacheMap() {
+    if (localeCacheMap) return localeCacheMap;
+    purgeLegacyLocaleCache();
+    /** @type {unknown} */
+    let map = null;
+    if (localeGmAvailable()) {
+      const store = localeStore();
+      if (store) map = store.readGmValue(CACHE_CONFIG.storeKey);
+    }
+    localeCacheMap =
+      map && typeof map === 'object' && !Array.isArray(map)
+        ? /** @type {Record<string, { version: string; timestamp: number; data: Record<string, string> }>} */ (
+            map
+          )
+        : {};
+    return localeCacheMap;
+  }
+
+  function writeLocaleCacheMap() {
+    if (!localeGmAvailable()) return;
+    const store = localeStore();
+    if (!store) return;
+    store.writeGmValue(CACHE_CONFIG.storeKey, localeCacheMap);
+  }
+
+  /**
+   * Read a translation dictionary from the shared cache. Entries written under a
+   * different cache version, or that fail the shape check, are dropped. Age is
+   * not a rejection here: the caller serves a stale entry and revalidates it in
+   * the background.
    * @param {string} lang
    * @returns {{ data: Record<string, string>; timestamp: number } | null}
    */
   function readPersistentCache(lang) {
     try {
-      if (typeof localStorage === 'undefined') return null;
-      const key = getCacheKey(lang);
-      const raw = localStorage.getItem(key);
-      if (!raw) return null;
-      let parsed;
-      try {
-        parsed = JSON.parse(raw);
-      } catch (_jsonErr) {
-        localStorage.removeItem(key);
+      const map = readLocaleCacheMap();
+      const entry = map[lang];
+      if (!entry || typeof entry !== 'object') return null;
+      const data =
+        entry.version === CACHE_CONFIG.version ? sanitizeRemoteDictionary_(entry.data) : null;
+      if (!data || typeof entry.timestamp !== 'number') {
+        delete map[lang];
+        writeLocaleCacheMap();
         return null;
       }
-      if (!parsed || typeof parsed !== 'object' || parsed.version !== CACHE_CONFIG.version) {
-        localStorage.removeItem(key);
-        return null;
-      }
-      const data = sanitizeRemoteDictionary_(parsed.data);
-      if (!data || typeof parsed.timestamp !== 'number') {
-        localStorage.removeItem(key);
-        return null;
-      }
-      return { data, timestamp: parsed.timestamp };
+      entry.data = data;
+      return { data, timestamp: entry.timestamp };
     } catch (_e) {
       return null;
     }
   }
 
   /**
-   * Persist a shape-validated dictionary with version metadata. Only accepted
-   * payloads reach this function, so a later read can skip re-validation.
+   * Persist a shape-validated dictionary with version metadata, keeping the map
+   * bounded by evicting the least recently written languages.
    * @param {string} lang
    * @param {Record<string, string>} data
    */
   function writePersistentCache(lang, data) {
     try {
-      if (typeof localStorage === 'undefined') return;
-      const key = getCacheKey(lang);
-      localStorage.setItem(
-        key,
-        JSON.stringify({ version: CACHE_CONFIG.version, timestamp: Date.now(), data })
-      );
+      const map = readLocaleCacheMap();
+      map[lang] = { version: CACHE_CONFIG.version, timestamp: Date.now(), data };
+      const byAge = Object.keys(map)
+        .map(code => {
+          const entry = map[code];
+          return /** @type {[string, number]} */ ([
+            code,
+            entry && typeof entry.timestamp === 'number' ? entry.timestamp : 0,
+          ]);
+        })
+        .sort((a, b) => a[1] - b[1]);
+      while (byAge.length > CACHE_CONFIG.maxLanguages) {
+        const oldest = byAge.shift();
+        if (!oldest) break;
+        delete map[oldest[0]];
+      }
+      writeLocaleCacheMap();
     } catch (_e) {
-      /* ignore storage quota exceeded errors */
+      /* ignore quota / serialization errors */
     }
   }
 
@@ -779,13 +797,41 @@
   /** Control characters except tab/newline/CR are never valid in a value. */
   const CONTROL_CHARS_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 
+  /** Markup is never needed in a translation value; the sanitizer allowlist
+   *  would otherwise keep an injected <img>/<a>, so such values are rejected
+   *  here and fall back to the embedded English string. Quotes are deliberately
+   *  NOT rejected: every locale uses them in ordinary copy (e.g. `Key "{key}"`),
+   *  and attribute safety is owned by the escaping at the interpolation site. */
+  const MARKUP_CHARS_RE = /[<>]/;
+
+  /** Keys rejected outright: prototype-pollution names and keys the embedded
+   *  English dictionary does not define.
+   *  @param {string} key
+   *  @param {Set<string>} enKeys
+   *  @returns {boolean} */
+  const isRejectedTranslationKey_ = (key, enKeys) =>
+    key === '__proto__' ||
+    key === 'constructor' ||
+    key === 'prototype' ||
+    (enKeys.size > 0 && !enKeys.has(key));
+
+  /** Values rejected outright: non-strings, over-long strings, control
+   *  characters, and markup.
+   *  @param {unknown} value
+   *  @returns {boolean} */
+  const isRejectedTranslationValue_ = value =>
+    typeof value !== 'string' ||
+    value.length > MAX_TRANSLATION_LENGTH ||
+    CONTROL_CHARS_RE.test(value) ||
+    MARKUP_CHARS_RE.test(value);
+
   /**
    * Shape check for a dictionary from the mutable `main` branch (or the cache
    * written from one). There is no digest to pin, so a payload is trusted only
    * by form: an object whose keys exist in the embedded English dictionary and
-   * whose values are short plain strings. Unknown keys are dropped; an empty
-   * result is rejected. Keys the payload omits fall back to embedded English in
-   * resolveKey().
+   * whose values are short plain strings carrying no markup. Unknown keys are
+   * dropped; an empty result is rejected. Keys the payload omits (or that were
+   * rejected) fall back to embedded English in resolveKey().
    * @param {unknown} raw
    * @returns {Record<string, string> | null}
    */
@@ -795,11 +841,9 @@
     /** @type {Record<string, string>} */
     const clean = {};
     for (const [key, value] of Object.entries(raw)) {
-      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
-      if (enKeys.size > 0 && !enKeys.has(key)) continue;
-      if (typeof value !== 'string' || value.length > MAX_TRANSLATION_LENGTH) continue;
-      if (CONTROL_CHARS_RE.test(value)) continue;
-      clean[key] = value;
+      if (isRejectedTranslationKey_(key, enKeys)) continue;
+      if (isRejectedTranslationValue_(value)) continue;
+      clean[key] = /** @type {string} */ (value);
     }
     return Object.keys(clean).length > 0 ? clean : null;
   }
@@ -869,6 +913,19 @@
 
     const loadPromise = (async () => {
       try {
+        // Only a dev build embeds other languages: its working copy beats any cache.
+        const embedded =
+          /** @type {{ __YouTubePlusEmbeddedDictionaries__?: Record<string, unknown> }} */ (
+            globalThis
+          ).__YouTubePlusEmbeddedDictionaries__;
+        const workingCopy =
+          languageCode !== 'en' && embedded?.[languageCode]
+            ? await getVerifiedEmbeddedDictionary_(languageCode)
+            : null;
+        if (workingCopy) {
+          translationsCache.set(languageCode, workingCopy);
+          return workingCopy;
+        }
         if (cachedEntry) {
           const fresh = Date.now() - cachedEntry.timestamp <= CACHE_CONFIG.ttlMs;
           translationsCache.set(languageCode, cachedEntry.data);
@@ -901,9 +958,7 @@
     return loadPromise;
   }
 
-  // ---------------------------------------------------------------------------
   // Language detection
-  // ---------------------------------------------------------------------------
 
   /**
    * @param {string} langCode
@@ -958,9 +1013,7 @@
     return mapToSupportedLanguage(browserLang);
   }
 
-  // ---------------------------------------------------------------------------
   // Lifecycle events
-  // ---------------------------------------------------------------------------
 
   /**
    * The GM bridge cannot structured-clone functions, symbols or bigints, so the
@@ -1038,9 +1091,7 @@
     if (pageWin && pageWin !== window) dispatchI18nEventTo(pageWin, name, detail);
   }
 
-  // ---------------------------------------------------------------------------
   // Translation core
-  // ---------------------------------------------------------------------------
 
   /**
    * @param {unknown} text
@@ -1377,9 +1428,7 @@
     return () => languageChangeListeners.delete(callback);
   }
 
-  // ---------------------------------------------------------------------------
   // Locale-aware formatting
-  // ---------------------------------------------------------------------------
 
   /**
    * Resolve the locale string for the current language.
@@ -1440,13 +1489,14 @@
     return count === 1 ? singular : plural;
   }
 
-  // ---------------------------------------------------------------------------
   // Cache / diagnostics
-  // ---------------------------------------------------------------------------
 
   function clearCache() {
     translationCache.clear();
     translationsCache.clear();
+    // Reset the shared dictionary cache (session map + GM copy).
+    localeCacheMap = {};
+    writeLocaleCacheMap();
     try {
       if (typeof localStorage !== 'undefined') {
         const keysToRemove = [];
@@ -1521,10 +1571,6 @@
     return activeLanguageLoading === null && Object.keys(translations).length > 0;
   }
 
-  // ---------------------------------------------------------------------------
-  // Initialization
-  // ---------------------------------------------------------------------------
-
   async function initialize() {
     currentLanguage = detectLanguage();
     logger?.debug?.(
@@ -1535,9 +1581,7 @@
     emitI18nEvent('youtube-plus-i18n-ready', { language: currentLanguage });
   }
 
-  // ---------------------------------------------------------------------------
   // Public surface
-  // ---------------------------------------------------------------------------
 
   /**
    * @typedef {Object} I18nAPI
@@ -1547,7 +1591,6 @@
    * @property {(lang: string) => Promise<boolean>} setLanguage
    * @property {() => string} detectLanguage
    * @property {() => Record<string, string>} getAllTranslations
-   * @property {() => string[]} getAvailableLanguages
    * @property {(key: string) => boolean} hasTranslation
    * @property {(key: string, value: string) => void} addTranslation
    * @property {(translations: TranslationDictionary) => void} addTranslations
@@ -1574,7 +1617,6 @@
     setLanguage,
     detectLanguage,
     getAllTranslations,
-    getAvailableLanguages,
     hasTranslation,
     addTranslation,
     addTranslations,

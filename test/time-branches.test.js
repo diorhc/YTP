@@ -13,7 +13,10 @@ const loadRealDeps = () => {
   require('../src/cleanup-manager.js');
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/safe-dom.js');
+  // The classic loop dropdown is positioned through the shared controller.
+  require('../src/feature-registry.js');
 };
 
 /** Proxy wrapping localStorage for test assertions and setup. */
@@ -110,6 +113,19 @@ const makeCtx = () => {
   return {
     ...scope(),
     scope,
+    // Phase-filtered navigation hook, registered through this context's own
+    // `listen` so `releaseAll()` disposes it like every other listener.
+    onNavigate: (fn, opts) => {
+      const phase = opts?.phase || 'finish';
+      return listenOn(
+        window,
+        'yp-navigate',
+        event => {
+          if (phase === 'all' || event?.detail?.phase === phase) fn(event?.detail);
+        },
+        { passive: true }
+      );
+    },
     delegate: (root, type, _selector, handler) =>
       listenOn(root, type, ev => handler(ev, ev.target)),
     /** Test-only: release every listener this context registered. */
@@ -147,7 +163,11 @@ const loadTime = (utils, ctx, { startFeature = true } = {}) => {
     value: utils,
   });
   const featureRegistry = {
+    // The real registrar keeps the shared hotkey dispatcher reachable.
+    ...window.YouTubePlusFeatureRegistry,
     register: jest.fn(),
+    // The classic loop dropdown is positioned through the shared controller.
+    PopoverController: window.YouTubePlusFeatureRegistry?.PopoverController,
     FeatureLifecycle: {
       define: descriptor => {
         lastDescriptor = descriptor;
@@ -424,6 +444,7 @@ describe('time.js resume branches', () => {
     second.className = 'html5-main-video';
     second.play = jest.fn(() => Promise.resolve());
     first.replaceWith(second);
+    document.dispatchEvent(new Event('yt-navigate-start'));
     document.dispatchEvent(new Event('yt-navigate-finish'));
     jest.advanceTimersByTime(200);
 
@@ -454,6 +475,7 @@ describe('time.js resume branches', () => {
       search: '?v=vid2',
       href: 'https://www.youtube.com/watch?v=vid2',
     });
+    document.dispatchEvent(new Event('yt-navigate-start'));
     document.dispatchEvent(new Event('yt-navigate-finish'));
     jest.advanceTimersByTime(200);
 
@@ -1319,7 +1341,7 @@ describe('time.js A-B loop control branches', () => {
     window.YouTubePlusSettingsStore = previousStore;
   });
 
-  test('the progress bar shows a single point, then the whole range', () => {
+  test('classic mode renders dual flag-pin markers with non-overlapping edge alignment', () => {
     const video = mountVideo(100);
     const bar = document.querySelector('.ytp-progress-bar-container');
 
@@ -1329,65 +1351,189 @@ describe('time.js A-B loop control branches', () => {
     expect(indicator).not.toBeNull();
     expect(indicator.style.left).toBe('20%');
     expect(indicator.style.width).toBe('2px');
-    expect(bar.querySelector('.yp-loop-bubble-a')).not.toBeNull();
-    expect(bar.querySelector('.yp-loop-bubble-b')).toBeNull();
-    expect(bar.querySelector('.yp-loop-bubble-a').className).toContain('classic-loop-bubble');
+    expect(indicator.classList.contains('is-single')).toBe(true);
+    expect(bar.querySelector('.yp-loop-range-pill')).toBeNull();
+
+    const singleA = /** @type {HTMLElement} */ (bar.querySelector('.yp-loop-classic-marker-a'));
+    expect(singleA).not.toBeNull();
+    expect(singleA.className).toContain('is-align-right');
+    expect(singleA.querySelector('.yp-loop-classic-flag-letter').textContent).toBe('A');
+    expect(singleA.querySelector('.yp-loop-classic-flag-time').textContent).toBe('0:20');
+    expect(singleA.querySelector('.yp-loop-classic-needle')).not.toBeNull();
 
     Object.defineProperty(video, 'currentTime', { configurable: true, value: 60, writable: true });
     loop.setLoopPoint('B');
-    expect(bar.querySelector('.yp-loop-bubble-b')).not.toBeNull();
     expect(document.querySelector('.yp-loop-indicator').style.left).toBe('20%');
+    expect(document.querySelector('.yp-loop-indicator').style.width).toBe('40%');
+    expect(document.querySelector('.yp-loop-indicator').classList.contains('is-single')).toBe(
+      false
+    );
+    expect(bar.querySelector('.yp-loop-range-pill')).toBeNull();
 
-    // Resetting the points takes the indicator and both bubbles down again.
+    const markerA = /** @type {HTMLElement} */ (bar.querySelector('.yp-loop-classic-marker-a'));
+    const markerB = /** @type {HTMLElement} */ (bar.querySelector('.yp-loop-classic-marker-b'));
+    expect(markerA.className).toContain('is-align-left');
+    expect(markerA.className).not.toContain('is-lifted');
+    expect(markerB.className).toContain('is-align-right');
+    expect(markerB.className).not.toContain('is-lifted');
+    expect(markerB.querySelector('.yp-loop-classic-flag-letter').textContent).toBe('B');
+    expect(markerB.querySelector('.yp-loop-classic-flag-time').textContent).toBe('1:00');
+
+    // Tight range near the left edge aligns both flags right and lifts A to avoid overlap.
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 5, writable: true });
+    loop.setLoopPoint('A');
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 12, writable: true });
+    loop.setLoopPoint('B');
+    expect(bar.querySelector('.yp-loop-classic-marker-a').className).toContain('is-align-right');
+    expect(bar.querySelector('.yp-loop-classic-marker-a').className).toContain('is-lifted');
+    expect(bar.querySelector('.yp-loop-classic-marker-b').className).toContain('is-align-right');
+    expect(bar.querySelector('.yp-loop-classic-marker-b').className).not.toContain('is-lifted');
+
+    // Tight range near the right edge aligns both flags left and lifts B to avoid overlap.
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 88, writable: true });
+    loop.setLoopPoint('A');
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 95, writable: true });
+    loop.setLoopPoint('B');
+    expect(bar.querySelector('.yp-loop-classic-marker-a').className).toContain('is-align-left');
+    expect(bar.querySelector('.yp-loop-classic-marker-a').className).not.toContain('is-lifted');
+    expect(bar.querySelector('.yp-loop-classic-marker-b').className).toContain('is-align-left');
+    expect(bar.querySelector('.yp-loop-classic-marker-b').className).toContain('is-lifted');
+
+    // Resetting clears indicator and both Classic markers.
     loop.resetLoopPoints();
     expect(document.querySelector('.yp-loop-indicator')).toBeNull();
-    expect(bar.querySelector('.yp-loop-bubble-a')).toBeNull();
-    expect(bar.querySelector('.yp-loop-bubble-b')).toBeNull();
+    expect(bar.querySelector('.yp-loop-classic-marker')).toBeNull();
   });
 
-  test('a lone point B is rendered as a single marker too', () => {
+  test('classic mode supports single point B, right-edge alignment, active state, and marker clicks', () => {
     const video = mountVideo(100);
     const bar = document.querySelector('.ytp-progress-bar-container');
+    const barClick = jest.fn();
+    const barMouseDown = jest.fn();
+    const barPointerDown = jest.fn();
+    bar.addEventListener('click', barClick);
+    bar.addEventListener('mousedown', barMouseDown);
+    bar.addEventListener('pointerdown', barPointerDown);
 
-    Object.defineProperty(video, 'currentTime', { configurable: true, value: 75, writable: true });
+    // Lone point B near right edge aligns left and seeks on click.
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 92, writable: true });
     loop.setLoopPoint('B');
+    const singleB = /** @type {HTMLButtonElement} */ (
+      bar.querySelector('.yp-loop-classic-marker-b')
+    );
+    expect(singleB.className).toContain('is-align-left');
+    expect(bar.querySelector('.yp-loop-classic-marker-a')).toBeNull();
+    video.currentTime = 10;
+    singleB.click();
+    expect(video.currentTime).toBe(92);
+    expect(barClick).not.toHaveBeenCalled();
 
-    const indicator = document.querySelector('.yp-loop-indicator');
-    expect(indicator.style.left).toBe('75%');
-    expect(indicator.style.width).toBe('2px');
-    expect(bar.querySelector('.yp-loop-bubble-b')).not.toBeNull();
-    expect(bar.querySelector('.yp-loop-bubble-a')).toBeNull();
-  });
-
-  test('moving point A removes the stale bubble of the other point', () => {
-    const video = mountVideo(100);
-    const bar = document.querySelector('.ytp-progress-bar-container');
-    Object.defineProperty(video, 'currentTime', { configurable: true, value: 20, writable: true });
+    // Lone point A also seeks on click and clears stale B.
+    loop.resetLoopPoints();
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 18, writable: true });
     loop.setLoopPoint('A');
-    Object.defineProperty(video, 'currentTime', { configurable: true, value: 60, writable: true });
+    const singleA = /** @type {HTMLButtonElement} */ (
+      bar.querySelector('.yp-loop-classic-marker-a')
+    );
+    expect(bar.querySelector('.yp-loop-classic-marker-b')).toBeNull();
+    video.currentTime = 50;
+    singleA.click();
+    expect(video.currentTime).toBe(18);
+
+    // Dual markers seek both edges, isolate pointer events, and reflect active state.
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 65, writable: true });
     loop.setLoopPoint('B');
-    expect(bar.querySelectorAll('.yp-loop-bubble-a').length).toBe(1);
+    loop.toggleLoop();
+    const markerA = /** @type {HTMLButtonElement} */ (
+      bar.querySelector('.yp-loop-classic-marker-a')
+    );
+    const markerB = /** @type {HTMLButtonElement} */ (
+      bar.querySelector('.yp-loop-classic-marker-b')
+    );
+    expect(document.querySelector('.yp-loop-indicator').classList.contains('is-active')).toBe(true);
+    expect(markerA.classList.contains('is-active')).toBe(true);
+    expect(markerB.classList.contains('is-active')).toBe(true);
+
+    markerA.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    markerB.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(barMouseDown).not.toHaveBeenCalled();
+    expect(barPointerDown).not.toHaveBeenCalled();
+
+    markerB.click();
+    expect(video.currentTime).toBe(65);
+    markerA.click();
+    expect(video.currentTime).toBe(18);
   });
 
-  test('the vision variant renders its own bubble markup', () => {
+  test('the vision variant renders a single unified glass range pill and removes classic markers', () => {
     document.documentElement.setAttribute('data-yp-variant', 'vision');
     const video = mountVideo(100);
     const bar = document.querySelector('.ytp-progress-bar-container');
-    Object.defineProperty(video, 'currentTime', { configurable: true, value: 25, writable: true });
+
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 20, writable: true });
     loop.setLoopPoint('A');
-    const bubble = bar.querySelector('.yp-loop-bubble-a');
-    expect(bubble.className).toContain('vision-loop-bubble');
-    expect(bubble.querySelector('.yp-loop-badge-pill').textContent).toBe('A');
-    expect(bubble.querySelector('.yp-loop-badge-time').textContent).toBe('0:25');
+    const singlePill = /** @type {HTMLElement} */ (bar.querySelector('.yp-loop-range-pill'));
+    expect(singlePill).not.toBeNull();
+    expect(singlePill.className).toContain('vision-loop-pill');
+    expect(singlePill.className).toContain('yp-mat');
+    expect(singlePill.className).toContain('yp-loop-pill--single');
+    expect(singlePill.style.getPropertyValue('--yp-loop-pos')).toBe('20%');
+    expect(singlePill.querySelector('.yp-loop-point-tag').textContent).toBe('A');
+    expect(singlePill.querySelector('.yp-loop-time-val').textContent).toBe('0:20');
+    expect(bar.querySelector('.yp-loop-classic-marker')).toBeNull();
+
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 60, writable: true });
+    loop.setLoopPoint('B');
+    const pills = bar.querySelectorAll('.yp-loop-range-pill');
+    expect(pills).toHaveLength(1);
+    const rangePill = /** @type {HTMLElement} */ (pills[0]);
+    expect(rangePill.className).toContain('yp-loop-pill--range');
+    expect(rangePill.style.getPropertyValue('--yp-loop-pos')).toBe('40%');
+    expect(rangePill.querySelector('.yp-loop-pill-seek-a .yp-loop-time-val').textContent).toBe(
+      '0:20'
+    );
+    expect(rangePill.querySelector('.yp-loop-pill-seek-b .yp-loop-time-val').textContent).toBe(
+      '1:00'
+    );
+    expect(rangePill.querySelector('.yp-loop-pill-duration').textContent).toBe('secondsShort');
+
+    // Moving point A keeps a single pill element and updates its midpoint.
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 30, writable: true });
+    loop.setLoopPoint('A');
+    expect(bar.querySelectorAll('.yp-loop-range-pill')).toHaveLength(1);
+    expect(rangePill.style.getPropertyValue('--yp-loop-pos')).toBe('45%');
+
+    // Resetting takes the indicator and range pill down.
+    loop.resetLoopPoints();
+    expect(document.querySelector('.yp-loop-indicator')).toBeNull();
+    expect(bar.querySelector('.yp-loop-range-pill')).toBeNull();
     document.documentElement.removeAttribute('data-yp-variant');
   });
 
-  test('the layout attribute and the body class also select the vision bubbles', () => {
+  test('the vision pill formats durations of 60s or longer as M:SS and handles lone point B', () => {
+    document.documentElement.setAttribute('data-yp-variant', 'vision');
+    const video = mountVideo(200);
+    const bar = document.querySelector('.ytp-progress-bar-container');
+
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 150, writable: true });
+    loop.setLoopPoint('B');
+    const singlePill = /** @type {HTMLElement} */ (bar.querySelector('.yp-loop-range-pill'));
+    expect(singlePill.className).toContain('yp-loop-pill--single');
+    expect(singlePill.querySelector('.yp-loop-point-tag').textContent).toBe('B');
+    expect(singlePill.querySelector('.yp-loop-time-val').textContent).toBe('2:30');
+
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 75, writable: true });
+    loop.setLoopPoint('A');
+    expect(bar.querySelector('.yp-loop-pill-duration').textContent).toBe('1:15');
+    document.documentElement.removeAttribute('data-yp-variant');
+  });
+
+  test('the layout attribute and the body class also select the vision range pill', () => {
     document.documentElement.setAttribute('data-yp-layout', 'vision');
     let video = mountVideo(100);
     Object.defineProperty(video, 'currentTime', { configurable: true, value: 25, writable: true });
     loop.setLoopPoint('A');
-    expect(document.querySelector('.yp-loop-bubble-a').className).toContain('vision-loop-bubble');
+    expect(document.querySelector('.yp-loop-range-pill').className).toContain('vision-loop-pill');
     document.documentElement.removeAttribute('data-yp-layout');
 
     loop.resetLoopPoints();
@@ -1395,8 +1541,196 @@ describe('time.js A-B loop control branches', () => {
     video = mountVideo(100);
     Object.defineProperty(video, 'currentTime', { configurable: true, value: 30, writable: true });
     loop.setLoopPoint('A');
-    expect(document.querySelector('.yp-loop-bubble-a').className).toContain('vision-loop-bubble');
+    expect(document.querySelector('.yp-loop-range-pill').className).toContain('vision-loop-pill');
     document.body.classList.remove('yp-vision-layout');
+  });
+
+  test('active loop state toggles is-active and aria-pressed on the vision range pill', () => {
+    document.documentElement.setAttribute('data-yp-variant', 'vision');
+    const video = mountVideo(100);
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 15, writable: true });
+    loop.setLoopPoint('A');
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 45, writable: true });
+    loop.setLoopPoint('B');
+
+    const indicator = document.querySelector('.yp-loop-indicator');
+    const pill = document.querySelector('.yp-loop-range-pill');
+    expect(indicator.classList.contains('is-active')).toBe(false);
+    expect(pill.classList.contains('is-active')).toBe(false);
+    expect(pill.querySelector('.yp-loop-pill-toggle').getAttribute('aria-pressed')).toBe('false');
+
+    loop.toggleLoop();
+    expect(indicator.classList.contains('is-active')).toBe(true);
+    expect(pill.classList.contains('is-active')).toBe(true);
+    expect(pill.querySelector('.yp-loop-pill-toggle').getAttribute('aria-pressed')).toBe('true');
+
+    loop.toggleLoop();
+    expect(indicator.classList.contains('is-active')).toBe(false);
+    expect(pill.classList.contains('is-active')).toBe(false);
+    expect(pill.querySelector('.yp-loop-pill-toggle').getAttribute('aria-pressed')).toBe('false');
+    document.documentElement.removeAttribute('data-yp-variant');
+  });
+
+  test('clicking vision range pill controls toggles loop, seeks points, isolates pointer events, and resets cleanly', () => {
+    document.documentElement.setAttribute('data-yp-variant', 'vision');
+    const video = mountVideo(100);
+    const bar = document.querySelector('.ytp-progress-bar-container');
+    const barClick = jest.fn();
+    const barMouseDown = jest.fn();
+    const barPointerDown = jest.fn();
+    bar.addEventListener('click', barClick);
+    bar.addEventListener('mousedown', barMouseDown);
+    bar.addEventListener('pointerdown', barPointerDown);
+
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 20, writable: true });
+    loop.setLoopPoint('A');
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 60, writable: true });
+    loop.setLoopPoint('B');
+
+    const pill = /** @type {HTMLElement} */ (bar.querySelector('.yp-loop-range-pill'));
+    pill.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    pill.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(barMouseDown).not.toHaveBeenCalled();
+    expect(barPointerDown).not.toHaveBeenCalled();
+
+    /** @type {HTMLButtonElement} */ (pill.querySelector('.yp-loop-pill-toggle')).click();
+    expect(loop.getLoopState().enabled).toBe(true);
+    expect(barClick).not.toHaveBeenCalled();
+
+    /** @type {HTMLButtonElement} */ (pill.querySelector('.yp-loop-pill-seek-b')).click();
+    expect(video.currentTime).toBe(60);
+
+    /** @type {HTMLButtonElement} */ (pill.querySelector('.yp-loop-pill-seek-a')).click();
+    expect(video.currentTime).toBe(20);
+
+    // Non-button interior clicks are ignored and do not propagate to the scrubber.
+    pill
+      .querySelector('.yp-loop-pill-duration')
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(loop.getLoopState().enabled).toBe(true);
+    expect(barClick).not.toHaveBeenCalled();
+
+    /** @type {HTMLButtonElement} */ (pill.querySelector('.yp-loop-pill-reset')).click();
+    expect(loop.getLoopState()).toMatchObject({ pointA: null, pointB: null });
+    expect(bar.querySelector('.yp-loop-range-pill')).toBeNull();
+    expect(document.querySelector('.yp-loop-indicator')).toBeNull();
+    const cm = window.YouTubePlusCleanupManager;
+    expect([...cm.listeners.values()].filter(entry => entry.target === pill)).toHaveLength(0);
+
+    // Single-point seek works for both A-only and B-only pills.
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 15, writable: true });
+    loop.setLoopPoint('A');
+    video.currentTime = 50;
+    /** @type {HTMLButtonElement} */ (
+      bar.querySelector('.yp-loop-range-pill .yp-loop-pill-seek-single')
+    ).click();
+    expect(video.currentTime).toBe(15);
+
+    loop.resetLoopPoints();
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 70, writable: true });
+    loop.setLoopPoint('B');
+    video.currentTime = 10;
+    /** @type {HTMLButtonElement} */ (
+      bar.querySelector('.yp-loop-range-pill .yp-loop-pill-seek-single')
+    ).click();
+    expect(video.currentTime).toBe(70);
+    document.documentElement.removeAttribute('data-yp-variant');
+  });
+
+  test('re-rendering after CleanupManager cleanup or progress bar replacement re-binds cleanly', () => {
+    document.documentElement.setAttribute('data-yp-variant', 'vision');
+    const video = mountVideo(100);
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 10, writable: true });
+    loop.setLoopPoint('A');
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 40, writable: true });
+    loop.setLoopPoint('B');
+
+    window.YouTubePlusCleanupManager.cleanup();
+    loop.setLoopPoint('B');
+    const pill = document.querySelector('.yp-loop-range-pill');
+    /** @type {HTMLButtonElement} */ (pill.querySelector('.yp-loop-pill-toggle')).click();
+    expect(loop.getLoopState().enabled).toBe(true);
+
+    // Replacing the progress bar host moves indicator and pill onto the new host without stale leftovers.
+    document.querySelector('.ytp-progress-bar-container').className = 'old-progress-bar';
+    const nextBar = document.createElement('div');
+    nextBar.className = 'ytp-progress-bar-container';
+    document.body.appendChild(nextBar);
+    loop.setLoopPoint('A');
+    expect(nextBar.querySelector('.yp-loop-indicator')).not.toBeNull();
+    expect(nextBar.querySelector('.yp-loop-range-pill')).not.toBeNull();
+    expect(document.querySelectorAll('.yp-loop-indicator')).toHaveLength(1);
+    expect(document.querySelectorAll('.yp-loop-range-pill')).toHaveLength(1);
+
+    // Replacing the host in Classic also clears stale Classic markers.
+    document.documentElement.removeAttribute('data-yp-variant');
+    loop.setLoopPoint('B');
+    nextBar.className = 'older-progress-bar';
+    const classicBar = document.createElement('div');
+    classicBar.className = 'ytp-progress-bar-container';
+    document.body.appendChild(classicBar);
+    loop.setLoopPoint('A');
+    expect(classicBar.querySelectorAll('.yp-loop-classic-marker')).toHaveLength(2);
+    expect(document.querySelectorAll('.yp-loop-classic-marker')).toHaveLength(2);
+  });
+
+  test('loop markers tolerate missing CleanupManager and non-Element click targets', () => {
+    document.documentElement.setAttribute('data-yp-variant', 'vision');
+    const video = mountVideo(100);
+    const savedCm = window.YouTubePlusCleanupManager;
+    window.YouTubePlusCleanupManager = /** @type {any} */ (null);
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 25, writable: true });
+    expect(() => loop.setLoopPoint('A')).not.toThrow();
+    window.YouTubePlusCleanupManager = savedCm;
+
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 55, writable: true });
+    loop.setLoopPoint('B');
+    const pill = /** @type {HTMLElement} */ (document.querySelector('.yp-loop-range-pill'));
+    const textNode = document.createTextNode('x');
+    pill.appendChild(textNode);
+    expect(() => textNode.dispatchEvent(new MouseEvent('click', { bubbles: true }))).not.toThrow();
+    document.documentElement.removeAttribute('data-yp-variant');
+  });
+
+  test('yp-theme-variant-changed swaps between Vision pill and Classic flag-pins live and reset cleans up', () => {
+    document.documentElement.setAttribute('data-yp-variant', 'vision');
+    const video = mountVideo(100);
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 15, writable: true });
+    loop.setLoopPoint('A');
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 45, writable: true });
+    loop.setLoopPoint('B');
+
+    expect(document.querySelector('.yp-loop-range-pill')).not.toBeNull();
+    expect(document.querySelector('.yp-loop-classic-marker')).toBeNull();
+
+    document.documentElement.setAttribute('data-yp-variant', 'classic');
+    document.dispatchEvent(
+      new CustomEvent('yp-theme-variant-changed', {
+        detail: { variant: 'classic', style: 'glass' },
+        bubbles: true,
+      })
+    );
+    expect(document.querySelector('.yp-loop-range-pill')).toBeNull();
+    expect(document.querySelectorAll('.yp-loop-classic-marker')).toHaveLength(2);
+
+    document.documentElement.setAttribute('data-yp-variant', 'vision');
+    document.dispatchEvent(
+      new CustomEvent('yp-theme-variant-changed', {
+        detail: { variant: 'vision', style: 'glass' },
+        bubbles: true,
+      })
+    );
+    expect(document.querySelector('.yp-loop-range-pill')).not.toBeNull();
+    expect(document.querySelector('.yp-loop-classic-marker')).toBeNull();
+
+    loop.resetLoopPoints();
+    const cm = window.YouTubePlusCleanupManager;
+    expect(
+      [...cm.listeners.values()].filter(
+        entry => entry.target === document && entry.ev === 'yp-theme-variant-changed'
+      )
+    ).toHaveLength(0);
+    document.documentElement.removeAttribute('data-yp-variant');
   });
 
   test('progress-bar rendering is skipped without a duration or a progress bar', () => {
@@ -1570,11 +1904,11 @@ describe('time.js classic loop dropdown and vision pill', () => {
     expect(dropdown.querySelector('.yp-classic-loop-time-badge').textContent).toBe('0:20');
     expect(dropdown.style.left).toBe('310px');
     expect(dropdown.style.bottom).toBe(`${window.innerHeight - 400 + 10}px`);
-    expect(btn.style.color).toBe('');
+    expect(btn.classList.contains('is-looping')).toBe(false);
 
     loop.toggleLoop();
     expect(dropdown.querySelector('.yp-classic-loop-status-badge').textContent).toBe('stateOn');
-    expect(btn.style.color).toBe('var(--yt-accent, #ff0033)');
+    expect(btn.classList.contains('is-looping')).toBe(true);
 
     btn.dispatchEvent(new MouseEvent('mouseleave'));
     expect(dropdown.classList.contains('visible')).toBe(false);
@@ -1709,6 +2043,61 @@ describe('time.js classic loop dropdown and vision pill', () => {
       '.yp-vision-loop-toggle-btn',
       expect.any(Function)
     );
+  });
+
+  test('a pill wider than a narrow player falls back to the player centre', () => {
+    const player = document.createElement('div');
+    const dock = document.createElement('div');
+    document.body.append(player, dock);
+    player.getBoundingClientRect = () => ({
+      top: 0,
+      left: 0,
+      width: 300,
+      height: 300,
+      right: 300,
+      bottom: 300,
+    });
+
+    loop.DESCRIPTOR.mountDock(player, dock);
+    const btn = dock.querySelector('#yp-vision-loop-btn');
+    const pill = player.querySelector('#yp-vision-loop-pill');
+    Object.defineProperty(pill, 'offsetWidth', { configurable: true, value: 500 });
+    Object.defineProperty(pill, 'offsetHeight', { configurable: true, value: 100 });
+    stubRects(btn, { width: 20, height: 20, left: 140, top: 260, bottom: 284 });
+
+    btn.dispatchEvent(new MouseEvent('mouseenter'));
+    // The two clamp edges cross, so the pill is centred instead of pinned
+    // against one of them; its CSS max-width makes it fit the player.
+    expect(pill.style.left).toBe('150px');
+    // The bottom edge still wins: 300 - 8 - 100.
+    expect(pill.style.top).toBe('192px');
+  });
+
+  test('the vision pill clamps to the right and bottom player edges', () => {
+    const player = document.createElement('div');
+    const dock = document.createElement('div');
+    document.body.append(player, dock);
+    player.getBoundingClientRect = () => ({
+      top: 0,
+      left: 0,
+      width: 400,
+      height: 300,
+      right: 400,
+      bottom: 300,
+    });
+
+    loop.DESCRIPTOR.mountDock(player, dock);
+    const btn = dock.querySelector('#yp-vision-loop-btn');
+    const pill = player.querySelector('#yp-vision-loop-pill');
+    Object.defineProperty(pill, 'offsetWidth', { configurable: true, value: 100 });
+    Object.defineProperty(pill, 'offsetHeight', { configurable: true, value: 50 });
+    stubRects(btn, { width: 20, height: 20, left: 370, top: 260, bottom: 284 });
+
+    btn.dispatchEvent(new MouseEvent('mouseenter'));
+    // Wanted centre 380 is past the padded right edge: 400 - 8 - 50.
+    expect(pill.style.left).toBe('342px');
+    // And the pill ends above the bottom edge: 300 - 8 - 50.
+    expect(pill.style.top).toBe('242px');
   });
 
   test('the vision pill cards drive the loop through their delegation', () => {
@@ -1870,6 +2259,8 @@ describe('time.js loop hotkey settings and migration', () => {
     const video = document.querySelector('video');
     Object.defineProperty(video, 'duration', { configurable: true, value: 100 });
     Object.defineProperty(video, 'currentTime', { configurable: true, value: 33, writable: true });
+    // A/B keys are only live while the loop runs.
+    loop.toggleLoop();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }));
     expect(loop.getLoopState().pointA).toBe(33);
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', bubbles: true }));
@@ -1901,6 +2292,7 @@ describe('time.js loop hotkey settings and migration', () => {
     Object.defineProperty(video, 'duration', { configurable: true, value: 100 });
     Object.defineProperty(video, 'currentTime', { configurable: true, value: 5, writable: true });
 
+    loop.toggleLoop();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true }));
     expect(loop.getLoopState().pointA).toBe(5);
     expect(window.YouTubePlusLogger.warn).toHaveBeenCalledWith(

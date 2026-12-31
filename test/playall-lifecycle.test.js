@@ -11,11 +11,12 @@ function loadChain() {
   require('../src/cleanup-manager.js');
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/safe-dom.js');
   require('../src/event-delegation.js');
   require('../src/i18n.js');
   require('../src/feature-registry.js');
-  require('../src/design-system.js');
+  require('../src/styles.js');
   require('../src/mutation-coordinator.js');
 }
 
@@ -86,7 +87,7 @@ describe('playall on the lifecycle contract', () => {
   test('10 on/off cycles return to the starting counts and leave no button or CSS', async () => {
     store().set('enablePlayAll', true);
     expect(lifecycle().isRunning('playall')).toBe(true);
-    expect(window.YouTubePlusDesignSystem.StyleManager.has('yp-play-all-styles')).toBe(true);
+    expect(window.YouTubePlusDesignSystem.StyleManager.has('play-all')).toBe(true);
 
     // resolveChannelIdWithRetry retries on timers before the button appears.
     const btn = await waitBtn();
@@ -96,7 +97,7 @@ describe('playall on the lifecycle contract', () => {
     store().set('enablePlayAll', false);
     expect(lifecycle().isRunning('playall')).toBe(false);
     expect(document.querySelector('.yp-play-all-btn')).toBeNull();
-    expect(window.YouTubePlusDesignSystem.StyleManager.has('yp-play-all-styles')).toBe(false);
+    expect(window.YouTubePlusDesignSystem.StyleManager.has('play-all')).toBe(false);
 
     const baseline = counts();
     const css = [...document.querySelectorAll('style')].map(s => s.textContent).join('\n');
@@ -119,7 +120,7 @@ describe('playall on the lifecycle contract', () => {
     store().set('enablePlayAll', true);
     await waitBtn();
     expect(document.querySelector('.yp-play-all-btn')).not.toBeNull();
-    expect(window.YouTubePlusMutationCoordinator.getStats().rootSubscribers).toBe(1);
+    expect(window.YouTubePlusMutationCoordinator.getStats().targetSubscribers).toBe(1);
 
     // Mutating the grid re-runs the feature work through the owned observer.
     document
@@ -132,7 +133,7 @@ describe('playall on the lifecycle contract', () => {
 
     // Off removes the button and the watch; on re-adds both.
     store().set('enablePlayAll', false);
-    expect(window.YouTubePlusMutationCoordinator.getStats().rootSubscribers).toBe(0);
+    expect(window.YouTubePlusMutationCoordinator.getStats().targetSubscribers).toBe(0);
 
     store().set('enablePlayAll', true);
     await waitBtn();
@@ -218,8 +219,8 @@ describe('playall random-play hotkey on the lifecycle contract', () => {
       new KeyboardEvent('keydown', { key: 'n', shiftKey: true, bubbles: true, cancelable: true })
     );
 
-    const storage = JSON.parse(localStorage.getItem('ytp-random-PLTEST123') || '{}');
-    expect(storage.dQw4w9WgXcQ).toBe(true);
+    const store = JSON.parse(localStorage.getItem('ytp_playall_v1') || '{}');
+    expect(store.lists.PLTEST123.marked.dQw4w9WgXcQ).toBe(true);
     expect(document.querySelector('#wrapper').getAttribute('hidden')).toBe('');
   });
 });
@@ -421,7 +422,6 @@ describe('playall button behaviour on the lifecycle contract', () => {
     document.dispatchEvent(new Event('yt-page-data-fetched'));
     window.dispatchEvent(new Event('pageshow'));
     document.dispatchEvent(new Event('visibilitychange'));
-    window.dispatchEvent(new Event('yp:nav-refresh'));
     await new Promise(r => setTimeout(r, 250));
 
     expect(document.querySelector('.yp-play-all-btn')).not.toBeNull();
@@ -496,7 +496,7 @@ describe('playall route gating on the lifecycle contract', () => {
   };
   const navigate = url => {
     goTo(url);
-    window.dispatchEvent(new CustomEvent('yp-history-navigate', { detail: { type: 'navigate' } }));
+    window.dispatchEvent(new CustomEvent('yt-navigate-finish'));
   };
   const waitButton = async () => {
     for (let i = 0; i < 30; i++) {
@@ -529,7 +529,7 @@ describe('playall route gating on the lifecycle contract', () => {
   test('stays stopped on the home page: no styles, listeners or grid observer', () => {
     const baseline = counts();
     expect(lifecycle().isRunning('playall')).toBe(false);
-    expect(window.YouTubePlusDesignSystem.StyleManager.has('yp-play-all-styles')).toBe(false);
+    expect(window.YouTubePlusDesignSystem.StyleManager.has('play-all')).toBe(false);
     expect(counts()).toEqual(baseline);
     expect(window.YouTubePlusMutationCoordinator.getStats().rootSubscribers).toBe(0);
     expect(document.querySelector('.yp-play-all-btn')).toBeNull();
@@ -550,7 +550,7 @@ describe('playall route gating on the lifecycle contract', () => {
     expect(document.querySelector('.yp-play-all-btn')).toBeNull();
     expect(document.querySelector('.yp-play-all-parent')).toBeNull();
     expect(window.YouTubePlusMutationCoordinator.getStats().rootSubscribers).toBe(0);
-    expect(window.YouTubePlusDesignSystem.StyleManager.has('yp-play-all-styles')).toBe(false);
+    expect(window.YouTubePlusDesignSystem.StyleManager.has('play-all')).toBe(false);
   });
 
   test('runs on a watch URL only when the ytp-random query is present', () => {

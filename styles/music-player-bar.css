@@ -1,0 +1,24 @@
+/* music-player-bar $ Music player bar */
+
+ytmusic-player-bar,
+#player-bar-background {
+  margin: 1vw;
+  width: 98vw;
+  border-radius: 1em;
+  overflow: hidden;
+  background-color: var(--yp-fill-1);
+  box-shadow: var(--yp-shadow-3);
+}
+
+/* The bar of the newer YouTube Music layout keeps its own solid background, and its
+   progress line and volume slider reach outside it: nothing is clipped here. */
+#layout > ytmusic-miniplayer {
+  margin: 1vw;
+  width: 98vw;
+  border-radius: 1em;
+  box-shadow: var(--yp-shadow-3);
+}
+
+#layout:not([player-ui-state="PLAYER_PAGE_OPEN"]) #player-bar-background {
+  background-color: var(--yp-fill-1);
+}

@@ -35,6 +35,7 @@ describe('Download modal UI', () => {
         $$: jest.fn(sel => Array.from(document.querySelectorAll(sel))),
         byId: jest.fn(id => document.getElementById(id)),
         getVideoIdFromUrl: canonUtils.getVideoIdFromUrl,
+        buildInnerTubeUrl: canonUtils.buildInnerTubeUrl,
         getVideoIdFromLocation: jest.fn(canonUtils.getVideoIdFromLocation),
         t: jest.fn(key => key || ''),
         setSafeHTML: jest.fn((el, html) => {
@@ -317,7 +318,7 @@ describe('Download modal UI', () => {
       );
     });
 
-    test('a click outside the listbox closes it', async () => {
+    test('native light dismissal closes the listbox', async () => {
       serveSubtitles({ captions: TRACKS });
       const api = installModule();
       await openSettled(api);
@@ -325,10 +326,11 @@ describe('Download modal UI', () => {
       await new Promise(resolve => setTimeout(resolve, 0));
 
       listbox().querySelector('.dl-subtitle-display')?.click();
-      document.body.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
-      expect(listbox().querySelector('.dl-subtitle-list')?.classList.contains('is-open')).toBe(
-        false
-      );
+      const list = /** @type {HTMLElement} */ (listbox().querySelector('.dl-subtitle-list'));
+      expect(list.matches(':popover-open')).toBe(true);
+      // A click outside a popover makes the platform close it.
+      list.hidePopover();
+      expect(list.classList.contains('is-open')).toBe(false);
       expect(listbox().getAttribute('aria-expanded')).toBe('false');
     });
 
@@ -341,7 +343,7 @@ describe('Download modal UI', () => {
 
       const option = /** @type {HTMLElement} */ (listbox().querySelector('[data-value]'));
       option.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
-      expect(option.style.background).toBe('var(--yt-surface-overlay-faint)');
+      expect(option.style.background).toBe('var(--yp-fill-1)');
 
       option.dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true }));
       expect(option.style.background).toBe('transparent');
@@ -472,6 +474,119 @@ describe('Download modal UI', () => {
   });
 
   describe('tabs and sources', () => {
+    test('a tab switch swaps the format stage through the motion engine', async () => {
+      serveSubtitles();
+      const motion = {
+        live: () => true,
+        enter: jest.fn(),
+        slidePill: jest.fn(),
+        swap: jest.fn((_stage, _next, options) => {
+          options?.apply?.();
+          return Promise.resolve();
+        }),
+      };
+      Object.defineProperty(window, 'YouTubePlusMotion', {
+        configurable: true,
+        writable: true,
+        value: motion,
+      });
+      try {
+        const api = installModule();
+        await openSettled(api);
+
+        tab('audio').click();
+
+        const stage = document.querySelector('.yp-download-format-stage');
+        const quality = document.querySelector('.yp-download-quality');
+        expect(motion.swap).toHaveBeenCalledTimes(1);
+        expect(motion.swap.mock.calls[0][0]).toBe(stage);
+        expect(motion.swap.mock.calls[0][1]).toBe(quality);
+        expect(motion.swap.mock.calls[0][2]).toMatchObject({ axis: 'y' });
+        // The apply callback already landed on the audio layout.
+        expect(quality.style.display).toBe('flex');
+        expect(document.querySelector('.yp-download-subtitle-wrapper').style.display).toBe('none');
+      } finally {
+        delete window.YouTubePlusMotion;
+      }
+    });
+
+    test('Escape and the backdrop play the exit before the window closes', async () => {
+      serveSubtitles();
+      const motion = {
+        live: () => true,
+        enter: jest.fn(),
+        slidePill: jest.fn(),
+        // The real engine holds the dialog open until its exit frame ends.
+        dismiss: jest.fn((_dialog, event) => event?.preventDefault()),
+      };
+      Object.defineProperty(window, 'YouTubePlusMotion', {
+        configurable: true,
+        writable: true,
+        value: motion,
+      });
+      try {
+        const api = installModule();
+        await openSettled(api);
+        const overlay = /** @type {HTMLDialogElement} */ (
+          document.querySelector('.yp-download-modal-overlay')
+        );
+        // Without a dock button the whole dialog moves.
+        expect(motion.enter).toHaveBeenCalledWith(overlay, 'modal', null);
+        const shell = overlay.firstElementChild;
+
+        const cancel = new Event('cancel', { cancelable: true });
+        overlay.dispatchEvent(cancel);
+        expect(cancel.defaultPrevented).toBe(true);
+        expect(motion.dismiss).toHaveBeenLastCalledWith(overlay, cancel, shell);
+
+        overlay.click();
+        expect(motion.dismiss).toHaveBeenLastCalledWith(overlay, null, shell);
+        expect(overlay.isConnected).toBe(true);
+
+        overlay.close();
+        expect(overlay.isConnected).toBe(false);
+      } finally {
+        delete window.YouTubePlusMotion;
+      }
+    });
+
+    test('with a dock button the window grows out of it, not the dialog', async () => {
+      serveSubtitles();
+      const button = document.body.appendChild(document.createElement('button'));
+      button.id = 'yp-vision-download-btn';
+      const motion = {
+        live: () => false,
+        enter: jest.fn(),
+        stop: jest.fn(),
+        slidePill: jest.fn(),
+      };
+      Object.defineProperty(window, 'YouTubePlusMotion', {
+        configurable: true,
+        writable: true,
+        value: motion,
+      });
+      try {
+        await openSettled(installModule());
+        const overlay = document.querySelector('.yp-download-modal-overlay');
+        expect(motion.stop).toHaveBeenCalledWith(overlay, { css: true });
+        expect(motion.enter).toHaveBeenCalledWith(overlay.firstElementChild, 'modal', button);
+      } finally {
+        delete window.YouTubePlusMotion;
+        button.remove();
+      }
+    });
+
+    test('without motion the tab switch applies both states at once', async () => {
+      serveSubtitles();
+      const api = installModule();
+      await openSettled(api);
+
+      tab('subtitle').click();
+
+      expect(document.querySelector('.yp-download-quality').style.display).toBe('none');
+      expect(document.querySelector('.yp-download-subtitle-wrapper').style.display).toBe('block');
+    });
+
     test('tab labels with a parenthesised part render a subtitle span', async () => {
       window.YouTubeUtils.t.mockImplementation(key =>
         key === 'videoTab' ? 'Video (1080p)' : key === 'audioTab' ? 'Audio' : key
@@ -658,7 +773,7 @@ describe('Download modal UI', () => {
   });
 
   describe('download and cancel flow', () => {
-    test('a media download disables the form, resets progress and re-enables it', async () => {
+    test('a media download closes the dialog and goes on in the manager', async () => {
       serveSubtitles({
         streamingData: {
           adaptiveFormats: [{ mimeType: 'video/mp4; codecs="avc1"', qualityLabel: '720p' }],
@@ -667,22 +782,34 @@ describe('Download modal UI', () => {
       const api = installModule();
       await openSettled(api);
 
-      const fill = /** @type {HTMLElement} */ (
-        document.querySelector('.yp-download-progress-fill')
-      );
-      fill.style.width = '80%';
-
-      const btn = downloadBtn();
-      btn.click();
-      // The form is disabled and the inline progress bar is reset immediately.
-      expect(fill.style.width).toBe('0%');
-      expect(progressText()?.textContent).toBe('starting');
+      downloadBtn().click();
+      expect(document.querySelector('.yp-download-modal-overlay')).toBeNull();
+      expect(document.querySelectorAll('.yp-download-manager-item')).toHaveLength(1);
 
       await new Promise(resolve => setTimeout(resolve, 30));
-      expect(progressText()?.textContent).toBe('completed');
-      expect(btn.disabled).toBe(false);
-      expect(btn.style.opacity).toBe('1');
-      expect(btn.style.cursor).toBe('pointer');
+      expect(document.querySelector('.yp-download-manager-item.completed')).not.toBeNull();
+      expect(notifications()).not.toContain('startingDownload');
+    });
+
+    test('a full queue keeps the dialog open with the reason', async () => {
+      serveSubtitles({
+        streamingData: {
+          adaptiveFormats: [{ mimeType: 'video/mp4; codecs="avc1"', qualityLabel: '720p' }],
+        },
+      });
+      const api = installModule();
+      const overlay = () => document.querySelector('.yp-download-modal-overlay');
+      await openSettled(api);
+      GM_xmlhttpRequest.mockImplementation(() => ({ abort: jest.fn() }));
+      for (let i = 0; i < 50 && !notifications().includes('downloadQueueFull'); i++) {
+        if (!overlay()) await openSettled(api);
+        downloadBtn().click();
+      }
+      expect(notifications()).toContain('downloadQueueFull');
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(overlay()).not.toBeNull();
+      expect(progressText()?.textContent).toContain('Download queue is full');
+      expect(downloadBtn().disabled).toBe(false);
     });
 
     test('a second click while the form is disabled is ignored', async () => {
@@ -707,18 +834,19 @@ describe('Download modal UI', () => {
       expect(document.querySelector('.yp-download-modal-overlay')).toBeNull();
     });
 
-    test('Escape inside the modal closes it', async () => {
+    test('closing the dialog removes the modal', async () => {
       serveSubtitles();
       const api = installModule();
       await openSettled(api);
-      const overlay = /** @type {HTMLElement} */ (
+      const overlay = /** @type {HTMLDialogElement} */ (
         document.querySelector('.yp-download-modal-overlay')
       );
-      overlay.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(overlay.open).toBe(true);
+      overlay.close();
       expect(document.querySelector('.yp-download-modal-overlay')).toBeNull();
     });
 
-    test('a failed media download shows the error and restores the controls', async () => {
+    test('a failed media download shows the error in the manager', async () => {
       serveSubtitles({
         streamingData: {
           adaptiveFormats: [{ mimeType: 'video/mp4; codecs="avc1"', qualityLabel: '720p' }],
@@ -730,13 +858,15 @@ describe('Download modal UI', () => {
       const api = installModule();
       await openSettled(api);
 
-      const btn = downloadBtn();
-      btn.click();
+      downloadBtn().click();
       await new Promise(resolve => setTimeout(resolve, 60));
 
-      expect(progressText()?.textContent).toContain('downloadFailed');
-      expect(btn.disabled).toBe(false);
-      expect(progressText()?.style.color).toBe('var(--yt-danger-text)');
+      const item = document.querySelector('.yp-download-manager-item');
+      expect(item?.classList.contains('error')).toBe(true);
+      expect(item?.querySelector('.yp-download-manager-item-info')?.textContent).toContain(
+        'downloadFailed'
+      );
+      expect(document.querySelector('.yp-download-modal-overlay')).toBeNull();
     });
 
     test('a subtitle download with no track selected reports the missing selection', async () => {
@@ -751,8 +881,15 @@ describe('Download modal UI', () => {
       btn.click();
       await new Promise(resolve => setTimeout(resolve, 20));
       expect(progressText()?.textContent).toContain('noSubtitleSelected');
+      expect(progressText()?.style.color).toBe('var(--yp-danger)');
       expect(btn.disabled).toBe(false);
-    });
+      expect(btn.style.opacity).toBe('1');
+
+      // A safety timer re-enables the controls, and the colour resets later on.
+      await new Promise(resolve => setTimeout(resolve, 3200));
+      expect(btn.disabled).toBe(false);
+      expect(progressText()?.style.color).toBe('');
+    }, 15000);
 
     test('a subtitle download saves the selected track and notifies', async () => {
       serveSubtitles({
@@ -826,33 +963,18 @@ describe('Download modal UI', () => {
   });
 
   describe('modal lifecycle', () => {
-    test('reopening replaces any previous focus trap and never throws', async () => {
-      const release = jest.fn();
-      window.YouTubePlusModalHandlers = {
-        createFocusTrap: jest.fn(() => release),
-      };
+    test('reopening replaces the previous dialog', async () => {
       serveSubtitles();
       const api = installModule();
 
       await openSettled(api);
-      expect(window.YouTubePlusModalHandlers.createFocusTrap).toHaveBeenCalled();
+      expect(document.querySelectorAll('.yp-download-modal-overlay')).toHaveLength(1);
 
-      cancelBtn()?.click();
+      /** @type {HTMLDialogElement} */ (
+        document.querySelector('.yp-download-modal-overlay')
+      ).close();
       await openSettled(api);
-      expect(release).toHaveBeenCalled();
-    });
-
-    test('a throwing focus-trap release is swallowed on both close and reopen', async () => {
-      const release = jest.fn(() => {
-        throw new Error('trap already released');
-      });
-      window.YouTubePlusModalHandlers = { createFocusTrap: jest.fn(() => release) };
-      serveSubtitles();
-      const api = installModule();
-
-      await openSettled(api);
-      expect(() => cancelBtn()?.click()).not.toThrow();
-      expect(() => api.openModal()).not.toThrow();
+      expect(document.querySelectorAll('.yp-download-modal-overlay')).toHaveLength(1);
     });
   });
 });

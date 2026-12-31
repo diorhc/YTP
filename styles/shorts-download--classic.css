@@ -1,0 +1,16 @@
+/* shorts-download--classic $ Shorts download button, Classic */
+/* Classic variant only. StyleManager registers this bundle together with its
+ * base bundle while Classic is active, so the rules need no variant selector
+ * of their own. */
+:root .yp-shorts-download{
+  background: var(--yp-fill-2);
+  border: 0;
+  box-shadow: none;
+}
+:root .yp-shorts-download:hover{
+  background: var(--yp-fill-3);
+}
+:root .yp-shorts-download svg{
+  width: 24px;
+  height: 24px;
+}

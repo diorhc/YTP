@@ -17,13 +17,6 @@ innerHTML-usage.txt
 biome-results.json
 *.log
 
-# Local code-intelligence state
-.serena/
-graphify-out/
-
-# Agent working for test — local only, never part of the repository
-AGENTS.md
-
 # Local temporary output
 dist/
 coverage-temp/

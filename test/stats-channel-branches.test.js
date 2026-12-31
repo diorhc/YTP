@@ -1,9 +1,9 @@
 /**
  * @jest-environment jsdom
  *
- * Branch coverage for the channel half of src/stats.js: the live-counter
- * transport (GM + fetch fallbacks, retries, cache), channel-ID resolution and
- * its fallbacks, the digit/difference rendering of the banner overlay, the
+ * Branch coverage for the channel half (src/stats-channel.js): the numbers it
+ * asks YouTube for (retries, refreshes, failures), the channel it names from the
+ * address, the digit/difference rendering of the banner overlay, the
  * display-option layout recalculation and the overlay lifecycle helpers.
  * Real module throughout, mocked network, timers and animation frames.
  */
@@ -21,8 +21,11 @@ function setupChannelDeps() {
   delete window.YouTubeStats;
   delete window.YouTubePlusStats;
   delete window.ytInitialData;
-  delete window.ytcfg;
-  delete globalThis.GM_xmlhttpRequest;
+  // A realistic page: YouTube publishes the InnerTube key in ytcfg.
+  window.ytcfg = { get: key => (key === 'INNERTUBE_API_KEY' ? 'test-key' : null) };
+  delete window.__ytp_history_wrapped;
+  require('../src/cleanup-manager.js');
+  require('../src/utils.js');
 
   localStorage.clear();
 
@@ -32,11 +35,6 @@ function setupChannelDeps() {
     pathname: '/@TestChannel',
     search: '',
   });
-
-  const meta = document.createElement('meta');
-  meta.setAttribute('itemprop', 'channelId');
-  meta.content = 'UC1234567890123456789012';
-  document.head.appendChild(meta);
 
   const cleanupManager = {
     registerListener: jest.fn((target, event, handler, options) => {
@@ -68,6 +66,8 @@ function setupChannelDeps() {
       $: (selector, root) => (root || document).querySelector(selector),
       $$: (selector, root) => Array.from((root || document).querySelectorAll(selector)),
       byId: id => document.getElementById(id),
+      buildInnerTubeUrl: (endpoint, { key }) =>
+        `https://www.youtube.com/youtubei/v1/${endpoint}?key=${key}`,
       t: key => key,
       debounce: fn => fn,
       // No warn/error: the module must fall back to the console.
@@ -109,6 +109,7 @@ function setupChannelDeps() {
           return true;
         },
       },
+      migrations: global.ytpMigrations,
     },
   });
 
@@ -124,6 +125,7 @@ function setupChannelDeps() {
     own: el => el,
     onDispose: jest.fn(),
     scope: () => makeCtx(),
+    onNavigate: globalThis.ytpOnNavigate,
     dispose: jest.fn(),
   });
   Object.defineProperty(window, 'YouTubePlusFeatureRegistry', {
@@ -200,23 +202,28 @@ function renderBanner() {
   return banner;
 }
 
-/** Live-counter payload plus the channel page HTML the runtime reads. */
-const LIVE_COUNTS = { followerCount: 1234, bottomOdos: [56789, 100] };
+/** The About panel in YouTube's words: subscribers rounded, the rest exact. */
+const ABOUT = {
+  subscriberCountText: '1.23K subscribers',
+  viewCountText: '56,789 views',
+  videoCountText: '100 videos',
+};
+const answer = payload => ({ ok: true, status: 200, json: async () => payload });
+const failure = status => ({ ok: false, status, json: async () => ({}) });
 
+/** YouTube's three answers: the name, the channel header, the About panel. */
 function installFetch(overrides = {}) {
   const state = {
-    livecounts: () => ({ ok: true, status: 200, json: async () => LIVE_COUNTS }),
-    // Channel page bodies: the runtime reads them as HTML.
-    page: () => channelHtml({ title: 'Test Channel', externalId: 'UC1234567890123456789012' }),
+    resolve: () => answer({ endpoint: { browseEndpoint: { browseId: 'UC-resolved' } } }),
+    header: () => answer({ header: { continuationCommand: { token: 'about-token' } } }),
+    about: () => answer({ aboutChannelViewModel: ABOUT }),
     ...overrides,
   };
-  const fetchMock = jest.fn(async url => {
-    const urlStr = String(url);
-    if (urlStr.includes('livecounts.io')) return state.livecounts(urlStr);
-    const body = state.page(urlStr);
-    return typeof body === 'string'
-      ? { ok: true, status: 200, json: async () => ({}), text: async () => body }
-      : body;
+  const fetchMock = jest.fn(async (url, options) => {
+    // The statistics button reads the channel's tabs from its page.
+    if (!String(url).includes('/youtubei/')) return failure(404);
+    if (String(url).includes('resolve_url')) return state.resolve();
+    return JSON.parse(options.body).continuation ? state.about() : state.header();
   });
   Object.defineProperty(globalThis, 'fetch', {
     configurable: true,
@@ -227,12 +234,17 @@ function installFetch(overrides = {}) {
   return fetchMock;
 }
 
-function channelHtml({ title = 'Test Channel', externalId = 'UC1234567890123456789012' } = {}) {
-  const metadata = externalId
-    ? `{"channelMetadataRenderer":{"title":"${title}","externalId":"${externalId}"}}`
-    : '{"channelMetadataRenderer":{"title":"' + title + '"}}';
-  return `<html><script>var ytInitialData = {"metadata":${metadata}};</script></html>`;
-}
+const countRequests = () =>
+  fetchSpy.mock.calls.filter(([url]) => String(url).includes('/youtubei/'));
+
+/** Bodies of the requests made so far, by the field that names their kind. */
+const asked = field =>
+  countRequests()
+    .map(([, options]) => JSON.parse(options.body)[field])
+    .filter(Boolean);
+
+/** The slider's default of 5 stands for five minutes. */
+const REFRESH_MS = 5 * 60 * 1000;
 
 const flush = async (times = 2) => {
   for (let i = 0; i < times; i += 1) {
@@ -242,8 +254,7 @@ const flush = async (times = 2) => {
 };
 
 const overlay = () => document.querySelector('.channel-banner-overlay');
-const statText = (cls, root = overlay()) =>
-  (root?.querySelector(`.${cls}-number`)?.textContent || '').replace(/\D/g, '');
+const statText = cls => overlay().querySelector(`.${cls}-number`).textContent;
 
 describe('stats channel branch coverage', () => {
   let intervalCb;
@@ -278,29 +289,30 @@ describe('stats channel branch coverage', () => {
     jest.useRealTimers();
   });
 
-  // ─── settings menu ────────────────────────────────────────────────────────
+  // settings menu
 
   test('the font dropdown toggle opens and closes the font list', async () => {
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await flush();
     expect(overlay()).not.toBeNull();
 
     const dropdown = document.querySelector('.glass-dropdown__toggle').closest('.glass-dropdown');
-    const list = dropdown.querySelector('.glass-dropdown__list');
+    const list = /** @type {HTMLElement} */ (dropdown.querySelector('.glass-dropdown__list'));
     expect(dropdown.getAttribute('aria-expanded')).toBe('false');
-    expect(list.style.display).toBe('none');
+    expect(list.matches(':popover-open')).toBe(false);
 
     dropdown
       .querySelector('.glass-dropdown__toggle')
       .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(dropdown.getAttribute('aria-expanded')).toBe('true');
-    expect(list.style.display).toBe('block');
+    expect(list.matches(':popover-open')).toBe(true);
 
     dropdown
       .querySelector('.glass-dropdown__toggle')
       .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(dropdown.getAttribute('aria-expanded')).toBe('false');
-    expect(list.style.display).toBe('none');
+    expect(list.matches(':popover-open')).toBe(false);
 
     const item = dropdown.querySelector(
       '.glass-dropdown__item[data-value="Verdana, Geneva, sans-serif"]'
@@ -311,11 +323,12 @@ describe('stats channel branch coverage', () => {
     }
   });
 
-  // ─── display-option layout ────────────────────────────────────────────────
+  // display-option layout
 
   describe('overlay layout follows the visible options', () => {
     const boot = async () => {
-      require('../src/stats.js');
+      require('../src/stats-video.js');
+      require('../src/stats-channel.js');
       await flush();
       await flush();
       expect(overlay()).not.toBeNull();
@@ -381,54 +394,72 @@ describe('stats channel branch coverage', () => {
     });
   });
 
-  // ─── counter transport: GM and fetch fallbacks ────────────────────────────
-  describe('counter transport fallbacks', () => {
-    const bootWith = (overrides, gmImpl) => {
-      installFetch(overrides);
-      if (gmImpl) {
-        globalThis.GM_xmlhttpRequest = jest.fn(gmImpl);
-      }
-      require('../src/stats.js');
-      return fetchSpy;
+  // the numbers and the requests behind them
+
+  describe('numbers from YouTube', () => {
+    const boot = () => {
+      require('../src/stats-video.js');
+      require('../src/stats-channel.js');
     };
 
-    test('a GM response with a malformed body is retried and never rendered', async () => {
-      jest.useFakeTimers();
-      let attempts = 0;
-      const fetchMock = bootWith(
-        {
-          livecounts: () => {
-            attempts += 1;
-            return { ok: false, status: 500, json: async () => ({}) };
-          },
-        },
-        opts => {
-          setTimeout(() => opts.onload({ status: 200, responseText: 'not json' }), 0);
-        }
-      );
-      await jest.advanceTimersByTimeAsync(10000);
+    test('the banner shows the About numbers and asks only YouTube', async () => {
+      boot();
+      await flush(4);
 
-      // The unparsable GM body is never turned into a count.
-      expect(attempts).toBe(0);
-      expect(
-        fetchMock.mock.calls.filter(([url]) => String(url).includes('livecounts'))
-      ).toHaveLength(0);
-      expect(console.warn).toHaveBeenCalledWith(
-        '[YouTube+][Stats]',
-        'Using fallback stats due to API error'
-      );
+      expect([statText('subscribers'), statText('views'), statText('videos')]).toEqual([
+        '1.23K',
+        '56,789',
+        '100',
+      ]);
+      expect(overlay().querySelector('.spinner-container')).toBeNull();
+      expect(overlay().querySelector('.channel-stat--hidden')).toBeNull();
+      const hosts = fetchSpy.mock.calls.map(([url]) => new URL(url).host);
+      expect(new Set(hosts)).toEqual(new Set(['www.youtube.com']));
     });
 
-    test('a non-2xx GM response fails the fetch with its status', async () => {
+    test('a refresh asks for the About panel alone', async () => {
       jest.useFakeTimers();
-      const fetchMock = bootWith({}, opts => {
-        setTimeout(() => opts.onload({ status: 500, responseText: '' }), 0);
-      });
+      boot();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(countRequests()).toHaveLength(3);
+
+      await jest.advanceTimersByTimeAsync(REFRESH_MS);
+      intervalCb();
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(countRequests()).toHaveLength(4);
+      expect(asked('continuation')).toHaveLength(2);
+    });
+
+    test('a tick before the refresh is due asks nothing', async () => {
+      jest.useFakeTimers();
+      boot();
+      await jest.advanceTimersByTimeAsync(REFRESH_MS / 2);
+      intervalCb();
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(countRequests()).toHaveLength(3);
+    });
+
+    test('a failing request is repeated with pauses, then the page gives the subscribers', async () => {
+      jest.useFakeTimers();
+      installFetch({ resolve: () => failure(500) });
+      const sub = document.createElement('div');
+      sub.id = 'subscriber-count';
+      sub.textContent = '1.2M subscribers';
+      document.body.appendChild(sub);
+      boot();
       await jest.advanceTimersByTimeAsync(10000);
 
-      expect(
-        fetchMock.mock.calls.filter(([url]) => String(url).includes('livecounts'))
-      ).toHaveLength(0);
+      expect(countRequests()).toHaveLength(4);
+      expect([statText('subscribers'), statText('views'), statText('videos')]).toEqual([
+        '1.2M',
+        '---',
+        '---',
+      ]);
+      // A failure is a result too: the spinner ends and the counters are named.
+      expect(overlay().querySelector('.spinner-container')).toBeNull();
+      expect(overlay().querySelector('.views-label').textContent).toBe('views');
       expect(console.error).toHaveBeenCalledWith(
         '[YouTube+][Stats]',
         'Failed to fetch channel stats:',
@@ -436,286 +467,194 @@ describe('stats channel branch coverage', () => {
       );
     });
 
-    test('a failing fetch fallback is reported and never rendered', async () => {
+    test.each([
+      ['no digits here', '---'],
+      ['K', '---'],
+      ['2.3K', '2.3K'],
+      ['867', '867'],
+    ])('after a failure a page count reading %p shows %p', async (text, shown) => {
       jest.useFakeTimers();
-      bootWith({
-        livecounts: () => ({ ok: false, status: 503, json: async () => ({}) }),
-      });
-      await jest.advanceTimersByTimeAsync(10000);
-
-      expect(console.warn).toHaveBeenCalledWith(
-        '[YouTube+][Stats]',
-        'GM_xmlhttpRequest unavailable, falling back to fetch API'
-      );
-      expect(console.error).toHaveBeenCalledWith(
-        '[YouTube+][Stats]',
-        'Fallback fetch failed:',
-        expect.objectContaining({ message: 'Failed to fetch: 503' })
-      );
-    });
-
-    test('a working fetch fallback renders the live counters', async () => {
-      bootWith({});
-      await flush(4);
-
-      expect(statText('subscribers')).toBe('1234');
-      expect(statText('views')).toBe('56789');
-      expect(statText('videos')).toBe('100');
-    });
-  });
-
-  // ─── retries, cache and DOM fallback ──────────────────────────────────────
-
-  describe('stat fetching resilience', () => {
-    test('a failing counter endpoint retries with backoff and falls back to the page DOM', async () => {
-      jest.useFakeTimers();
-      let attempts = 0;
-      installFetch({
-        livecounts: () => {
-          attempts += 1;
-          return { ok: false, status: 500, json: async () => ({}) };
-        },
-      });
+      installFetch({ resolve: () => failure(404) });
       const sub = document.createElement('div');
       sub.id = 'subscriber-count';
-      sub.textContent = '1.2M';
+      sub.textContent = text;
       document.body.appendChild(sub);
-
-      require('../src/stats.js');
+      boot();
       await jest.advanceTimersByTimeAsync(0);
+
+      expect(statText('subscribers')).toBe(shown);
+      expect(countRequests()).toHaveLength(1);
+    });
+
+    test('a channel without an About panel is asked once, not four times', async () => {
+      jest.useFakeTimers();
+      installFetch({ header: () => answer({ header: {} }) });
+      boot();
       await jest.advanceTimersByTimeAsync(10000);
 
-      expect(attempts).toBe(4);
-      // Subscribers fall back to the page DOM; the API-only counters show the
-      // unknown state.
-      expect(statText('subscribers')).toBe('1200000');
-      expect(overlay().querySelector('.views-number').textContent).toBe('---');
-      expect(console.error).toHaveBeenCalledWith(
-        '[YouTube+][Stats]',
-        'Failed to fetch channel stats:',
-        expect.any(Error)
+      expect(asked('browseId')).toHaveLength(1);
+      expect(statText('subscribers')).toBe('---');
+    });
+
+    test('a failed refresh leaves the shown numbers alone', async () => {
+      jest.useFakeTimers();
+      let down = false;
+      const orDown = good => () => (down ? failure(500) : answer(good));
+      installFetch({
+        resolve: orDown({ endpoint: { browseEndpoint: { browseId: 'UC-resolved' } } }),
+        about: orDown({ aboutChannelViewModel: ABOUT }),
+      });
+      boot();
+      await jest.advanceTimersByTimeAsync(0);
+      down = true;
+      await jest.advanceTimersByTimeAsync(REFRESH_MS);
+      intervalCb();
+      await jest.advanceTimersByTimeAsync(10000);
+
+      expect(countRequests().length).toBeGreaterThan(4);
+      expect(statText('subscribers')).toBe('1.23K');
+      expect(statText('views')).toBe('56,789');
+    });
+
+    test('a request that dies on the way is repeated and recovers', async () => {
+      jest.useFakeTimers();
+      let calls = 0;
+      installFetch({
+        resolve: () => {
+          calls += 1;
+          if (calls === 1) throw new Error('network down');
+          return answer({ endpoint: { browseEndpoint: { browseId: 'UC-resolved' } } });
+        },
+      });
+      boot();
+      await jest.advanceTimersByTimeAsync(1000);
+
+      expect(statText('views')).toBe('56,789');
+    });
+
+    test('an answer for the channel already left does not reach the next one', async () => {
+      jest.useFakeTimers();
+      /** @type {(value: unknown) => void} */
+      let release;
+      let first = true;
+      installFetch({
+        about: () => {
+          if (!first) return answer({ aboutChannelViewModel: ABOUT });
+          first = false;
+          return new Promise(resolve => {
+            release = () =>
+              resolve(answer({ aboutChannelViewModel: { ...ABOUT, videoCountText: '7 videos' } }));
+          });
+        },
+      });
+      boot();
+      await jest.advanceTimersByTimeAsync(0);
+      mockLocation({
+        href: 'https://www.youtube.com/@OtherChannel',
+        hostname: 'www.youtube.com',
+        pathname: '/@OtherChannel',
+        search: '',
+      });
+      document.dispatchEvent(new Event('yt-navigate-finish'));
+      await jest.advanceTimersByTimeAsync(0);
+      release();
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(statText('videos')).toBe('100');
+      expect(asked('url')).toEqual([
+        'https://www.youtube.com/@TestChannel',
+        'https://www.youtube.com/@OtherChannel',
+      ]);
+    });
+
+    test('a tab opened in the background asks once it is looked at', async () => {
+      let visibility = 'hidden';
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => visibility,
+      });
+      try {
+        boot();
+        await flush(3);
+        expect(overlay()).not.toBeNull();
+        expect(countRequests()).toHaveLength(0);
+
+        visibility = 'visible';
+        document.dispatchEvent(new Event('visibilitychange'));
+        await flush(4);
+        expect(statText('videos')).toBe('100');
+      } finally {
+        delete document.visibilityState;
+      }
+    });
+
+    test('the interval slider counts minutes', async () => {
+      boot();
+      await flush(3);
+      const slider = document.querySelector('.interval-slider');
+      slider.value = '8';
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      slider.dispatchEvent(new Event('change', { bubbles: true }));
+
+      expect(document.querySelector('.interval-value').textContent).toBe('8 min');
+      expect(window.YouTubeUtils.createVisibilityAwareInterval).toHaveBeenLastCalledWith(
+        expect.any(Function),
+        8 * 60 * 1000
       );
-    });
-
-    test('a second failure inside the cache window serves the last good payload', async () => {
-      jest.useFakeTimers();
-      let healthy = true;
-      installFetch({
-        livecounts: () =>
-          healthy
-            ? { ok: true, status: 200, json: async () => LIVE_COUNTS }
-            : { ok: false, status: 500, json: async () => ({}) },
-      });
-
-      require('../src/stats.js');
-      await jest.advanceTimersByTimeAsync(0);
-      expect(statText('subscribers')).toBe('1234');
-
-      healthy = false;
-      await jest.advanceTimersByTimeAsync(6000);
-      // The retry ladder (1s + 2s + 4s) has to finish before the cache is read.
-      await jest.advanceTimersByTimeAsync(10000);
-
-      // Still the cached payload, not the fallback state.
-      expect(statText('subscribers')).toBe('1234');
-      expect(overlay().querySelector('.views-number').textContent).not.toBe('---');
-    });
-
-    test('a DOM fallback without a subscriber element reports zero subscribers', async () => {
-      jest.useFakeTimers();
-      installFetch({
-        livecounts: () => ({ ok: false, status: 500, json: async () => ({}) }),
-      });
-
-      require('../src/stats.js');
-      await jest.advanceTimersByTimeAsync(0);
-      await jest.advanceTimersByTimeAsync(10000);
-
-      expect(statText('subscribers')).toBe('');
-      expect(overlay().querySelector('.subscribers-number').textContent).toBe('---');
-    });
-
-    test('an unreadable subscriber element is treated as zero', async () => {
-      jest.useFakeTimers();
-      installFetch({
-        livecounts: () => ({ ok: false, status: 500, json: async () => ({}) }),
-      });
-      const sub = document.createElement('yt-formatted-string');
-      sub.id = 'subscriber-count';
-      sub.textContent = 'no digits here';
-      document.body.appendChild(sub);
-
-      require('../src/stats.js');
-      await jest.advanceTimersByTimeAsync(0);
-      await jest.advanceTimersByTimeAsync(10000);
-
-      expect(console.warn).toHaveBeenCalledWith(
-        '[YouTube+][Stats]',
-        'Using fallback stats due to API error'
-      );
+      expect(localStorage.getItem('youtubeEnhancerInterval')).toBe('8000');
     });
   });
 
-  // ─── digit rendering, differences and animation ───────────────────────────
+  // digit rendering, differences and animation
 
   describe('counter rendering over several updates', () => {
-    let frames;
-
-    beforeEach(() => {
-      frames = [];
-      window.requestAnimationFrame = jest.fn(cb => {
-        frames.push(cb);
-        return frames.length;
-      });
-      window.cancelAnimationFrame = jest.fn();
-      window.YouTubeUtils.cleanupManager.registerAnimationFrame = jest.fn(id => id);
-    });
-
-    const runFrames = (time = 0) => {
-      const pending = frames.splice(0, frames.length);
-      for (const cb of pending) {
-        cb(time);
-      }
-    };
-
-    test('a growing counter animates the changed digits and shows the difference', async () => {
+    const viewsAfter = async (before, after) => {
       jest.useFakeTimers();
-      let subscribers = 1234;
+      let viewCountText = before;
       installFetch({
-        livecounts: () => ({
-          ok: true,
-          status: 200,
-          json: async () => ({
-            followerCount: subscribers,
-            bottomOdos: [10, 20],
-          }),
-        }),
+        about: () => answer({ aboutChannelViewModel: { ...ABOUT, viewCountText } }),
       });
-
-      require('../src/stats.js');
+      require('../src/stats-video.js');
+      require('../src/stats-channel.js');
       await jest.advanceTimersByTimeAsync(0);
-      expect(statText('subscribers')).toBe('1234');
-
-      subscribers = 2234;
-      jest.advanceTimersByTime(6000);
+      viewCountText = after;
+      await jest.advanceTimersByTimeAsync(REFRESH_MS);
       intervalCb();
       await jest.advanceTimersByTimeAsync(0);
+      return overlay().querySelector('.views-difference');
+    };
 
-      // The changed digit animates: an incomplete frame re-queues itself.
-      runFrames(0);
-      runFrames(500);
-      runFrames(1000);
-      const difference = overlay().querySelector('.subscribers-difference');
+    test('a growing counter shows the difference for a second', async () => {
+      const difference = await viewsAfter('1,234 views', '2,234 views');
+      expect(statText('views')).toBe('2,234');
       expect(difference.textContent).toBe('+1,000');
       expect(difference.classList.contains('yp-stats-change-positive')).toBe(true);
 
-      // The delta clears itself after a second.
       await jest.advanceTimersByTimeAsync(1000);
       expect(difference.textContent).toBe('');
     });
 
-    test('an unchanged counter renders an empty difference', async () => {
-      jest.useFakeTimers();
-      installFetch({
-        livecounts: () => ({
-          ok: true,
-          status: 200,
-          json: async () => ({ followerCount: 1234, bottomOdos: [10, 20] }),
-        }),
-      });
+    test('a shrinking counter renders a negative difference', async () => {
+      const difference = await viewsAfter('5,000 views', '4,000 views');
+      expect(difference.textContent).toBe('-1,000');
+      expect(difference.classList.contains('yp-stats-change-negative')).toBe(true);
+    });
 
-      require('../src/stats.js');
-      await jest.advanceTimersByTimeAsync(0);
-      jest.advanceTimersByTime(6000);
-      intervalCb();
-      await jest.advanceTimersByTimeAsync(0);
-
-      expect(overlay().querySelector('.subscribers-difference').textContent).toBe('');
+    test.each([
+      ['an unchanged counter', '10 views', '10 views'],
+      ['a counter that grew from zero', 'No views', '7 views'],
+      ['a counter YouTube stopped giving', '10 views', ''],
+    ])('%s renders no difference', async (_name, before, after) => {
+      expect((await viewsAfter(before, after)).textContent).toBe('');
     });
   });
 
-  // ─── channel ID resolution ────────────────────────────────────────────────
-
-  describe('channel ID resolution', () => {
-    const boot = async () => {
-      require('../src/stats.js');
-      await flush(4);
-      expect(overlay()).not.toBeNull();
-    };
-
-    test('the URL channel ID is used when the page has no channel meta tag', async () => {
-      document.querySelector('meta[itemprop="channelId"]')?.remove();
-      mockLocation({
-        href: 'https://www.youtube.com/channel/UCabcdefghij0123456789',
-        hostname: 'www.youtube.com',
-        pathname: '/channel/UCabcdefghij0123456789',
-        search: '',
-      });
-      await boot();
-
-      const calls = fetchSpy.mock.calls.filter(([url]) => String(url).includes('livecounts.io'));
-      expect(calls.length).toBeGreaterThan(0);
-      expect(calls[0][0]).toContain('UCabcdefghij0123456789');
-    });
-
-    test('a ytInitialData channel ID is used when the URL has none', async () => {
-      document.querySelector('meta[itemprop="channelId"]')?.remove();
-      window.ytInitialData = {
-        header: { c4TabbedHeaderRenderer: { channelId: 'UCzzzzzzzzzzzzzzzzzzzzzz' } },
-      };
-      mockLocation({
-        href: 'https://www.youtube.com/@TestChannel',
-        hostname: 'www.youtube.com',
-        pathname: '/@TestChannel',
-        search: '',
-      });
-      await boot();
-
-      const calls = fetchSpy.mock.calls.filter(([url]) => String(url).includes('livecounts.io'));
-      expect(calls[0][0]).toContain('UCzzzzzzzzzzzzzzzzzzzzzz');
-    });
-
-    test('the channel page HTML is the last resort for the channel ID', async () => {
-      jest.useFakeTimers();
-      document.querySelector('meta[itemprop="channelId"]')?.remove();
-      installFetch({
-        page: () => channelHtml({ externalId: 'UCpage0000000000000000' }),
-      });
-
-      require('../src/stats.js');
-      // The DOM poll runs out of attempts, then the page HTML is parsed and
-      // its channel ID is the one used for the counter request.
-      await jest.advanceTimersByTimeAsync(5000);
-
-      const livecountsCalls = fetchSpy.mock.calls.filter(([url]) =>
-        String(url).includes('livecounts.io')
-      );
-      expect(livecountsCalls.length).toBeGreaterThan(0);
-      expect(livecountsCalls[0][0]).toContain('UCpage0000000000000000');
-    });
-
-    test('a channel page without a channel ID warns once and retries', async () => {
-      jest.useFakeTimers();
-      document.querySelector('meta[itemprop="channelId"]')?.remove();
-      installFetch({ page: () => channelHtml({ externalId: null }) });
-      window.YouTubeUtils.logger.warn = jest.fn();
-
-      require('../src/stats.js');
-      await jest.advanceTimersByTimeAsync(2000);
-      expect(window.YouTubeUtils.logger.warn).toHaveBeenCalledWith(
-        '[YouTube+][Stats]',
-        'Skipping overlay update: channel ID is not available yet'
-      );
-      expect(fetchSpy.mock.calls.filter(([u]) => String(u).includes('livecounts'))).toHaveLength(0);
-    });
-  });
-
-  // ─── legacy channel URL shapes and switching channels ─────────────────────
+  // legacy channel URL shapes and switching channels
 
   describe('channel URL shapes', () => {
     test.each([
-      ['/c/LegacyName', 'LegacyName'],
-      ['/user/SomeUser', 'SomeUser'],
+      ['/c/LegacyName', 'c/LegacyName'],
+      ['/user/SomeUser', 'user/SomeUser'],
     ])('%s mounts the overlay for %s', async (pathname, channelName) => {
       mockLocation({
         href: `https://www.youtube.com${pathname}`,
@@ -723,7 +662,8 @@ describe('stats channel branch coverage', () => {
         pathname,
         search: '',
       });
-      require('../src/stats.js');
+      require('../src/stats-video.js');
+      require('../src/stats-channel.js');
       await flush(3);
 
       expect(overlay()).not.toBeNull();
@@ -735,7 +675,8 @@ describe('stats channel branch coverage', () => {
     });
 
     test('switching channels replaces the overlay and restarts the counter timer', async () => {
-      require('../src/stats.js');
+      require('../src/stats-video.js');
+      require('../src/stats-channel.js');
       await flush(3);
       expect(intervalHandles).toHaveLength(1);
 
@@ -760,173 +701,7 @@ describe('stats channel branch coverage', () => {
     });
   });
 
-  // ─── bounded channel-ID cache ─────────────────────────────────────────────
-
-  test('the channel-ID cache is bounded: an evicted channel re-reads the DOM', async () => {
-    const meta = document.querySelector('meta[itemprop="channelId"]');
-    require('../src/stats.js');
-    await flush(2);
-
-    const livecountsCallsFor = name =>
-      fetchSpy.mock.calls.filter(([url]) => String(url).includes(name));
-
-    for (let i = 0; i < 55; i += 1) {
-      meta.content = 'UCcache' + i;
-      mockLocation({
-        href: 'https://www.youtube.com/@Channel' + i,
-        hostname: 'www.youtube.com',
-        pathname: '/@Channel' + i,
-        search: '',
-      });
-      document.dispatchEvent(new Event('yt-navigate-finish'));
-      // eslint-disable-next-line no-await-in-loop
-      await flush(1);
-      expect(livecountsCallsFor('UCcache' + i).length).toBeGreaterThan(0);
-    }
-
-    // The cache holds at most 50 entries, so the first channel was evicted:
-    // revisiting it resolves the ID from the DOM again instead of the cache.
-    meta.content = 'UCcacheRevisited';
-    mockLocation({
-      href: 'https://www.youtube.com/@Channel0',
-      hostname: 'www.youtube.com',
-      pathname: '/@Channel0',
-      search: '',
-    });
-    document.dispatchEvent(new Event('yt-navigate-finish'));
-    await flush(2);
-
-    expect(livecountsCallsFor('UCcacheRevisited').length).toBeGreaterThan(0);
-  });
-  // ─── channel scope without AbortController ───────────────────────────────
-
-  test('the channel page fetch works on a host without AbortController', async () => {
-    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'AbortController');
-    delete globalThis.AbortController;
-    try {
-      require('../src/stats.js');
-      await flush(3);
-
-      const pageCalls = fetchSpy.mock.calls.filter(([url]) =>
-        String(url).includes('youtube.com/@TestChannel')
-      );
-      expect(pageCalls.length).toBeGreaterThan(0);
-      // Without abort support the request carries no signal.
-      expect(pageCalls[0][1].signal).toBeUndefined();
-    } finally {
-      if (descriptor) Object.defineProperty(globalThis, 'AbortController', descriptor);
-    }
-  });
-
-  // ─── SPA URL change inside the channel scope ──────────────────────────────
-
-  test('a channel SPA navigation re-reads the channel info for the new URL', async () => {
-    jest.useFakeTimers();
-    require('../src/stats.js');
-    await jest.advanceTimersByTimeAsync(0);
-
-    mockLocation({
-      href: 'https://www.youtube.com/@SecondChannel',
-      hostname: 'www.youtube.com',
-      pathname: '/@SecondChannel',
-      search: '',
-    });
-    document.dispatchEvent(new Event('yt-navigate-finish'));
-    await jest.advanceTimersByTimeAsync(600);
-
-    expect(fetchSpy.mock.calls.some(([url]) => String(url).includes('@SecondChannel'))).toBe(true);
-  });
-
-  // ─── counter rendering edges ─────────────────────────────────────────────
-
-  describe('counter rendering edges', () => {
-    const bootWithCounters = async (first, second) => {
-      let current = first;
-      installFetch({
-        livecounts: () => ({ ok: true, status: 200, json: async () => current }),
-      });
-      require('../src/stats.js');
-      await jest.advanceTimersByTimeAsync(0);
-      jest.advanceTimersByTime(6000);
-      current = second;
-      intervalCb();
-      await jest.advanceTimersByTimeAsync(0);
-    };
-
-    test('a shrinking counter renders a negative difference', async () => {
-      jest.useFakeTimers();
-      await bootWithCounters(
-        { followerCount: 5000, bottomOdos: [10, 20] },
-        { followerCount: 4000, bottomOdos: [8, 18] }
-      );
-
-      const difference = overlay().querySelector('.subscribers-difference');
-      expect(difference.textContent).toBe('-1,000');
-      expect(difference.classList.contains('yp-stats-change-negative')).toBe(true);
-    });
-
-    test('a counter that grew from zero renders no difference', async () => {
-      jest.useFakeTimers();
-      await bootWithCounters(
-        { followerCount: 0, bottomOdos: [10, 20] },
-        { followerCount: 7, bottomOdos: [10, 20] }
-      );
-
-      expect(overlay().querySelector('.subscribers-difference').textContent).toBe('');
-    });
-
-    test('a shapeless counter payload is treated as a failure', async () => {
-      jest.useFakeTimers();
-      installFetch({
-        livecounts: () => ({ ok: true, status: 200, json: async () => ({}) }),
-      });
-      require('../src/stats.js');
-      await jest.advanceTimersByTimeAsync(10000);
-
-      expect(console.warn).toHaveBeenCalledWith(
-        '[YouTube+][Stats]',
-        'Using fallback stats due to API error'
-      );
-    });
-  });
-
-  // ─── page subscriber text ────────────────────────────────────────────────
-
-  test.each([
-    ['K', '0'],
-    ['2.3K', '2300'],
-    ['1.4B', '1400000000'],
-  ])('a subscriber element reading %s renders %s subscribers', async (text, expected) => {
-    jest.useFakeTimers();
-    installFetch({
-      livecounts: () => ({ ok: false, status: 500, json: async () => ({}) }),
-    });
-    const sub = document.createElement('div');
-    sub.id = 'subscriber-count';
-    sub.textContent = text;
-    document.body.appendChild(sub);
-
-    require('../src/stats.js');
-    await jest.advanceTimersByTimeAsync(10000);
-
-    const rendered = overlay().querySelector('.subscribers-number').textContent.replace(/\D/g, '');
-    expect(rendered === '' ? '0' : rendered).toBe(expected.replace(/\D/g, ''));
-  });
-
-  // ─── channel metadata and banner discovery ───────────────────────────────
-
-  test('a channel page without a title still identifies the channel', async () => {
-    installFetch({
-      page: () => channelHtml({ title: '', externalId: 'UCnotitle0000000000000' }),
-    });
-    require('../src/stats.js');
-    await flush(3);
-
-    expect(overlay()).not.toBeNull();
-    expect(
-      fetchSpy.mock.calls.filter(([url]) => String(url).includes('livecounts')).length
-    ).toBeGreaterThan(0);
-  });
+  // channel metadata and banner discovery
 
   test('an explicit page-header banner is accepted without the sizer', async () => {
     document.getElementById('page-header-banner-sizer').remove();
@@ -935,17 +710,45 @@ describe('stats channel branch coverage', () => {
     banner.getBoundingClientRect = () => ({ width: 900, height: 200, toJSON: () => ({}) });
     document.body.appendChild(banner);
 
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await flush(3);
 
     expect(overlay()).not.toBeNull();
+  });
+
+  test('a video banner gets the counter in the room above the channel name', async () => {
+    // The hidden page of the channel left behind still holds its image banner.
+    const left = document.getElementById('page-header-banner-sizer');
+    left.getBoundingClientRect = () => ({ width: 0, height: 0, toJSON: () => ({}) });
+    const room = document.createElement('div');
+    room.className = 'ytPageHeaderViewModelVideoBannerSpacer';
+    room.getBoundingClientRect = () => ({ width: 1070, height: 326, toJSON: () => ({}) });
+    document.body.appendChild(room);
+
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
+    await flush(4);
+
+    expect(overlay().parentElement).toBe(room);
+    expect(overlay().classList.contains('channel-banner-overlay--video')).toBe(true);
+    expect(statText('views')).toBe('56,789');
+  });
+
+  test('an image banner keeps the counter over its whole surface', async () => {
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
+    await flush(3);
+
+    expect(overlay().classList.contains('channel-banner-overlay--video')).toBe(false);
   });
 
   test('a banner that has not been laid out yet is rejected', async () => {
     const banner = document.getElementById('page-header-banner-sizer');
     banner.getBoundingClientRect = () => ({ width: 0, height: 0, toJSON: () => ({}) });
 
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await flush(3);
 
     expect(overlay()).toBeNull();
@@ -953,14 +756,16 @@ describe('stats channel branch coverage', () => {
 
   test('without a retry scheduler factory no overlay is ensured', async () => {
     window.YouTubeUtils.createRetryScheduler = undefined;
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await flush(3);
 
     expect(overlay()).toBeNull();
   });
 
   test('a stat container without a number column is left untouched', async () => {
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await flush(3);
     const extra = document.createElement('div');
     extra.className = 'channel-stat';
@@ -976,14 +781,14 @@ describe('stats channel branch coverage', () => {
 
   test('updates stop for a detached overlay and for a hidden page', async () => {
     jest.useFakeTimers();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await jest.advanceTimersByTimeAsync(0);
-    const counterCalls = () =>
-      fetchSpy.mock.calls.filter(([url]) => String(url).includes('livecounts.io')).length;
+    const counterCalls = () => countRequests().length;
     const callsBefore = counterCalls();
 
     overlay().remove();
-    jest.advanceTimersByTime(6000);
+    jest.advanceTimersByTime(REFRESH_MS);
     intervalCb();
     await jest.advanceTimersByTimeAsync(0);
     expect(counterCalls()).toBe(callsBefore);
@@ -993,7 +798,7 @@ describe('stats channel branch coverage', () => {
       get: () => 'hidden',
     });
     try {
-      jest.advanceTimersByTime(6000);
+      jest.advanceTimersByTime(REFRESH_MS);
       intervalCb();
       await jest.advanceTimersByTimeAsync(0);
       expect(counterCalls()).toBe(callsBefore);
@@ -1005,38 +810,9 @@ describe('stats channel branch coverage', () => {
     }
   });
 
-  test('a channel ID that appears during the DOM poll is picked up', async () => {
-    jest.useFakeTimers();
-    document.querySelector('meta[itemprop="channelId"]')?.remove();
-    require('../src/stats.js');
-    await jest.advanceTimersByTimeAsync(150);
-
-    const meta = document.createElement('meta');
-    meta.setAttribute('itemprop', 'channelId');
-    meta.content = 'UClate00000000000000000';
-    document.head.appendChild(meta);
-    await jest.advanceTimersByTimeAsync(200);
-
-    expect(
-      fetchSpy.mock.calls.filter(([url]) => String(url).includes('UClate00000000000000000')).length
-    ).toBeGreaterThan(0);
-  });
-
-  test('a ytInitialData metadata channel ID is used when the meta tag is absent', async () => {
-    document.querySelector('meta[itemprop="channelId"]').remove();
-    window.ytInitialData = {
-      metadata: { channelMetadataRenderer: { externalId: 'UCmetadata00000000000000' } },
-    };
-    require('../src/stats.js');
-    await flush(3);
-
-    expect(
-      fetchSpy.mock.calls.filter(([url]) => String(url).includes('UCmetadata00000000000000')).length
-    ).toBeGreaterThan(0);
-  });
-
   test('the settings-modal event without a channel checkbox is inert', () => {
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
 
     expect(() =>
       document.dispatchEvent(new Event('youtube-plus-settings-modal-opened'))
@@ -1044,7 +820,8 @@ describe('stats channel branch coverage', () => {
   });
 
   test('clicking the font list outside an item changes nothing', async () => {
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await flush();
     const list = document.querySelector('.glass-dropdown__list');
     list.style.display = 'block';

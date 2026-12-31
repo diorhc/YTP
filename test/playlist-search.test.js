@@ -6,7 +6,30 @@
  * have been eliminated in favor of genuine facade testing.
  */
 
+/** YouTube's trash icon marks the one removal entry of a row menu. */
+const TRASH =
+  '<svg><path d="M19 3h-4V2a1 1 0 00-1-1h-4a1 1 0 00-1 1v1H5a2 2 0 00-2 2h18Z"></path></svg>';
+
 describe('Playlist Search Module (real)', () => {
+  /** Callbacks of the live observers: jsdom has no layout to observe. */
+  const resized = new Set();
+  beforeAll(() => {
+    window.ResizeObserver = class {
+      constructor(callback) {
+        this.callback = callback;
+      }
+      observe() {
+        resized.add(this.callback);
+      }
+      disconnect() {
+        resized.delete(this.callback);
+      }
+    };
+  });
+  afterAll(() => {
+    delete window.ResizeObserver;
+  });
+
   beforeEach(() => {
     jest.resetModules();
     document.body.innerHTML = '';
@@ -18,6 +41,7 @@ describe('Playlist Search Module (real)', () => {
       configurable: true,
       writable: true,
       value: {
+        exposeTestHooks: global.ytpExposeTestHooks,
         $: jest.fn(sel => document.querySelector(sel)),
         $$: jest.fn(sel => Array.from(document.querySelectorAll(sel))),
         byId: jest.fn(id => document.getElementById(id)),
@@ -28,6 +52,7 @@ describe('Playlist Search Module (real)', () => {
         ),
         loadFeatureEnabled: jest.fn(() => true),
         isYouTubeDomain: jest.fn(() => true),
+        getPageWindow: () => window,
         isWatchRoute: jest.fn(() => window.location.pathname === '/watch'),
         isWatchPage: jest.fn(() => window.location.pathname === '/watch'),
         onDomReady: jest.fn(cb => cb()),
@@ -191,6 +216,42 @@ describe('Playlist Search Module (real)', () => {
     });
   });
 
+  test('the lockup layout of the playlist page is recognised', () => {
+    mockLocation({
+      href: 'https://www.youtube.com/playlist?list=PLtest123',
+      search: '?list=PLtest123',
+      hostname: 'www.youtube.com',
+      pathname: '/playlist',
+    });
+    document.body.innerHTML = `<ytd-browse page-subtype="playlist"><yt-item-section-renderer>
+      <div id="contents"><div><yt-lockup-view-model></yt-lockup-view-model></div></div>
+    </yt-item-section-renderer></ytd-browse>`;
+    expect(window.YouTubePlusPlaylistSearch.getPlaylistContext()).toMatchObject({
+      isPlaylistPage: true,
+      itemsContainer: document.getElementById('contents'),
+      itemSelector: 'yt-lockup-view-model',
+    });
+  });
+
+  test('a playlist of Shorts is recognised by its grid', () => {
+    mockLocation({
+      href: 'https://www.youtube.com/playlist?list=PLtest123',
+      search: '?list=PLtest123',
+      hostname: 'www.youtube.com',
+      pathname: '/playlist',
+    });
+    document.body.innerHTML = `<ytd-browse page-subtype="playlist"><div id="contents">
+      <ytd-rich-grid-renderer><div id="contents" class="grid"><ytd-rich-item-renderer>
+        <ytm-shorts-lockup-view-model-v2></ytm-shorts-lockup-view-model-v2>
+      </ytd-rich-item-renderer></div></ytd-rich-grid-renderer></div></ytd-browse>`;
+    expect(window.YouTubePlusPlaylistSearch.getPlaylistContext()).toMatchObject({
+      isPlaylistPage: true,
+      itemsContainer: document.querySelector('.grid'),
+      itemSelector: 'ytm-shorts-lockup-view-model-v2',
+      itemTagName: 'YTM-SHORTS-LOCKUP-VIEW-MODEL-V2',
+    });
+  });
+
   test('getPlaylistDisplayName falls back to meta title tag', () => {
     const meta = document.createElement('meta');
     meta.name = 'title';
@@ -259,6 +320,55 @@ describe('Playlist Search Module (real)', () => {
       return document.querySelector('.yp-playlist-search-input');
     };
 
+    describe('the delete button', () => {
+      const saved = id => ({
+        actions: [{ onTap: { likeEndpoint: { target: { playlistId: id } } } }],
+      });
+      const shown = async data => {
+        buildPlaylistPageDom();
+        const browse = document.createElement('ytd-browse');
+        browse.data = data;
+        document.body.append(browse);
+        browse.append(document.querySelector('ytd-playlist-video-list-renderer'));
+        await loadUiFeature();
+        return Boolean(document.querySelector('.yp-playlist-delete-toggle'));
+      };
+      afterEach(() => {
+        delete window.ytcfg;
+      });
+
+      test('is not offered on a playlist that can be saved: it is someone else’s', async () => {
+        expect(await shown({ header: saved('PLui') })).toBe(false);
+        expect(document.querySelector('.yp-playlist-search-input')).not.toBeNull();
+      });
+
+      test('is not offered signed out or on an endless mix', async () => {
+        window.ytcfg = { get: key => (key === 'LOGGED_IN' ? false : undefined) };
+        expect(await shown({})).toBe(false);
+        delete window.ytcfg;
+        document.body.innerHTML = '';
+        expect(await shown({ isInfinite: true })).toBe(false);
+      });
+
+      test('stays on the user’s own playlist and when the page data says nothing', async () => {
+        expect(await shown({ header: { editableDetails: {} }, contents: saved('PLother') })).toBe(
+          true
+        );
+        document.body.innerHTML = '';
+        expect(await shown(undefined)).toBe(true);
+      });
+    });
+
+    test('the bar follows the list when its width changes without a window resize', async () => {
+      buildPlaylistPageDom();
+      await loadUiFeature();
+      const bar = document.querySelector('.yp-playlist-search');
+      const slot = bar.previousElementSibling;
+      slot.getBoundingClientRect = () => ({ top: 96, left: 436, right: 1520, width: 1084 });
+      for (const callback of resized) callback();
+      expect([bar.style.left, bar.style.width]).toEqual(['436px', '1084px']);
+    });
+
     test('the bar builds on /playlist, anchors to the panel and filters items', async () => {
       buildPlaylistPageDom();
       const input = await loadUiFeature();
@@ -268,6 +378,15 @@ describe('Playlist Search Module (real)', () => {
       // jsdom rects are zero: no scrollable ancestor, so the fixed-anchored
       // branch positions the bar next to the panel.
       expect(bar.style.position).toBe('fixed');
+      expect(bar.style.background).toBe('');
+      const contents = /** @type {HTMLElement} */ (document.getElementById('contents'));
+      expect(contents.contains(bar)).toBe(false);
+      expect(bar.nextElementSibling).toBe(contents);
+      // The bar's own slot keeps the first row uncovered.
+      expect(/** @type {HTMLElement} */ (bar.previousElementSibling).style.height).toBe('0px');
+      expect(
+        Array.from(contents.children).every(c => c.tagName === 'YTD-PLAYLIST-VIDEO-RENDERER')
+      ).toBe(true);
 
       // focus/blur delegation toggles the visual state
       input.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
@@ -368,6 +487,169 @@ describe('Playlist Search Module (real)', () => {
       expect(input).toBeTruthy();
       const bar = /** @type {HTMLElement} */ (document.querySelector('.yp-playlist-search'));
       expect(bar.style.position).toBe('sticky');
+      expect(bar.style.zIndex).toBe('');
+      // The surface comes from the stylesheet: an inline background would
+      // override it and let rows scrolling under the sticky bar show through.
+      expect(bar.style.background).toBe('');
+      expect(bar.style.getPropertyValue('backdrop-filter')).toBe('');
+    });
+
+    test('mounts before #items on realistic /watch Queue DOM and keeps #items pure and deleteBar hidden', async () => {
+      mockLocation({
+        href: 'https://www.youtube.com/watch?v=abc',
+        search: '?v=abc',
+        hostname: 'www.youtube.com',
+        pathname: '/watch',
+      });
+      const panel = /** @type {any} */ (document.createElement('ytd-playlist-panel-renderer'));
+      panel.data = { playlistId: 'TLPQqueue999' };
+      const container = document.createElement('div');
+      container.id = 'container';
+      const header = document.createElement('div');
+      header.className = 'header';
+      const items = document.createElement('div');
+      items.id = 'items';
+      for (let i = 0; i < 2; i++) {
+        const video = document.createElement('ytd-playlist-panel-video-renderer');
+        video.setAttribute('video-id', `vid-q-${i}`);
+        const title = document.createElement('div');
+        title.id = 'video-title';
+        title.textContent = `Queue item ${i}`;
+        video.appendChild(title);
+        items.appendChild(video);
+      }
+      container.append(header, items);
+      panel.appendChild(container);
+      document.body.appendChild(panel);
+
+      const input = await loadUiFeature();
+      expect(input).toBeTruthy();
+
+      const bar = /** @type {HTMLElement} */ (document.querySelector('.yp-playlist-search'));
+      expect(bar.parentElement).toBe(container);
+      expect(bar.nextElementSibling).toBe(items);
+      expect(items.contains(bar)).toBe(false);
+      expect(
+        Array.from(items.children).every(c => c.tagName === 'YTD-PLAYLIST-PANEL-VIDEO-RENDERER')
+      ).toBe(true);
+      expect(bar.style.zIndex).toBe('');
+
+      const deleteBar = /** @type {HTMLElement} */ (
+        document.querySelector('.yp-playlist-delete-bar')
+      );
+      const toggleBtn = /** @type {HTMLElement} */ (
+        document.querySelector('.yp-playlist-delete-toggle')
+      );
+      expect(deleteBar.hidden).toBe(true);
+      toggleBtn.click();
+      expect(deleteBar.hidden).toBe(false);
+      expect(deleteBar.classList.contains('is-visible')).toBe(true);
+      toggleBtn.click();
+      expect(deleteBar.hidden).toBe(true);
+      expect(deleteBar.classList.contains('is-visible')).toBe(false);
+    });
+
+    test('falls back to panel root when #items container is absent', async () => {
+      mockLocation({
+        href: 'https://www.youtube.com/watch?v=abc&list=PLempty',
+        search: '?v=abc&list=PLempty',
+        hostname: 'www.youtube.com',
+        pathname: '/watch',
+      });
+      const panel = document.createElement('ytd-playlist-panel-renderer');
+      document.body.appendChild(panel);
+
+      const input = await loadUiFeature();
+      expect(input).toBeTruthy();
+      const bar = /** @type {HTMLElement} */ (document.querySelector('.yp-playlist-search'));
+      expect(bar.parentElement).toBe(panel);
+    });
+
+    test('prepends before first child when #items is absent on non-empty panel', async () => {
+      mockLocation({
+        href: 'https://www.youtube.com/watch?v=abc&list=PLnoitems',
+        search: '?v=abc&list=PLnoitems',
+        hostname: 'www.youtube.com',
+        pathname: '/watch',
+      });
+      const panel = document.createElement('ytd-playlist-panel-renderer');
+      const header = document.createElement('div');
+      header.className = 'header';
+      panel.appendChild(header);
+      document.body.appendChild(panel);
+
+      const input = await loadUiFeature();
+      expect(input).toBeTruthy();
+      const bar = /** @type {HTMLElement} */ (document.querySelector('.yp-playlist-search'));
+      expect(bar.parentElement).toBe(panel);
+      expect(bar.nextElementSibling).toBe(header);
+    });
+
+    test('a queue added mid-video (no list= in the URL) still gets the bar', async () => {
+      // "Add to queue" on a watch page renders the panel without a navigation
+      // and before the URL gains `list=`; the panel's data carries the id.
+      mockLocation({
+        href: 'https://www.youtube.com/watch?v=abc',
+        search: '?v=abc',
+        hostname: 'www.youtube.com',
+        pathname: '/watch',
+      });
+      expect(await loadUiFeature()).toBeNull();
+
+      const panel = /** @type {any} */ (document.createElement('ytd-playlist-panel-renderer'));
+      panel.data = { playlistId: 'TLPQqueue123' };
+      const items = document.createElement('div');
+      items.id = 'items';
+      panel.appendChild(items);
+      document.body.appendChild(panel);
+      const video = document.createElement('ytd-playlist-panel-video-renderer');
+      video.setAttribute('video-id', 'vid-q');
+      const title = document.createElement('div');
+      title.id = 'video-title';
+      title.textContent = 'Queued video';
+      video.appendChild(title);
+      items.appendChild(video);
+
+      expect(window.YouTubePlusPlaylistSearch.getCurrentPlaylistId()).toBe('TLPQqueue123');
+      // Panel mutation -> 250 ms rebuild debounce -> build.
+      await wait(600);
+      expect(panel.querySelector('.yp-playlist-search-input')).not.toBeNull();
+    });
+
+    test('the stylesheet gives the sticky bar the material surface and collapse/hidden rules', () => {
+      const css = require('../styles/bundles.json')['playlist-delete'];
+      const rule = css.match(/\.yp-playlist-search\{([^}]*)\}/)?.[1] || '';
+      expect(rule).toMatch(/background:\s*var\(--yp-mat-bg\)/);
+      expect(rule).toMatch(/backdrop-filter:\s*var\(--yp-mat-blur\)/);
+      expect(rule).toMatch(/flex-shrink:\s*0/);
+      expect(css).toMatch(
+        /ytd-playlist-panel-renderer\[collapsed\] \.yp-playlist-search\{[^}]*display:\s*none/
+      );
+      expect(css).toMatch(/\.yp-playlist-delete-bar\[hidden\]\{[^}]*display:\s*none/);
+    });
+
+    test('the delete controls use defined theme tokens, not YouTube --yt-spec vars', () => {
+      // YouTube no longer defines --yt-spec-*; with one of them the trash
+      // icon inherited black and vanished on the dark panel.
+      const css = require('../styles/bundles.json')['playlist-delete'];
+      expect(css).not.toMatch(/var\(--yt-spec-/);
+      const toggle = css.match(/\.yp-playlist-delete-toggle\{([^}]*)\}/)?.[1] || '';
+      expect(toggle).toMatch(/color:\s*var\(--yp-text-2\)/);
+    });
+
+    test('the field and trash button are flat, and the header shares the material', () => {
+      const css = require('../styles/bundles.json')['playlist-delete'];
+      const rule = sel =>
+        css.match(new RegExp(`(?:^|\\})${sel.replace(/[.]/g, '\\.')}\\{([^}]*)\\}`))?.[1] || '';
+      expect(rule('.yp-playlist-search-input')).toMatch(/border:\s*0/);
+      expect(rule('.yp-playlist-search-input')).toMatch(/background:\s*transparent/);
+      expect(rule('.yp-playlist-delete-toggle')).toMatch(/border:\s*0/);
+      const header = rule('ytd-playlist-panel-renderer .header.ytd-playlist-panel-renderer');
+      const bar = rule('.yp-playlist-search');
+      for (const decl of ['background: var(--yp-mat-bg)', 'backdrop-filter: var(--yp-mat-blur)']) {
+        expect(header).toContain(decl);
+        expect(bar).toContain(decl);
+      }
     });
 
     test('the bar mounts with scrollable ancestor and empty items container', async () => {
@@ -431,7 +713,7 @@ describe('Playlist Search Module (real)', () => {
     function buildPopup(text, clickHandler) {
       const popup = document.createElement('ytd-menu-popup-renderer');
       const option = document.createElement('ytd-menu-service-item-renderer');
-      option.textContent = text;
+      option.innerHTML = `${/playlist/.test(text) ? TRASH : ''}${text}`;
       option.addEventListener('click', clickHandler || jest.fn());
       popup.appendChild(option);
       document.body.appendChild(popup);
@@ -466,7 +748,7 @@ describe('Playlist Search Module (real)', () => {
       menuBtn.addEventListener('click', () => {
         const popup = document.createElement('ytd-menu-popup-renderer');
         const option = document.createElement('ytd-menu-service-item-renderer');
-        option.textContent = 'Remove from playlist';
+        option.innerHTML = `${TRASH}Remove from playlist`;
         option.addEventListener('click', () => {
           removeClicks.push(1);
           item.remove();
@@ -506,6 +788,34 @@ describe('Playlist Search Module (real)', () => {
       expect(confirmSpy).not.toHaveBeenCalled();
       // Declining the dialog never clicks any Remove menu action.
       expect(removeClicks).toEqual([]);
+    });
+
+    test('a queue row named only by its link passes the identity check', async () => {
+      const api = window.YouTubePlusPlaylistSearch;
+      const { item } = buildItem();
+      item.removeAttribute('video-id');
+      const link = document.createElement('a');
+      link.href = '/watch?v=aircAruvnKk&list=PLtest';
+      item.appendChild(link);
+      setTimeout(() => buildPopup('Remove from playlist', () => item.remove()), 50);
+      const token = { item, videoId: 'aircAruvnKk', itemsRoot: document.body };
+      await expect(api.removeItemViaMenu(item, { token })).resolves.toMatchObject({
+        clicked: true,
+      });
+    });
+
+    test('a row recycled for another video is never clicked', async () => {
+      const api = window.YouTubePlusPlaylistSearch;
+      const { item, menuBtn } = buildItem();
+      const opened = jest.fn();
+      menuBtn.addEventListener('click', opened);
+      item.removeAttribute('video-id');
+      const link = document.createElement('a');
+      link.href = '/watch?v=otherVideo1&list=PLtest';
+      item.appendChild(link);
+      const token = { item, videoId: 'aircAruvnKk', itemsRoot: document.body };
+      await api.removeItemViaMenu(item, { token });
+      expect(opened).not.toHaveBeenCalled();
     });
 
     test('resolves unconfirmed when our popup removes the item (fast path)', async () => {
@@ -610,7 +920,7 @@ describe('Playlist Search Module (real)', () => {
           item.remove();
         });
         const correct = document.createElement('ytd-menu-service-item-renderer');
-        correct.textContent = 'Remove from playlist';
+        correct.innerHTML = `${TRASH}Remove from playlist`;
         correct.addEventListener('click', () => {
           correctClicks++;
           item.remove();
@@ -626,6 +936,190 @@ describe('Playlist Search Module (real)', () => {
       expect(wrongClicks).toBe(0);
       expect(correctClicks).toBe(1);
     });
+
+    test('the bar and the checkboxes stay clear of the side panel', async () => {
+      mockLocation({
+        href: 'https://www.youtube.com/playlist?list=LL',
+        search: '?list=LL',
+        hostname: 'www.youtube.com',
+        pathname: '/playlist',
+      });
+      document.body.innerHTML = `<ytd-browse page-subtype="playlist">
+        <yt-page-header-renderer class="unused"></yt-page-header-renderer>
+        <ytd-playlist-header-renderer></ytd-playlist-header-renderer>
+        <yt-item-section-renderer><div id="contents"><div><yt-lockup-view-model>
+          <a href="/watch?v=videoAAAAAA"></a><h3>A</h3></yt-lockup-view-model></div></div>
+        </yt-item-section-renderer></ytd-browse>`;
+      const side = document.querySelector('ytd-playlist-header-renderer');
+      jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function () {
+        if (this.className === 'unused') return { left: 0, right: 0, width: 0, top: 0 };
+        return this === side
+          ? { left: 96, right: 456, width: 360, top: 70 }
+          : { left: 436, right: 1436, width: 1000, top: 200 };
+      });
+      try {
+        jest.resetModules();
+        window.YouTubeUtils.renderTemplateClone = jest.fn();
+        delete window.YouTubePlusPlaylistSearch;
+        loadFeature();
+        await new Promise(r => setTimeout(r, 200));
+        const bar = document.querySelector('.yp-playlist-search');
+        expect(bar.style.left).toBe('456px');
+        expect(bar.style.width).toBe('980px');
+        const rows = document.querySelector('#contents');
+        expect(rows.style.getPropertyValue('--yp-row-inset')).toBe('20px');
+      } finally {
+        jest.restoreAllMocks();
+      }
+    });
+
+    test('rows that load later are filtered and get a checkbox, the selection stays', async () => {
+      mockLocation({
+        href: 'https://www.youtube.com/playlist?list=LL',
+        search: '?list=LL',
+        hostname: 'www.youtube.com',
+        pathname: '/playlist',
+      });
+      const row = (id, title) =>
+        `<div><yt-lockup-view-model><a href="/watch?v=${id}"></a><h3>${title}</h3></yt-lockup-view-model></div>`;
+      document.body.innerHTML = `<ytd-browse page-subtype="playlist"><yt-item-section-renderer>
+        <div id="contents">${row('videoAAAAAA', 'summer')}</div></yt-item-section-renderer></ytd-browse>`;
+      // The real throttle drops what arrives in its quiet period.
+      window.YouTubeUtils.throttle = fn => {
+        let quiet = false;
+        return (...args) => {
+          if (quiet) return;
+          quiet = true;
+          setTimeout(() => (quiet = false), 300);
+          fn(...args);
+        };
+      };
+      jest.resetModules();
+      window.YouTubeUtils.renderTemplateClone = jest.fn();
+      delete window.YouTubePlusPlaylistSearch;
+      loadFeature();
+      await new Promise(r => setTimeout(r, 20));
+      const contents = document.querySelector('#contents');
+      document.querySelector('.yp-playlist-delete-toggle').click();
+      document.querySelector('.yp-playlist-item-checkbox').click();
+      const input = document.querySelector('.yp-playlist-search-input');
+      input.value = 'summer';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+
+      for (const [id, title] of [
+        ['videoBBBBBB', 'winter'],
+        ['videoCCCCCC', 'late summer'],
+      ]) {
+        contents.insertAdjacentHTML('beforeend', row(id, title));
+        await new Promise(r => setTimeout(r, 100));
+      }
+      await new Promise(r => setTimeout(r, 300));
+      expect([...contents.children].map(el => el.style.display)).toEqual(['', 'none', '']);
+      const boxes = [...contents.querySelectorAll('.yp-playlist-item-checkbox')];
+      expect(boxes.map(box => box.checked)).toEqual([true, false, false]);
+    });
+
+    test('two trash entries in one menu are ambiguous: neither is clicked', async () => {
+      const { item } = buildItem();
+      const clicked = jest.fn();
+      setTimeout(() => {
+        const { popup } = buildPopup('Remove from playlist', clicked);
+        popup.append(popup.firstChild.cloneNode(true));
+        popup.addEventListener('click', clicked);
+      }, 20);
+      await expect(window.YouTubePlusPlaylistSearch.removeItemViaMenu(item)).resolves.toMatchObject(
+        {
+          status: 'unknown',
+          clicked: false,
+        }
+      );
+      expect(clicked).not.toHaveBeenCalled();
+    });
+
+    /**
+     * The view-model list: rows wrapped in plain divs, a sheet that renders its
+     * entries late, and row elements reused for the videos that remain.
+     */
+    test.each([
+      [
+        'yt-lockup-view-model',
+        'yt-item-section-renderer',
+        '/watch?v=',
+        'ytLockupMetadataViewModelMenuButton',
+      ],
+      [
+        'ytm-shorts-lockup-view-model-v2',
+        'ytd-rich-grid-renderer',
+        '/shorts/',
+        'shortsLockupViewModelHostOutsideMetadataMenu',
+      ],
+    ])(
+      'selected %s rows are removed while their elements are reused',
+      async (tag, panelTag, href, menuClass) => {
+        mockLocation({
+          href: 'https://www.youtube.com/playlist?list=LL',
+          search: '?list=LL',
+          hostname: 'www.youtube.com',
+          pathname: '/playlist',
+        });
+        let videos = ['videoAAAAAA', 'videoBBBBBB', 'videoCCCCCC', 'videoDDDDDD'];
+        const removed = [];
+        const browse = document.createElement('ytd-browse');
+        browse.setAttribute('page-subtype', 'playlist');
+        browse.innerHTML = `<${panelTag}><div id="contents"></div></${panelTag}>`;
+        document.body.append(browse);
+        const contents = browse.querySelector('#contents');
+        const dropdown = document.createElement('tp-yt-iron-dropdown');
+        dropdown.style.display = 'none';
+        document.body.append(dropdown);
+        videos.forEach((_, index) => {
+          const wrapper = document.createElement('div');
+          wrapper.innerHTML = `<${tag}><a></a><h3></h3><div class="${menuClass}"><button aria-label="More actions"></button></div></${tag}>`;
+          contents.append(wrapper);
+          wrapper.querySelector('button').addEventListener('click', () => {
+            dropdown.replaceChildren();
+            dropdown.style.display = 'block';
+            setTimeout(() => {
+              dropdown.innerHTML = `<yt-list-item-view-model><button role="menuitem">Share</button></yt-list-item-view-model>
+              <yt-list-item-view-model>${TRASH}<button role="menuitem">Remove from Liked videos</button></yt-list-item-view-model>`;
+              dropdown.lastElementChild.querySelector('button').addEventListener('click', () => {
+                removed.push(videos[index]);
+                videos = videos.filter((_id, i) => i !== index);
+                dropdown.style.display = 'none';
+                render();
+              });
+            }, 60);
+          });
+        });
+        const render = () => {
+          while (contents.children.length > videos.length) contents.lastElementChild.remove();
+          videos.forEach((id, i) => {
+            contents.children[i].querySelector('a').setAttribute('href', href + id);
+            contents.children[i].querySelector('h3').textContent = id;
+          });
+        };
+        render();
+
+        jest.resetModules();
+        window.YouTubeUtils.renderTemplateClone = jest.fn((el, html) => {
+          el.innerHTML = html;
+        });
+        delete window.YouTubePlusPlaylistSearch;
+        loadFeature();
+        await new Promise(r => setTimeout(r, 20));
+        document.querySelector('.yp-playlist-delete-toggle').click();
+        const boxes = document.querySelectorAll('.yp-playlist-item-checkbox');
+        expect(boxes).toHaveLength(4);
+        for (const box of [boxes[0], boxes[2]]) {
+          box.checked = true;
+          box.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        document.querySelector('.yp-playlist-delete-selected').click();
+        await new Promise(r => setTimeout(r, 2600));
+        expect(removed).toEqual(['videoAAAAAA', 'videoCCCCCC']);
+        expect(videos).toEqual(['videoBBBBBB', 'videoDDDDDD']);
+      }
+    );
 
     test('N11: a virtualization-churned renderer is never claimed as removed', async () => {
       const api = window.YouTubePlusPlaylistSearch;
@@ -665,7 +1159,7 @@ describe('Playlist Search Module (real)', () => {
 
         const pending = api.removeItemViaMenu(item);
         await jest.advanceTimersByTimeAsync(50); // popup appears
-        await jest.advanceTimersByTimeAsync(100); // poll opens it, click sent
+        await jest.advanceTimersByTimeAsync(200); // two polls agree, click sent
         await jest.advanceTimersByTimeAsync(1800); // detach just before the deadline
         await jest.advanceTimersByTimeAsync(300); // deadline expires unsettled
 
@@ -707,9 +1201,8 @@ describe('Playlist Search Module (real)', () => {
         setTimeout(() => {
           const popup = document.createElement('ytd-menu-popup-renderer');
           const option = document.createElement('ytd-menu-service-item-renderer');
-          // The action can also be identified via aria-label alone.
-          option.setAttribute('aria-label', 'Remove from playlist');
-          option.textContent = 'Удалить';
+          // The label is the page's language plus the playlist's own name.
+          option.innerHTML = `${TRASH}Удалить из плейлиста «Музыка позже»`;
           option.addEventListener('click', () => correctClicks++);
           popup.appendChild(option);
           document.body.appendChild(popup);
@@ -720,7 +1213,7 @@ describe('Playlist Search Module (real)', () => {
         await jest.advanceTimersByTimeAsync(100); // poll opens it, click sent
         await jest.advanceTimersByTimeAsync(2100); // deadline: item stays attached
 
-        // The exact action is matched by aria-label alone and clicked; nothing
+        // The action is found by its icon whatever the label says; nothing
         // removes the item (no handler), so the honest outcome is not_removed.
         await expect(pending).resolves.toMatchObject({
           status: 'not_removed',
@@ -762,7 +1255,7 @@ describe('Playlist Search Module (real)', () => {
         menuBtn.addEventListener('click', () => {
           const popup = document.createElement('ytd-menu-popup-renderer');
           const option = document.createElement('ytd-menu-service-item-renderer');
-          option.textContent = 'Remove from playlist';
+          option.innerHTML = `${TRASH}Remove from playlist`;
           option.addEventListener('click', () => {
             removeClicks.push(i);
             item.remove();
@@ -855,7 +1348,7 @@ describe('Playlist Search Module (real)', () => {
         menuBtn.addEventListener('click', () => {
           const popup = document.createElement('ytd-menu-popup-renderer');
           const option = document.createElement('ytd-menu-service-item-renderer');
-          option.textContent = 'Remove from playlist';
+          option.innerHTML = `${TRASH}Remove from playlist`;
           option.addEventListener('click', () => {
             removeClicks.push({ i, videoAtClick: item.getAttribute('video-id') });
             if (i === 0 && !recycleDuringPopupWait) {
@@ -954,7 +1447,7 @@ describe('Playlist Search Module (real)', () => {
         menuBtn.addEventListener('click', () => {
           const popup = document.createElement('ytd-menu-popup-renderer');
           const option = document.createElement('ytd-menu-service-item-renderer');
-          option.textContent = 'Remove from playlist';
+          option.innerHTML = `${TRASH}Remove from playlist`;
           option.addEventListener('click', () => {
             removeClicks.push({ i, videoAtClick: item.getAttribute('video-id') });
             item.remove();
@@ -1017,7 +1510,7 @@ describe('Playlist Search Module (real)', () => {
       menuBtn.addEventListener('click', () => {
         const popup = document.createElement('ytd-menu-popup-renderer');
         const option = document.createElement('ytd-menu-service-item-renderer');
-        option.textContent = 'Remove from playlist';
+        option.innerHTML = `${TRASH}Remove from playlist`;
         option.addEventListener('click', () => {
           removeClicks.push(0);
           item.remove();

@@ -18,10 +18,19 @@
  *   9. Silent catch blocks -> must observe via logSuppressed / logger
  *  10. Slop words in comments of `src/` and `types/` (blocking; `--report`)
  *  11. Duplicate helper declarations outside canonical owner file (ratchet)
+ *  12. YouTube SPA lifecycle events outside the navigation source (utils.js)
+ *      and the Tabview core (basic.js)
+ *  13. Global keydown listeners outside the shared hotkey dispatcher
+ *  14. Pre-3.0 storage key names outside migrations.js / settings-store.js
+ *  15. Translation interpolated into HTML without escaping
+ *  16. Top-level `function` declarations outside the module IIFE
+ *  17. Emoji or text-glyph icons in src/ strings, styles/ `content:` and
+ *      locale values (SVG icons only)
  */
 
 const fs = require('fs');
 const path = require('path');
+const { loadLegacyKeys, findUsages } = require('./check-legacy-keys');
 
 const ROOT = process.cwd();
 const SRC_DIR = path.join(ROOT, 'src');
@@ -36,6 +45,13 @@ const CANONICAL_HELPER_OWNERS = {
   registerListenerSafe: 'src/utils.js',
   positionDropdown: 'src/feature-registry.js',
 };
+
+/** Pre-3.0 storage key inventory, read once from migrations.js. @type {{ name: string, pattern: string }[] | null} */
+let legacyKeys = null;
+function getLegacyKeys() {
+  if (!legacyKeys) legacyKeys = loadLegacyKeys();
+  return legacyKeys;
+}
 
 if (!fs.existsSync(SRC_DIR)) {
   console.error(`Source directory not found: ${SRC_DIR}`);
@@ -65,6 +81,52 @@ walk(SRC_DIR);
 const violations = [];
 
 /**
+ * Checks whether the statement text represents a sanctioned lazy delegation proxy
+ * to YouTubeSafeDOM.<sameName> (with fallback escaping but no HTML parsing).
+ *
+ * The exception holds only in the owner module (`src/utils.js`). The same wrapper
+ * in any other file is an own implementation: a local copy can silently bypass the
+ * shared sanitizer, which is exactly what the duplicate rule exists to catch.
+ *
+ * @param {string} stmtText
+ * @param {string} helperName
+ * @param {string} [rel] Repo-relative path of the analyzed file
+ * @returns {boolean}
+ */
+function isSafeDOMDelegationProxy(stmtText, helperName, rel) {
+  const canonicalName = /^escapehtml$/i.test(helperName) ? 'escapeHTML' : helperName;
+  if (canonicalName !== 'escapeHTML' && canonicalName !== 'sanitizeHTML') {
+    return false;
+  }
+  const normalizedRel = String(rel || '').replace(/\\/g, '/');
+  if (normalizedRel !== 'src/utils.js' && !normalizedRel.endsWith('/src/utils.js')) {
+    return false;
+  }
+  // Must not perform HTML parsing (DOMParser, innerHTML, createElement, etc.)
+  if (
+    /DOMParser|innerHTML|outerHTML|document\.createElement|createRange|DOMPurify/i.test(stmtText)
+  ) {
+    return false;
+  }
+  // Must delegate to window.YouTubeSafeDOM.<sameName>
+  const safeDomCallPattern = new RegExp(
+    `(?:window\\.)?YouTubeSafeDOM(?:\\?\\.)?\\s*\\.?\\s*${canonicalName}\\b`,
+    'i'
+  );
+  const domVarMatch = stmtText.match(
+    /(?:const|let|var)\s+(\w+)\s*=\s*(?:window\.)?YouTubeSafeDOM\b/
+  );
+  const domVarCallPattern = domVarMatch
+    ? new RegExp(`\\b${domVarMatch[1]}(?:\\?\\.)?\\s*\\.?\\s*${canonicalName}\\b`, 'i')
+    : null;
+
+  return (
+    safeDomCallPattern.test(stmtText) ||
+    (domVarCallPattern !== null && domVarCallPattern.test(stmtText))
+  );
+}
+
+/**
  * Checks whether a declaration line (and any immediate continuation lines)
  * defines its own function implementation (function body or arrow wrapper)
  * rather than a direct reference or alias to the owner.
@@ -72,23 +134,68 @@ const violations = [];
  * @param {string[]} lines
  * @param {number} i
  * @param {string} helperName
+ * @param {string} [rel] Repo-relative path of the analyzed file
  * @returns {boolean}
  */
-function isOwnImplementation(lines, i, helperName) {
+function isOwnImplementation(lines, i, helperName, rel) {
   const line = lines[i];
-  if (new RegExp(`^\\s*function\\s+${helperName}\\b`).test(line)) {
-    return true;
-  }
   let stmtText = '';
-  for (let j = i; j < Math.min(lines.length, i + 8); j++) {
-    stmtText += ` ${lines[j]}`;
-    if (lines[j].includes(';')) break;
+  let braceDepth = 0;
+  let seenBrace = false;
+  for (let j = i; j < Math.min(lines.length, i + 35); j++) {
+    const rawLine = lines[j];
+    const cleanLine = rawLine.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+    stmtText += ` ${cleanLine}`;
+    for (const ch of cleanLine) {
+      if (ch === '{') {
+        braceDepth++;
+        seenBrace = true;
+      } else if (ch === '}') {
+        braceDepth--;
+      }
+    }
+    if (seenBrace && braceDepth <= 0) break;
+    if (!seenBrace && cleanLine.includes(';')) break;
   }
-  const stripped = stmtText.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
-  const assignMatch = stripped.match(new RegExp(`\\b${helperName}\\s*=\\s*([\\s\\S]*)`));
-  if (!assignMatch) return false;
-  const rhs = assignMatch[1].trim();
-  return /=>|\bfunction\b/.test(rhs);
+
+  const isFuncDecl = new RegExp(`^\\s*function\\s+${helperName}\\b`, 'i').test(line);
+  if (!isFuncDecl) {
+    const assignMatch = stmtText.match(new RegExp(`\\b${helperName}\\s*=\\s*([\\s\\S]*)`, 'i'));
+    if (!assignMatch) return false;
+    const rhs = assignMatch[1].trim();
+    if (!/=>|\bfunction\b/.test(rhs)) return false;
+  }
+
+  // A lazy delegation proxy that only forwards to window.YouTubeSafeDOM.<sameName>
+  // (with optional fallback escaping but no HTML parsing) is not an own implementation,
+  // but only inside its owner module.
+  if (isSafeDOMDelegationProxy(stmtText, helperName, rel)) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Lines between the `@motion-core` markers in src/styles.js. The engine is
+ * page-realm text: there is no CleanupManager in the page context, and its
+ * factory must stay a top-level declaration for the tabview inlining.
+ * @param {string[]} lines
+ * @returns {(index: number) => boolean}
+ */
+function motionCoreLines(lines) {
+  /** @type {Array<[number, number]>} */
+  const ranges = [];
+  let start = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const text = lines[i].trim();
+    if (text === '// @motion-core:start') start = i;
+    else if (start !== -1 && text === '// @motion-core:end') {
+      ranges.push([start, i]);
+      start = -1;
+    }
+  }
+  return index => ranges.some(([from, to]) => index >= from && index <= to);
 }
 
 /**
@@ -102,6 +209,7 @@ function isOwnImplementation(lines, i, helperName) {
 function analyzeLines(rel, lines) {
   /** @type {{ file?: string, line: number, rule: string, message: string }[]} */
   const fileViolations = [];
+  const inMotionCore = motionCoreLines(lines);
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -234,10 +342,13 @@ function analyzeLines(rel, lines) {
     // Rule 8: Direct event/observer/timer registration outside CleanupManager.
     // Allowlist: cleanup-manager.js (owns registration), event-delegation.js
     // (delegation core), utils.js (boot-layer registerListenerSafe wrapper).
+    // The @motion-core block in styles.js is page-realm engine text: it owns
+    // its listeners through `destroy()` because the page context has no
+    // CleanupManager. The rest of styles.js is checked as usual.
     // A line whose raw call is wrapped in the matching register* call on the
     // same or previous line (the standard migration shape) is compliant.
     const CLEANUP_ALLOWLIST = ['cleanup-manager.js', 'event-delegation.js', 'utils.js'];
-    if (!CLEANUP_ALLOWLIST.includes(base)) {
+    if (!CLEANUP_ALLOWLIST.includes(base) && !inMotionCore(i)) {
       const context = `${lines[i - 1] || ''} ${line} ${lines[i + 1] || ''}`;
       const hasRegister =
         /(?:_register|_?cm\??\.register|register)(?:Listener|Observer|Interval|Timeout|AnimationFrame)\s*(?:\??\.)?\(/.test(
@@ -316,17 +427,21 @@ function analyzeLines(rel, lines) {
 
     // Rule 11: Duplicate helper declaration outside canonical owner file
     const dupMatch = line.match(
-      /(?:function\s+|const\s+|let\s+|var\s+)(logS|escapeHTML|sanitizeHTML|getVideoId|getCurrentVideoId|registerListenerSafe|positionDropdown)\b/
+      /(?:function\s+|const\s+|let\s+|var\s+)(logS|[eE][sS][cC][aA][pP][eE][hH][tT][mM][lL]|sanitizeHTML|getVideoId|getCurrentVideoId|registerListenerSafe|positionDropdown)\b/
     );
     if (dupMatch) {
-      const helperName = /** @type {keyof typeof CANONICAL_HELPER_OWNERS} */ (dupMatch[1]);
+      const declaredName = dupMatch[1];
+      // `escapeHtml` is the same helper spelled with a lower-case H.
+      const helperName = /** @type {keyof typeof CANONICAL_HELPER_OWNERS} */ (
+        /^escapehtml$/i.test(declaredName) ? 'escapeHTML' : declaredName
+      );
       const canonicalOwner = CANONICAL_HELPER_OWNERS[helperName];
       const normalizedRel = rel.replace(/\\/g, '/');
       const isOwner =
         normalizedRel === canonicalOwner ||
         normalizedRel.endsWith(`/${canonicalOwner}`) ||
         canonicalOwner.endsWith(normalizedRel);
-      if (!isOwner && isOwnImplementation(lines, i, helperName)) {
+      if (!isOwner && isOwnImplementation(lines, i, declaredName, rel)) {
         fileViolations.push({
           file: rel,
           line: lineNum,
@@ -334,6 +449,97 @@ function analyzeLines(rel, lines) {
           message: `Duplicate declaration of '${helperName}' outside canonical owner '${canonicalOwner}'.`,
         });
       }
+    }
+
+    // Rule 12: YouTube SPA lifecycle events. Only the single navigation source
+    // (utils.js) and the page realm may name them: basic.js's Tabview core
+    // (src/tabview.js, delivered as text) runs inside the page, so the
+    // sandbox dispatcher in utils.js is not reachable from there. Every other
+    // module reads the 'yp-navigate' event through U.onNavigate /
+    // ctx.onNavigate.
+    const NAV_EVENT_ALLOWLIST = ['utils.js', 'basic.js', 'tabview.js'];
+    if (
+      !NAV_EVENT_ALLOWLIST.includes(base) &&
+      /['"](?:yt-navigate-start|yt-navigate-finish|yt-page-data-updated|yt-page-data-fetched|popstate)['"]/.test(
+        line
+      )
+    ) {
+      fileViolations.push({
+        file: rel,
+        line: lineNum,
+        rule: 'no-direct-navigation-event',
+        message:
+          "YouTube SPA lifecycle event named outside the navigation source. Use U.onNavigate / ctx.onNavigate with a 'start' or 'finish' phase.",
+      });
+    }
+    // Rule 13: one keydown listener for global shortcuts. The dispatcher in
+    // feature-registry.js owns it (ctx.hotkey / U.hotkey); utils.js needs its own
+    // for the confirm dialog. A module-local key (a button, a dialog, a list)
+    // binds to its own element. The few listeners that must stay on
+    // document/window carry `// lint:custom:ignore` with the reason.
+    const HOTKEY_ALLOWLIST = ['feature-registry.js', 'utils.js'];
+    if (!HOTKEY_ALLOWLIST.includes(base) && /['"]keydown['"]/.test(line)) {
+      const context = `${lines[i - 2] || ''} ${lines[i - 1] || ''} ${line}`;
+      if (
+        /\b(?:document|window)\s*,\s*['"]keydown['"]/.test(context) ||
+        /\b(?:document|window)\.addEventListener\s*\(\s*['"]keydown['"]/.test(context)
+      ) {
+        fileViolations.push({
+          file: rel,
+          line: lineNum,
+          rule: 'no-direct-global-keydown',
+          message:
+            'Global keydown listener outside the shared dispatcher. Use ctx.hotkey / U.hotkey (feature-registry.js), or bind the key to its own element.',
+        });
+      }
+    }
+    // Rule 14: pre-3.0 storage key names. migrations.js owns the inventory and
+    // settings-store.js owns the storage core; every other module reads an old
+    // value through U.migrations. scripts/check-legacy-keys.js retires the whole
+    // layer at 4.0.0.
+    const LEGACY_KEY_ALLOWLIST = ['migrations.js', 'settings-store.js'];
+    if (!LEGACY_KEY_ALLOWLIST.includes(base)) {
+      for (const key of getLegacyKeys()) {
+        if (findUsages(line, key).length === 0) continue;
+        fileViolations.push({
+          file: rel,
+          line: lineNum,
+          rule: 'no-legacy-key-name',
+          message: `Pre-3.0 key '${key.name}' named outside migrations.js/settings-store.js. Read it through U.migrations instead.`,
+        });
+        break;
+      }
+    }
+    // Rule 15: a translation interpolated straight into an HTML template
+    // ("${t(...)}") without escaping can inject markup from a mutable dictionary.
+    // Wrap the call in escapeHTML (or use the escaping trHtml helper).
+    if (/\$\{(?:t|tr|tf|translate)\(/.test(line) && /<[a-zA-Z/!]/.test(line)) {
+      fileViolations.push({
+        file: rel,
+        line: lineNum,
+        rule: 'no-unescaped-i18n-in-html',
+        message:
+          'Translation interpolated into an HTML template without escaping. Wrap it in escapeHTML(...) or use trHtml(...).',
+      });
+    }
+    // Rule 16: a `function` declaration at the top level of a src module leaks
+    // onto window in sloppy mode (Annex B). Keep helpers inside the module IIFE.
+    // host-policy.js and tabview.js are the two page-realm files that are
+    // authored differently and are exempt; so is the @motion-core block in
+    // styles.js, whose factory is inlined as text into the page-realm core.
+    const TOP_LEVEL_FUNCTION_ALLOWLIST = ['host-policy.js', 'tabview.js'];
+    if (
+      !TOP_LEVEL_FUNCTION_ALLOWLIST.includes(base) &&
+      !inMotionCore(i) &&
+      /^(?:async\s+)?function\b/.test(line)
+    ) {
+      fileViolations.push({
+        file: rel,
+        line: lineNum,
+        rule: 'no-top-level-function',
+        message:
+          'Top-level `function` declaration leaks onto window in sloppy mode. Move it inside the module IIFE.',
+      });
     }
   }
   return fileViolations;
@@ -556,6 +762,125 @@ function updateDuplicateRatchet(duplicateViolations) {
   );
 }
 
+/**
+ * Glyphs that must never stand in for an icon: emoji, arrows, technical
+ * symbols and circled/enclosed glyphs. The arrow in the "A → B" loop phrase
+ * and the `1920 × 1080` measurement stay as typography.
+ */
+const GLYPH_ICON_RE = /(?:\p{Extended_Pictographic}|[\u2190-\u21FF\u2300-\u23FF\u2460-\u27BF])/u;
+const GLYPH_ENTITY_RE = /(?:&#128172;|&times;|&larr;|&rarr;)/;
+const LOOP_PHRASE_RE = /A\s*\u2192\s*B/g;
+
+/**
+ * Strip the `A → B` phrase from a locale value; the arrow there is text, not
+ * an icon.
+ * @param {string} text
+ * @returns {string}
+ */
+function withoutLoopPhrase(text) {
+  return text.replace(LOOP_PHRASE_RE, '');
+}
+
+/**
+ * Find glyph icons in JS source lines (comments excluded).
+ * @param {string} rel
+ * @param {string[]} lines
+ * @returns {{ file: string, line: number, rule: string, message: string }[]}
+ */
+function glyphViolationsInJs(rel, lines) {
+  const findings = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const comment = commentTextOf(line);
+    const code = comment ? line.slice(0, line.length - comment.length) : line;
+    if (!GLYPH_ICON_RE.test(code) && !GLYPH_ENTITY_RE.test(code)) continue;
+    findings.push({
+      file: rel,
+      line: i + 1,
+      rule: 'no-glyph-icon',
+      message:
+        'Emoji or text glyph used as an icon. Render an SVG through U.renderIcon and keep the text in aria-label.',
+    });
+  }
+  return findings;
+}
+
+/**
+ * Find glyph icons in CSS `content:` declarations (comments excluded).
+ * @param {string} rel
+ * @param {string[]} lines
+ * @returns {{ file: string, line: number, rule: string, message: string }[]}
+ */
+function glyphViolationsInCss(rel, lines) {
+  const findings = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!/content\s*:/.test(line)) continue;
+    const comment = commentTextOf(line);
+    const code = comment ? line.slice(0, line.length - comment.length) : line;
+    if (!GLYPH_ICON_RE.test(code) && !GLYPH_ENTITY_RE.test(code)) continue;
+    findings.push({
+      file: rel,
+      line: i + 1,
+      rule: 'no-glyph-icon',
+      message:
+        'CSS content uses an emoji or text glyph as an icon. Use an SVG mask/data URI instead.',
+    });
+  }
+  return findings;
+}
+
+/**
+ * Find glyph icons in locale JSON lines; the `A → B` phrase is allowed.
+ * @param {string} rel
+ * @param {string[]} lines
+ * @returns {{ file: string, line: number, rule: string, message: string }[]}
+ */
+function glyphViolationsInLocale(rel, lines) {
+  const findings = [];
+  for (let i = 0; i < lines.length; i++) {
+    const value = withoutLoopPhrase(lines[i]);
+    if (!GLYPH_ICON_RE.test(value) && !GLYPH_ENTITY_RE.test(value)) continue;
+    findings.push({
+      file: rel,
+      line: i + 1,
+      rule: 'no-glyph-icon',
+      message:
+        'Locale value contains an emoji or text glyph. Use an SVG icon in the markup instead.',
+    });
+  }
+  return findings;
+}
+
+/**
+ * Find emoji and text-glyph icons in source strings/templates, CSS `content:`
+ * values and locale values. Comments are ignored.
+ * @returns {{ file: string, line: number, rule: string, message: string }[]}
+ */
+function findGlyphIcons() {
+  /** @type {{ file: string, line: number, rule: string, message: string }[]} */
+  const findings = [];
+
+  for (const file of jsFiles) {
+    const rel = path.relative(ROOT, file).replace(/\\/g, '/');
+    findings.push(...glyphViolationsInJs(rel, fs.readFileSync(file, 'utf8').split('\n')));
+  }
+
+  for (const rel of listTargetFiles('styles').filter(f => f.endsWith('.css'))) {
+    findings.push(
+      ...glyphViolationsInCss(rel, fs.readFileSync(path.join(ROOT, rel), 'utf8').split('\n'))
+    );
+  }
+
+  for (const rel of listTargetFiles('locales').filter(f => f.endsWith('.json'))) {
+    findings.push(
+      ...glyphViolationsInLocale(rel, fs.readFileSync(path.join(ROOT, rel), 'utf8').split('\n'))
+    );
+  }
+
+  return findings;
+}
+
 for (const file of jsFiles) {
   const rel = path.relative(ROOT, file).replace(/\\/g, '/');
   violations.push(
@@ -566,6 +891,10 @@ for (const file of jsFiles) {
 module.exports = {
   analyzeLines,
   analyzeComments,
+  findGlyphIcons,
+  glyphViolationsInJs,
+  glyphViolationsInCss,
+  glyphViolationsInLocale,
   isOwnImplementation,
   CANONICAL_HELPER_OWNERS,
   DUPLICATE_RATCHET_PATH,
@@ -580,6 +909,7 @@ if (require.main === module) {
 
   const standardViolations = violations.filter(v => v.rule !== 'duplicate-helper-declaration');
   const duplicateViolations = violations.filter(v => v.rule === 'duplicate-helper-declaration');
+  const glyphViolations = findGlyphIcons();
   const duplicateRatchet = loadDuplicateRatchet();
 
   if (
@@ -611,6 +941,14 @@ if (require.main === module) {
   if (standardViolations.length > 0) {
     console.error(`\nCustom lint rules: ${standardViolations.length} violation(s) found\n`);
     for (const v of standardViolations) {
+      console.error(`  ${v.file}:${v.line} [${v.rule}] ${v.message}`);
+    }
+    failed = true;
+  }
+
+  if (glyphViolations.length > 0) {
+    console.error(`\nGlyph icons: ${glyphViolations.length} violation(s) found\n`);
+    for (const v of glyphViolations) {
       console.error(`  ${v.file}:${v.line} [${v.rule}] ${v.message}`);
     }
     failed = true;

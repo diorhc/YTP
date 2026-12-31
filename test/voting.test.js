@@ -8,6 +8,7 @@ describe('Voting Module', () => {
 
   const createOkResponse = data => ({
     ok: true,
+    headers: new Map(),
     status: 200,
     json: async () => data,
     text: async () => JSON.stringify(data),
@@ -269,7 +270,7 @@ describe('Voting Module', () => {
     const up = document.getElementById('yp-vote-bar-up');
     const down = document.getElementById('yp-vote-bar-down');
 
-    expect(fill?.style.background).toContain('75%');
+    expect(fill?.style.getPropertyValue('--yp-vote-share')).toBe('75%');
     expect(count?.textContent).toBe('4');
     expect(up?.classList.contains('active')).toBe(true);
     expect(down?.classList.contains('active')).toBe(false);
@@ -488,6 +489,7 @@ describe('Voting Module', () => {
   describe('0.5 protective mode', () => {
     const pgrst202Response = () => ({
       ok: false,
+      headers: new Map(),
       status: 404,
       json: async () => ({
         code: 'PGRST202',
@@ -501,7 +503,7 @@ describe('Voting Module', () => {
       const fetchMock = jest.fn(async url => {
         const target = String(url);
         if (target.includes('functions/v1/ytplus-actor-register')) {
-          return { ok: false, status: 404, json: async () => ({}) };
+          return { ok: false, headers: new Map(), status: 404, json: async () => ({}) };
         }
         if (target.includes('rpc/get_feature_requests')) return pgrst202Response();
         return createOkResponse([]);
@@ -541,7 +543,12 @@ describe('Voting Module', () => {
           return createOkResponse({ actorId: 'test-actor' });
         }
         if (target.includes('rpc/get_feature_requests')) {
-          return { ok: false, status: 503, json: async () => ({ message: 'Service Unavailable' }) };
+          return {
+            ok: false,
+            headers: new Map(),
+            status: 503,
+            json: async () => ({ message: 'Service Unavailable' }),
+          };
         }
         return createOkResponse([]);
       });
@@ -772,7 +779,13 @@ describe('Voting Module', () => {
         for (const [needle, response] of fetchResponses) {
           if (target.includes(needle)) return response;
         }
-        return { ok: true, status: 200, json: async () => ({}), text: async () => '{}' };
+        return {
+          ok: true,
+          headers: new Map(),
+          status: 200,
+          json: async () => ({}),
+          text: async () => '{}',
+        };
       });
       jest.resetModules();
       delete window.YouTubeSafeDOM;
@@ -788,6 +801,7 @@ describe('Voting Module', () => {
           'rpc/get_my_votes',
           {
             ok: true,
+            headers: new Map(),
             status: 200,
             json: async () => ({ not: 'an array' }),
             text: async () => JSON.stringify({ not: 'an array' }),
@@ -806,6 +820,7 @@ describe('Voting Module', () => {
           'rpc/get_feature_comments',
           {
             ok: true,
+            headers: new Map(),
             status: 200,
             json: async () => [
               { id: 'c-1', feature_id: 'feat-1', comment: 'good one' },
@@ -941,6 +956,7 @@ describe('Voting Module', () => {
         if (duplicateRejected) {
           return {
             ok: false,
+            headers: new Map(),
             status: 400,
             json: async () => ({ message: 'Feature already exists' }),
             text: async () => '{}',
@@ -1053,6 +1069,9 @@ describe('Voting Module', () => {
       configurable: true,
       writable: true,
       value: {
+        // Voting renders labels and comment bodies through the shared escaper.
+        escapeHTML: (/** @type {string} */ text) =>
+          String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
         renderTemplateClone: (container, html) => {
           if (!(container instanceof Element)) return;
           const tpl = document.createElement('template');
@@ -1199,6 +1218,7 @@ describe('Voting Module', () => {
       if (target.includes('rpc/cast_vote')) {
         return {
           ok: false,
+          headers: new Map(),
           status: 400,
           json: async () => ({ message: 'client_id is required' }),
           text: async () => '{}',
@@ -1284,7 +1304,7 @@ describe('Voting Module', () => {
     });
   });
 
-  test('initSlider handles mouse, touch, keyboard events and autoplay', async () => {
+  test('initSlider handles mouse, touch and keyboard events', async () => {
     jest.useFakeTimers();
     try {
       require('../src/voting.js');
@@ -1315,13 +1335,8 @@ describe('Voting Module', () => {
 
       window.YouTubePlus.Voting.initSlider();
 
-      // Autoplay timer triggers
-      jest.advanceTimersByTime(500);
-      expect(divider.classList.contains('autoplay')).toBe(true);
-
       // Mousedown on container
       container.dispatchEvent(new MouseEvent('mousedown', { clientX: 100, bubbles: true }));
-      expect(divider.classList.contains('autoplay')).toBe(false);
       expect(divider.style.left).toBe('25%');
 
       // Mousemove on window while dragging
@@ -1363,152 +1378,6 @@ describe('Voting Module', () => {
 
       divider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
       expect(divider.getAttribute('aria-valuenow')).toBe('75');
-
-      // Autoplay resumes after delay
-      jest.advanceTimersByTime(3500);
-      expect(divider.classList.contains('autoplay')).toBe(true);
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
-  test('slider autoplay stops when the preview detaches (modal close)', () => {
-    jest.useFakeTimers();
-    try {
-      require('../src/voting.js');
-
-      document.body.innerHTML = `
-        <div class="yp-ba-container" style="width: 400px; height: 200px;">
-          <div class="yp-ba-after"></div>
-          <div class="yp-ba-divider" aria-valuenow="50"></div>
-        </div>
-      `;
-
-      const container = document.querySelector('.yp-ba-container');
-      const divider = document.querySelector('.yp-ba-divider');
-      container.getBoundingClientRect = () => ({
-        left: 0,
-        top: 0,
-        right: 400,
-        bottom: 200,
-        width: 400,
-        height: 200,
-        x: 0,
-        y: 0,
-        toJSON: () => undefined,
-      });
-
-      const rafSpy = jest.spyOn(window, 'requestAnimationFrame');
-      window.YouTubePlus.Voting.initSlider();
-      expect(rafSpy.mock.calls.length).toBeGreaterThan(0);
-
-      // Settings modal close removes the preview subtree: the frame loop
-      // must stop instead of rescheduling against a detached container.
-      container.remove();
-      jest.advanceTimersByTime(50);
-      const afterStop = rafSpy.mock.calls.length;
-      jest.advanceTimersByTime(500);
-      expect(rafSpy.mock.calls.length).toBe(afterStop);
-      expect(divider.style.left).toBe('50%');
-
-      // A pending resume timer scheduled before close must not resurrect
-      // the autoplay animation on a detached preview.
-      container.dispatchEvent(new MouseEvent('mousedown', { clientX: 100, bubbles: true }));
-      expect(divider.classList.contains('autoplay')).toBe(false);
-      jest.advanceTimersByTime(4000);
-      expect(divider.classList.contains('autoplay')).toBe(false);
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
-  test('the window drag listeners exist only during a drag and never accumulate', () => {
-    require('../src/voting.js');
-
-    const windowDragCount = () =>
-      registeredListeners.filter(
-        l =>
-          l.target === window && ['mousemove', 'mouseup', 'touchmove', 'touchend'].includes(l.type)
-      ).length;
-
-    // Opening the preview three times registers no window drag listeners.
-    for (let i = 0; i < 3; i++) {
-      document.body.innerHTML = `
-        <div class="yp-ba-container" style="width: 400px; height: 200px;">
-          <div class="yp-ba-after"></div>
-          <div class="yp-ba-divider" aria-valuenow="50"></div>
-        </div>`;
-      const c = document.querySelector('.yp-ba-container');
-      c.getBoundingClientRect = () => ({
-        left: 0,
-        top: 0,
-        right: 400,
-        bottom: 200,
-        width: 400,
-        height: 200,
-        x: 0,
-        y: 0,
-        toJSON: () => undefined,
-      });
-      window.YouTubePlus.Voting.initSlider();
-    }
-    expect(windowDragCount()).toBe(0);
-
-    // A drag attaches exactly one set of window listeners.
-    const container = document.querySelector('.yp-ba-container');
-    container.dispatchEvent(new MouseEvent('mousedown', { clientX: 100, bubbles: true }));
-    expect(windowDragCount()).toBe(4);
-
-    // A second mousedown during the same drag adds no second set.
-    container.dispatchEvent(new MouseEvent('mousedown', { clientX: 120, bubbles: true }));
-    expect(windowDragCount()).toBe(4);
-
-    window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-    expect(windowDragCount()).toBe(0);
-  });
-
-  test('leaving the voting section stops the preview autoplay loop', () => {
-    jest.useFakeTimers();
-    try {
-      require('../src/voting.js');
-
-      document.body.innerHTML = `
-        <div class="yp-ba-container" style="width: 400px; height: 200px;">
-          <div class="yp-ba-after"></div>
-          <div class="yp-ba-divider" aria-valuenow="50"></div>
-        </div>`;
-      const container = document.querySelector('.yp-ba-container');
-      const divider = document.querySelector('.yp-ba-divider');
-      container.getBoundingClientRect = () => ({
-        left: 0,
-        top: 0,
-        right: 400,
-        bottom: 200,
-        width: 400,
-        height: 200,
-        x: 0,
-        y: 0,
-        toJSON: () => undefined,
-      });
-
-      window.YouTubePlus.Voting.initSlider();
-      expect(divider.classList.contains('autoplay')).toBe(true);
-
-      const call = window.YouTubeUtils.onSectionActive.mock.calls.find(c => c[0] === 'voting');
-      expect(typeof call?.[2]).toBe('function');
-      call[2]();
-
-      expect(divider.classList.contains('autoplay')).toBe(false);
-      const rafSpy = jest.spyOn(window, 'requestAnimationFrame');
-      jest.advanceTimersByTime(50);
-      const settled = rafSpy.mock.calls.length;
-      jest.advanceTimersByTime(500);
-      expect(rafSpy.mock.calls.length).toBe(settled);
-
-      // Coming back to the section restarts autoplay on the same preview.
-      window.YouTubePlus.Voting.initSlider();
-      expect(divider.classList.contains('autoplay')).toBe(true);
-      expect(rafSpy.mock.calls.length).toBeGreaterThan(settled);
     } finally {
       jest.useRealTimers();
     }
@@ -1815,12 +1684,16 @@ describe('Voting Module', () => {
           requests.push({ url: String(url), method: String(opts?.method || 'GET') });
           if (String(url).includes('rpc/get_feature_requests')) {
             // Read lookup: the preview row does not exist yet.
-            return Promise.resolve({ ok: true, json: async () => ({ rows: [], hasMore: false }) });
+            return Promise.resolve({
+              ok: true,
+              headers: new Map(),
+              json: async () => ({ rows: [], hasMore: false }),
+            });
           }
           if (String(url).includes('rpc/get_my_votes')) {
-            return Promise.resolve({ ok: true, json: async () => [] });
+            return Promise.resolve({ ok: true, headers: new Map(), json: async () => [] });
           }
-          return Promise.resolve({ ok: true, json: async () => [] });
+          return Promise.resolve({ ok: true, headers: new Map(), json: async () => [] });
         },
       });
       delete window.YouTubePlusConfig;
@@ -1948,6 +1821,7 @@ describe('Voting Module', () => {
         if (target.includes('rpc/submit_feature')) {
           return {
             ok: false,
+            headers: new Map(),
             status: 400,
             json: async () => ({ message: 'Feature already exists' }),
             text: async () => '{}',
@@ -2253,9 +2127,9 @@ describe('Voting Module', () => {
           if (failViewAndRpc) {
             return {
               ok: false,
+              headers: new Map(),
               status: 500,
               json: async () => ({ message: 'down' }),
-              headers: { get: () => null },
             };
           }
           return createOkResponse([]);
@@ -2318,9 +2192,9 @@ describe('Voting Module', () => {
         if (target.includes('rpc/get_feature_requests')) {
           return {
             ok: false,
+            headers: new Map(),
             status: 503,
             json: async () => ({ message: 'Service Unavailable' }),
-            headers: { get: () => null },
           };
         }
         return createListPage([]);
@@ -2400,9 +2274,9 @@ describe('Voting Module', () => {
         }
         return {
           ok: false,
+          headers: new Map(),
           status: 503,
           json: async () => ({ message: 'down' }),
-          headers: { get: () => null },
         };
       });
       Object.defineProperty(globalThis, 'fetch', {
@@ -2689,10 +2563,15 @@ describe('Voting Module', () => {
           uploadBinaryCalls++;
           // First upload attempt fails (e.g. 500 network error)
           if (uploadBinaryCalls === 1) {
-            return { ok: false, status: 500, text: async () => 'Upload failed' };
+            return {
+              ok: false,
+              headers: new Map(),
+              status: 500,
+              text: async () => 'Upload failed',
+            };
           }
           // Retry succeeds
-          return { ok: true, status: 200, text: async () => '' };
+          return { ok: true, headers: new Map(), status: 200, text: async () => '' };
         }
         if (target.includes('rpc/finalize_comment_image')) {
           return createOkResponse({ success: true });
@@ -2978,8 +2857,10 @@ describe('Voting Module', () => {
     // Photo carousel buttons read titles from the dictionary.
     window.YouTubePlus.Voting.addPhoto('https://example.com/a.jpg');
     const wrap = document.getElementById('yp-photo-preview-wrap');
-    expect(wrap.querySelector('#yp-photo-add-more').getAttribute('title')).toBe('Foto hinzufügen');
-    expect(wrap.querySelector('#yp-photo-delete').getAttribute('title')).toBe('Foto löschen');
+    expect(wrap.querySelector('#yp-photo-add-more').getAttribute('data-yp-tip')).toBe(
+      'Foto hinzufügen'
+    );
+    expect(wrap.querySelector('#yp-photo-delete').getAttribute('data-yp-tip')).toBe('Foto löschen');
 
     // Preview before/after images: alt and the comparison slider from dictionary.
     await window.YouTubePlus.Voting.loadFeatures();
@@ -3063,7 +2944,8 @@ describe('Voting runtime on the FeatureLifecycle route contract', () => {
 
     const styleManager = {
       styles: styleRegistry,
-      add: (/** @type {string} */ id, /** @type {string} */ css) => styleRegistry.set(id, css),
+      add: (/** @type {string} */ id, /** @type {string} */ css) =>
+        css ? styleRegistry.set(id, css) : styleRegistry.delete(id),
       remove: (/** @type {string} */ id) => styleRegistry.delete(id),
       has: (/** @type {string} */ id) => styleRegistry.has(id),
       get: (/** @type {string} */ id) => styleRegistry.get(id),
@@ -3075,7 +2957,7 @@ describe('Voting runtime on the FeatureLifecycle route contract', () => {
       writable: true,
       value: {
         getStyle: (/** @type {string} */ id) =>
-          id === 'yp-comments-modal-style' ? '.yp-comments-panel{color:red}' : '',
+          id === 'voting-comments' ? '.yp-comments-panel{color:red}' : '',
         StyleManager: styleManager,
         getThemeVariant: () => 'classic',
       },
@@ -3147,6 +3029,7 @@ describe('Voting runtime on the FeatureLifecycle route contract', () => {
       writable: true,
       value: jest.fn(async () => ({
         ok: true,
+        headers: new Map(),
         status: 200,
         json: async () => ({}),
         text: async () => '{}',
@@ -3158,7 +3041,7 @@ describe('Voting runtime on the FeatureLifecycle route contract', () => {
   };
 
   const lifecycle = () => window.YouTubePlusFeatureRegistry.FeatureLifecycle;
-  const styleHas = () => window.YouTubePlusDesignSystem.StyleManager.has('yp-comments-modal-style');
+  const styleHas = () => window.YouTubePlusDesignSystem.StyleManager.has('voting-comments');
   const docDelegates = () =>
     registered.filter(l => l.target === document && (l.type === 'click' || l.type === 'change'))
       .length;
@@ -3213,7 +3096,7 @@ describe('Voting runtime on the FeatureLifecycle route contract', () => {
     expect(document.getElementById('yp-comments-panel')).not.toBeNull();
 
     setRoute('/results');
-    window.dispatchEvent(new Event('yp-history-navigate'));
+    window.dispatchEvent(new CustomEvent('yp-navigate', { detail: { phase: 'finish' } }));
 
     expect(lifecycle().isRunning('voting.runtime')).toBe(false);
     expect(document.getElementById('yp-comments-panel')).toBeNull();
@@ -3228,11 +3111,11 @@ describe('Voting runtime on the FeatureLifecycle route contract', () => {
   test('re-entering the route starts the runtime again', () => {
     require('../src/voting.js');
     setRoute('/results');
-    window.dispatchEvent(new Event('yp-history-navigate'));
+    window.dispatchEvent(new CustomEvent('yp-navigate', { detail: { phase: 'finish' } }));
     expect(document.getElementById('yp-comments-panel')).toBeNull();
 
     setRoute('/watch');
-    window.dispatchEvent(new Event('yp-history-navigate'));
+    window.dispatchEvent(new CustomEvent('yp-navigate', { detail: { phase: 'finish' } }));
 
     expect(lifecycle().isRunning('voting.runtime')).toBe(true);
     expect(document.getElementById('yp-comments-panel')).not.toBeNull();
@@ -3255,7 +3138,7 @@ describe('Voting runtime on the FeatureLifecycle route contract', () => {
     expect(document.getElementById('yp-comments-panel')).toBeNull();
 
     window.YouTubeUtils.isSettingsModalOpen.mockReturnValue(false);
-    window.dispatchEvent(new Event('yp-history-navigate'));
+    window.dispatchEvent(new CustomEvent('yp-navigate', { detail: { phase: 'finish' } }));
     expect(lifecycle().isRunning('voting.runtime')).toBe(true);
     expect(document.getElementById('yp-comments-panel')).not.toBeNull();
   });

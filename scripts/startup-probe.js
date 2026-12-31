@@ -74,7 +74,10 @@ const CALIBRATE_ALL_OFF_SCRIPT = `
     if (store.set(path, false) !== true) throw new Error('store.set rejected ' + path);
     if (store.get(path) !== false) throw new Error('store.get did not return false for ' + path);
   }
-  const blob = localStorage.getItem('youtube_plus_settings');
+  const blob =
+    (typeof window.GM_getValue === 'function' ? window.GM_getValue('ytp_settings_v3', null) : null) ||
+    localStorage.getItem('youtube_plus_settings') ||
+    (localStorage.getItem('gm_ytp_settings_v3') ? JSON.parse(localStorage.getItem('gm_ytp_settings_v3')) : null);
   if (!blob) throw new Error('canonical settings blob was not persisted after calibration');
   return { booleanPaths, blob };
 })();

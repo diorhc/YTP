@@ -13,6 +13,7 @@ const { execSync } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const BUNDLE_PATH = path.join(ROOT, 'youtube.user.js');
+const MIN_BUNDLE_PATH = path.join(ROOT, 'youtube.user.min.js');
 
 /** Facades whose modules publish a testHooks bag. */
 const HOOKED_FACADES = [
@@ -46,9 +47,9 @@ function stripMetadata(src) {
   return idx === -1 ? src : src.slice(idx + endTag.length).trim();
 }
 
-function isBundleStale() {
-  if (!fs.existsSync(BUNDLE_PATH)) return true;
-  const bundleMtime = fs.statSync(BUNDLE_PATH).mtimeMs;
+function isBundleStale(bundlePath = BUNDLE_PATH) {
+  if (!fs.existsSync(bundlePath)) return true;
+  const bundleMtime = fs.statSync(bundlePath).mtimeMs;
   const srcFiles = fs.readdirSync(path.join(ROOT, 'src')).filter(f => f.endsWith('.js'));
   for (const f of srcFiles) {
     if (fs.statSync(path.join(ROOT, 'src', f)).mtimeMs > bundleMtime) {
@@ -58,16 +59,20 @@ function isBundleStale() {
   return false;
 }
 
+/**
+ * Both release artifacts are checked here, so a stale pair must be rebuilt the
+ * same way the release pipeline produces it (readable + minified).
+ */
 function ensureBundle() {
-  if (!isBundleStale()) return;
-  console.log('[release-test-hooks] Bundle is missing or stale — rebuilding...');
-  execSync('node build.js --readable-release', {
+  if (!isBundleStale() && !isBundleStale(MIN_BUNDLE_PATH)) return;
+  console.log('[release-test-hooks] Artifacts are missing or stale — rebuilding...');
+  execSync('node scripts/release.js build', {
     cwd: ROOT,
     stdio: 'inherit',
-    timeout: 60_000,
+    timeout: 180_000,
   });
-  if (!fs.existsSync(BUNDLE_PATH)) {
-    throw new Error('Build completed but youtube.user.js still not found');
+  if (!fs.existsSync(BUNDLE_PATH) || !fs.existsSync(MIN_BUNDLE_PATH)) {
+    throw new Error('Build completed but a release artifact is still not found');
   }
 }
 
@@ -268,11 +273,31 @@ describe('release bundle with the test flag set', () => {
     expect(window.YouTubeUtils).toBeDefined();
   });
 
-  test.each(HOOKED_FACADES)('%s exposes testHooks with the flag on', name => {
+  // The hook bags live inside @test-only: regions that the build strips, so the
+  // flag cannot bring them back: only a source checkout (the jest path) has them.
+  test.each(HOOKED_FACADES)('%s exposes no testHooks even with the flag', name => {
     expect.hasAssertions();
     const facade = saved[name];
     expect(facade).toBeDefined();
-    expect(hasOwnTestHooks(facade)).toBe(true);
-    expect(typeof facade.testHooks).toBe('object');
+    expect(hasOwnTestHooks(facade)).toBe(false);
+  });
+});
+
+describe('release artifacts carry no test-only tokens', () => {
+  const TOKENS = ['@test-only:start', '@test-only:end', 'exposeTestHooks', 'testHooks'];
+  const artifacts = ['youtube.user.js', 'youtube.user.min.js'];
+
+  beforeAll(() => {
+    ensureBundle();
+  });
+
+  test.each(artifacts)('%s contains no marker and no hook plumbing', file => {
+    expect.hasAssertions();
+    const full = path.join(ROOT, file);
+    if (!fs.existsSync(full)) return;
+    const code = fs.readFileSync(full, 'utf8');
+    for (const token of TOKENS) {
+      expect(code.includes(token)).toBe(false);
+    }
   });
 });

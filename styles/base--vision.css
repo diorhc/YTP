@@ -1,0 +1,223 @@
+/* base--vision $ Glass, Vision */
+/* Vision variant only. StyleManager registers this bundle together with its
+ * base bundle while Vision is active, so the rules need no variant selector
+ * of their own. */
+/* The one glass of Vision: its windows, and the bar, menus and hints over the
+ * video. It lives with the base bundle because the player surfaces appear on
+ * pages that never open a window. */
+:root :is(.yp-settings-modal,.yp-download-modal-overlay,.yp-download-manager,.stats-modal-overlay,.thumbnail-modal-overlay,.yp-stats-channel-menu,.vision-top-center-dock,.speed-options,.download-options,.yp-resume-overlay,[id="yp-vision-loop-pill"],[id="yp-zoom-control"],[id="yp-scroll-hud"],[id="speed-indicator"],[id="timecode-panel"],.comment-controls-panel,.yp-playlist-search,.yp-confirm-dialog,.youtube-enhancer-notification,.shorts-help-panel,.shortcut-edit-dialog,.top-button,[id="shorts-keyboard-feedback"],secondary-wrapper,:where([data-yp-actions-column] ytd-watch-flexy:not([theater]) ytd-watch-metadata) :is([id="owner"],[id="actions"])),
+:root .caption-window{
+  /* Window 36, tile 20: the corners share a centre. */
+  --yp-r-window: 36px;
+  --yp-r-tile: 20px;
+  --yp-r-field: 16px;
+  --yp-r-md: var(--yp-r-tile);
+  --yp-focus-ring: 2px solid var(--yp-text-1);
+
+  --yp-glass: rgba(235,235,238,.68);
+  --yp-glass-blur: blur(30px) saturate(1.3) brightness(1.5);
+  --yp-glass-line: rgba(255,255,255,.95);
+  --yp-tile-line: rgba(255,255,255,.7);
+  --yp-rim: inset 0 0 0 1px var(--yp-glass-line), inset 0 1px 1px rgba(255,255,255,.35);
+  --yp-lift: 0 30px 80px rgba(0,0,0,.24), 0 6px 20px rgba(0,0,0,.1);
+  --yp-well: rgba(0,0,0,.06);
+  --yp-well-edge: inset 0 1px 2px rgba(0,0,0,.18);
+  --yp-tile-hover: rgba(255,255,255,.78);
+  --yp-ink: #1c1c1e;
+  --yp-text-on-ink: #fff;
+  --yp-ink-shadow: 0 2px 10px rgba(0,0,0,.2);
+  --yp-scrim-soft: rgba(0,0,0,.3);
+  --yp-text-2: rgba(0,0,0,.66);
+  --yp-fill-1: rgba(255,255,255,.42);
+  --yp-fill-2: rgba(0,0,0,.07);
+  --yp-fill-3: rgba(0,0,0,.12);
+
+  --yp-switch-on: #34c759;
+  --yp-slider-fill: rgba(28,28,30,.55);
+  --yp-switch-knob: #fff;
+  --yp-r-panel: 28px;
+  --yp-r-bar: 30px;
+  --yp-r-bar-item: 22px;
+  --yp-r-row: 18px;
+  --yp-lift-near: 0 14px 40px rgba(0,0,0,.22), 0 4px 12px rgba(0,0,0,.1);
+
+  font-family: -apple-system,"SF Pro Text",Inter,"Segoe UI Variable Text","Segoe UI",Roboto,sans-serif;
+}
+
+:root[dark] :is(.yp-settings-modal,.yp-download-modal-overlay,.yp-download-manager,.stats-modal-overlay,.thumbnail-modal-overlay,.yp-stats-channel-menu,.vision-top-center-dock,.speed-options,.download-options,.yp-resume-overlay,[id="yp-vision-loop-pill"],[id="yp-zoom-control"],[id="yp-scroll-hud"],[id="speed-indicator"],[id="timecode-panel"],.comment-controls-panel,.yp-playlist-search,.yp-confirm-dialog,.youtube-enhancer-notification,.shorts-help-panel,.shortcut-edit-dialog,.top-button,[id="shorts-keyboard-feedback"],secondary-wrapper,:where([data-yp-actions-column] ytd-watch-flexy:not([theater]) ytd-watch-metadata) :is([id="owner"],[id="actions"])),
+:root .caption-window{
+  --yp-glass: rgba(128,126,124,.36);
+  /* The page behind is dimmed already; this keeps text clear over a white video. */
+  --yp-glass-blur: blur(30px) saturate(1.35) brightness(.62);
+  --yp-scrim-soft: rgba(0,0,0,.46);
+  --yp-glass-line: rgba(255,255,255,.42);
+  --yp-tile-line: rgba(255,255,255,.16);
+  --yp-lift: 0 30px 80px rgba(0,0,0,.45), 0 6px 20px rgba(0,0,0,.25);
+  --yp-well: rgba(0,0,0,.24);
+  --yp-tile-hover: rgba(255,255,255,.16);
+  --yp-ink: #fff;
+  --yp-text-on-ink: #1c1c1e;
+  --yp-text-2: rgba(255,255,255,.76);
+  --yp-fill-1: rgba(255,255,255,.09);
+  --yp-fill-2: rgba(255,255,255,.13);
+  --yp-fill-3: rgba(255,255,255,.2);
+  --yp-switch-on: #30d158;
+  --yp-slider-fill: rgba(255,255,255,.42);
+}
+
+:root[data-yp-style="solid"] :is(.yp-settings-modal,.yp-download-modal-overlay,.yp-download-manager,.stats-modal-overlay,.thumbnail-modal-overlay,.yp-stats-channel-menu,.vision-top-center-dock,.speed-options,.download-options,.yp-resume-overlay,[id="yp-vision-loop-pill"],[id="yp-zoom-control"],[id="yp-scroll-hud"],[id="speed-indicator"],[id="timecode-panel"],.comment-controls-panel,.yp-playlist-search,.yp-confirm-dialog,.youtube-enhancer-notification,.shorts-help-panel,.shortcut-edit-dialog,.top-button,[id="shorts-keyboard-feedback"],secondary-wrapper,:where([data-yp-actions-column] ytd-watch-flexy:not([theater]) ytd-watch-metadata) :is([id="owner"],[id="actions"])),
+:root[data-yp-style="solid"] .caption-window{
+  --yp-glass: #ececf0;
+  --yp-glass-blur: none;
+  --yp-fill-1: #fff;
+  --yp-tile-hover: #fafafc;
+}
+
+:root[dark][data-yp-style="solid"] :is(.yp-settings-modal,.yp-download-modal-overlay,.yp-download-manager,.stats-modal-overlay,.thumbnail-modal-overlay,.yp-stats-channel-menu,.vision-top-center-dock,.speed-options,.download-options,.yp-resume-overlay,[id="yp-vision-loop-pill"],[id="yp-zoom-control"],[id="yp-scroll-hud"],[id="speed-indicator"],[id="timecode-panel"],.comment-controls-panel,.yp-playlist-search,.yp-confirm-dialog,.youtube-enhancer-notification,.shorts-help-panel,.shortcut-edit-dialog,.top-button,[id="shorts-keyboard-feedback"],secondary-wrapper,:where([data-yp-actions-column] ytd-watch-flexy:not([theater]) ytd-watch-metadata) :is([id="owner"],[id="actions"])),
+:root[data-yp-style="solid"] .caption-window{
+  --yp-glass: #2c2c2f;
+  --yp-glass-line: rgba(255,255,255,.2);
+  --yp-fill-1: #39393d;
+  --yp-tile-hover: #434348;
+}
+
+/* Nothing dims the page behind these surfaces, so in the dark theme their
+ * glass is darker: white text has to read over a white frame. Subtitles are
+ * white in the light theme too, so theirs is always the dark one. */
+:root[dark]:not([data-yp-style="solid"]) :is(.vision-top-center-dock,.speed-options,.download-options,.yp-resume-overlay,[id="yp-vision-loop-pill"],[id="yp-zoom-control"],[id="yp-scroll-hud"],[id="speed-indicator"],[id="timecode-panel"],.comment-controls-panel,.youtube-enhancer-notification,.top-button,[id="shorts-keyboard-feedback"],secondary-wrapper,:where([data-yp-actions-column] ytd-watch-flexy:not([theater]) ytd-watch-metadata) :is([id="owner"],[id="actions"])),
+:root:not([data-yp-style="solid"]) .caption-window{
+  --yp-glass: rgba(84,82,82,.4);
+  --yp-glass-blur: blur(30px) saturate(1.5) brightness(.45);
+}
+
+@media(prefers-reduced-transparency:reduce){
+  :root :is(.yp-settings-modal,.yp-download-modal-overlay,.yp-download-manager,.stats-modal-overlay,.thumbnail-modal-overlay,.yp-stats-channel-menu,.vision-top-center-dock,.speed-options,.download-options,.yp-resume-overlay,[id="yp-vision-loop-pill"],[id="yp-zoom-control"],[id="yp-scroll-hud"],[id="speed-indicator"],[id="timecode-panel"],.comment-controls-panel,.yp-playlist-search,.yp-confirm-dialog,.youtube-enhancer-notification,.shorts-help-panel,.shortcut-edit-dialog,.top-button,[id="shorts-keyboard-feedback"],secondary-wrapper,:where([data-yp-actions-column] ytd-watch-flexy:not([theater]) ytd-watch-metadata) :is([id="owner"],[id="actions"])){
+    --yp-glass: #ececf0;
+    --yp-glass-blur: none;
+  }
+
+  :root[dark]:not([data-yp-style="solid"]) :is(.yp-settings-modal,.yp-download-modal-overlay,.yp-download-manager,.stats-modal-overlay,.thumbnail-modal-overlay,.yp-stats-channel-menu,.vision-top-center-dock,.speed-options,.download-options,.yp-resume-overlay,[id="yp-vision-loop-pill"],[id="yp-zoom-control"],[id="yp-scroll-hud"],[id="speed-indicator"],[id="timecode-panel"],.comment-controls-panel,.yp-playlist-search,.yp-confirm-dialog,.youtube-enhancer-notification,.shorts-help-panel,.shortcut-edit-dialog,.top-button,[id="shorts-keyboard-feedback"],secondary-wrapper,:where([data-yp-actions-column] ytd-watch-flexy:not([theater]) ytd-watch-metadata) :is([id="owner"],[id="actions"])),
+  :root:not([data-yp-style="solid"]) .caption-window{
+    --yp-glass: #2c2c2f;
+    --yp-glass-blur: none;
+  }
+}
+
+:root .vision-top-center-dock,
+:root .speed-options,
+:root .download-options,
+:root .yp-resume-overlay,
+:root #yp-vision-loop-pill,
+:root #yp-zoom-control,
+:root #yp-scroll-hud,
+:root #speed-indicator,
+:root #shorts-keyboard-feedback,
+:root .comment-controls-panel,
+:root .youtube-enhancer-notification,
+:root .top-button,
+:root .shorts-help-panel,
+:root .shortcut-edit-content,
+:root .yp-confirm-dialog .yp-confirm-surface{
+  border: none;
+  background: var(--yp-glass);
+  backdrop-filter: var(--yp-glass-blur);
+  box-shadow: var(--yp-rim),var(--yp-lift-near);
+  color: var(--yp-text-1);
+  text-shadow: none;
+}
+
+:root :is(.yp-confirm-dialog,.shorts-help-panel,.shortcut-edit-dialog)::backdrop{
+  background: var(--yp-scrim-soft);
+}
+
+/* ==== Notifications ==== */
+:root .youtube-enhancer-notification{
+  gap: 14px;
+  min-height: 44px;
+  padding: 8px 20px;
+  border-radius: 22px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+:root .youtube-enhancer-notification:has(.yp-notification-action){
+  padding-inline-end: 6px;
+}
+
+:root .yp-notification-action{
+  height: 32px;
+  margin-block: -2px;
+  padding: 0 16px;
+  border: none;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-ink);
+  color: var(--yp-text-on-ink);
+  font-family: inherit;
+  font-size: 13px;
+}
+
+:root .yp-notification-action:hover{
+  background: color-mix(in srgb,var(--yp-ink) 88%,transparent);
+}
+
+:root .yp-toast-countdown{
+  left: 10px;
+  right: 10px;
+  background: var(--yp-ink);
+}
+
+/* ==== Question before deleting ==== */
+:root .yp-confirm-dialog{
+  max-width: min(360px,calc(100vw - 32px));
+  overflow: visible;
+  text-align: center;
+}
+
+:root .yp-confirm-dialog .yp-confirm-surface{
+  padding: 28px 16px 16px;
+  border-radius: var(--yp-r-window);
+  box-shadow: var(--yp-rim),var(--yp-lift);
+}
+
+:root .yp-confirm-dialog .yp-confirm-message{
+  margin: 0 12px 24px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+:root .yp-confirm-dialog .yp-confirm-actions{
+  gap: 8px;
+}
+
+:root .yp-confirm-dialog .yp-confirm-actions button{
+  flex: 1 1 0;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border: none;
+  background: var(--yp-fill-2);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+:root .yp-confirm-dialog .yp-confirm-actions button:hover{
+  background: var(--yp-fill-3);
+}
+
+:root .yp-confirm-dialog .yp-confirm-actions .yp-confirm-confirm{
+  background: var(--yp-ink);
+  box-shadow: var(--yp-ink-shadow);
+  color: var(--yp-text-on-ink);
+}
+
+:root .yp-confirm-dialog .yp-confirm-actions .yp-confirm-confirm:hover{
+  background: color-mix(in srgb,var(--yp-ink) 88%,transparent);
+}
+
+/* The page header lies on the page itself, so it stays as dark as the page. */
+:root[dark][data-yp-style="glass"] ytd-masthead > #background{
+  --yp-mat-bg: rgba(28,28,28,.65);
+  --yp-mat-blur: blur(18px) saturate(1.8);
+}

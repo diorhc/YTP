@@ -1,0 +1,64 @@
+/* resume--classic $ Resume playback overlay, Classic */
+/* Classic variant only. StyleManager registers this bundle together with its
+ * base bundle while Classic is active, so the rules need no variant selector
+ * of their own. */
+/* One row over the video, dark in both themes like the player's own panels. */
+:root .yp-resume-overlay{
+  --yp-text-1: #fff;
+  --yp-text-on-ink: #0f0f0f;
+  --yp-fill-2: rgba(255, 255, 255, 0.12);
+  --yp-fill-3: rgba(255, 255, 255, 0.2);
+  --yp-mat-thin-bg: rgba(28, 28, 28, 0.6);
+  --yp-mat-thin-line: rgba(255, 255, 255, 0.12);
+  --yp-mat-thin-blur: blur(18px) saturate(180%);
+  flex-direction: row;
+  gap: var(--yp-s-4);
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: var(--yp-s-2) var(--yp-s-2) var(--yp-s-2) var(--yp-s-4);
+  font-family: Roboto, Arial, sans-serif;
+}
+:root[data-yp-style="solid"] .yp-resume-overlay{
+  --yp-mat-thin-bg: #212121;
+  --yp-mat-thin-blur: none;
+}
+:root .yp-resume-overlay .yp-resume-title{
+  margin: 0;
+  font-size: var(--yp-fs-md);
+  font-weight: 500;
+  line-height: 20px;
+}
+:root .yp-resume-overlay .yp-resume-actions{
+  display: flex;
+  flex: none;
+  gap: var(--yp-s-2);
+}
+:root .yp-resume-overlay .yp-resume-btn{
+  height: 32px;
+  margin: 0;
+  padding: 0 var(--yp-s-3);
+  border-radius: var(--yp-r-pill);
+  font-family: inherit;
+  font-size: var(--yp-fs-md);
+}
+:root .yp-resume-overlay .yp-resume-btn:is(:hover,:active){
+  transform: none;
+}
+:root .yp-resume-overlay .yp-resume-btn.primary{
+  background: var(--yp-text-1);
+  color: var(--yp-text-on-ink);
+}
+:root .yp-resume-overlay .yp-resume-btn.primary:hover{
+  background: color-mix(in srgb, var(--yp-text-1) 86%, var(--yp-text-on-ink));
+  filter: none;
+}
+:root .yp-resume-overlay .yp-resume-btn.ghost:hover{
+  background: var(--yp-fill-3);
+}
+:root .yp-resume-overlay .yp-resume-btn:focus{
+  box-shadow: none;
+}
+:root .yp-resume-overlay .yp-resume-btn:focus-visible{
+  outline: 2px solid var(--yp-text-1);
+  outline-offset: 2px;
+}

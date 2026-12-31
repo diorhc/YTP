@@ -1,0 +1,238 @@
+/* stats-modal--classic $ Video statistics modal, Classic */
+/* Classic variant only. StyleManager registers
+ * this bundle together with its base bundle while Classic is active, so the
+ * rules need no variant selector of their own. */
+:root .stats-modal-container{
+  max-width: min(860px,92vw);
+}
+:root .stats-modal-content{
+  background: var(--yp-mat-thick-bg);
+  border: 1px solid var(--yp-mat-thick-line);
+  border-radius: var(--yp-r-lg);
+  box-shadow: var(--yp-mat-thick-shadow);
+  backdrop-filter: var(--yp-mat-thick-blur);
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+/* The cards arrive later: the window has their size from the start. */
+:root .stats-modal-container--video .stats-modal-content{
+  width: min(820px,92vw);
+  box-sizing: border-box;
+}
+:root .stats-loader--video{
+  min-height: 301px;
+  box-sizing: border-box;
+}
+/* The channel has three cards in one row, two rows on a narrow page. The
+ * loader and the error lie in a line, so that they fit the same height. */
+:root .stats-modal-container--channel .stats-loader,
+:root .stats-modal-container--channel .stats-error{
+  min-height: 79px;
+  padding: 0;
+  box-sizing: border-box;
+}
+:root .stats-modal-container--channel .stats-loader{
+  flex-direction: row;
+  gap: var(--yp-s-4);
+}
+:root .stats-modal-container--channel .stats-error{
+  display: grid;
+  grid-template-columns: auto minmax(0,max-content);
+  align-content: center;
+  column-gap: var(--yp-s-4);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+:root .stats-modal-container--channel .stats-spinner,
+:root .stats-modal-container--channel .stats-error-icon{
+  width: 40px;
+  height: 40px;
+  margin: 0;
+}
+:root .stats-modal-container--channel .stats-error-icon{
+  grid-row: 1 / span 2;
+}
+:root .stats-modal-container--channel :is(.stats-loader,.stats-error) p{
+  margin: 0;
+}
+:root .stats-modal-container--channel .stats-error p:last-child{
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+@media(min-width:681px){
+  :root .stats-modal-container--channel .stats-grid{
+    grid-template-columns: repeat(3,minmax(0,1fr));
+  }
+}
+@media(min-width:769px){
+  :root .stats-modal-container--channel .stats-modal-content{
+    width: min(614px,92vw);
+    box-sizing: border-box;
+  }
+}
+@media(max-width:680px){
+  :root .stats-modal-container--channel .stats-loader,
+  :root .stats-modal-container--channel .stats-error{
+    min-height: 168px;
+  }
+  /* Long names stay on one line: a second one would push the window taller. */
+  :root .stats-modal-container--channel .stats-card{
+    padding-inline: var(--yp-s-3);
+    gap: var(--yp-s-2);
+  }
+  :root .stats-modal-container--channel .stats-info{
+    min-width: 0;
+  }
+  :root .stats-modal-container--channel .stats-label{
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+:root .stats-classic-header{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+  padding: 0 var(--yp-s-2) 0 var(--yp-s-4);
+  box-sizing: border-box;
+}
+:root .stats-classic-title-group{
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+:root .stats-classic-icon{
+  display: none;
+}
+:root .stats-classic-title{
+  font-size: var(--yp-fs-lg);
+  font-weight: 600;
+  color: var(--yp-text-1);
+}
+:root .stats-classic-channel-badge{
+  display: none;
+  color: var(--yp-text-2);
+  font-size: var(--yp-fs-md);
+}
+:root .stats-classic-close-btn{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: transparent;
+  border: none;
+  color: var(--yp-text-1);
+  cursor: pointer;
+  transition: background-color var(--yp-dur-2) var(--yp-ease), color var(--yp-dur-2) var(--yp-ease);
+}
+:root .stats-classic-close-btn svg{
+  width: 20px;
+  height: 20px;
+}
+:root .stats-classic-close-btn:hover{
+  background: var(--yp-fill-2);
+}
+:root .stats-modal-body{
+  padding: 0 var(--yp-s-4) var(--yp-s-4);
+  gap: var(--yp-s-3);
+}
+:root .stats-thumb-title-centered{
+  display: none;
+}
+:root .stats-thumb-row{
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 10px;
+}
+:root .stats-side-column{
+  width: 100%;
+  flex: none;
+}
+:root .stats-grid{
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 10px;
+  width: 100%;
+}
+:root .stats-card-pair{
+  display: contents;
+}
+:root .stats-card{
+  padding: var(--yp-s-3) var(--yp-s-4);
+  border-color: transparent;
+  border-radius: var(--yp-r-sm);
+  gap: var(--yp-s-4);
+}
+/* A card is not a control: nothing answers a hover. */
+:root .stats-card:hover{
+  transform: none;
+  box-shadow: none;
+}
+/* One colour for every icon, no tile behind it. */
+:root .stats-icon{
+  width: 24px;
+  height: 24px;
+  background: transparent;
+  color: var(--yp-text-1);
+}
+:root .stats-icon svg{
+  width: 24px;
+  height: 24px;
+  stroke: currentColor;
+}
+:root .stats-label{
+  margin-bottom: 1px;
+  font-size: var(--yp-fs-xs);
+  font-weight: 400;
+}
+:root .stats-value{
+  margin-bottom: 0;
+  font-weight: 500;
+}
+:root .stats-exact{
+  font-size: var(--yp-fs-xs);
+}
+:root .stats-thumb-left{
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 10px;
+  width: 100%;
+}
+:root .stats-thumb-img{
+  width: 48%;
+  max-width: 48%;
+  height: auto;
+  aspect-ratio: auto 16 / 9;
+  border-radius: var(--yp-r-sm);
+  object-fit: cover;
+}
+:root .stats-thumb-extras{
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 0;
+  justify-content: center;
+}
+:root .stats-thumb-extras .stats-card{
+  flex: 1;
+  width: 100%;
+  box-sizing: border-box;
+}
+:root .stats-author-big{
+  display: none;
+}
+@media(max-width:680px){
+  :root .stats-grid{
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+}

@@ -83,6 +83,9 @@ function installDeps(opts = {}) {
   detachFns = [];
   delete window._enhancedInitialized;
   delete window.YouTubePlusEnhanced;
+  delete window.__ytp_history_wrapped;
+  require('../src/cleanup-manager.js');
+  require('../src/utils.js');
 
   mockLocation({
     hostname: 'www.youtube.com',
@@ -139,6 +142,7 @@ function installDeps(opts = {}) {
       ),
       debounce: jest.fn(fn => Object.assign(jest.fn(fn), { cancel: jest.fn() })),
       storage,
+      migrations: global.ytpMigrations,
       StyleManager: { add: jest.fn(), remove: jest.fn(), clear: jest.fn() },
       logger: { debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
       SETTINGS_KEY: 'youtube_plus_settings',
@@ -155,8 +159,8 @@ function installDeps(opts = {}) {
       onDomReady: jest.fn(cb => {
         if (typeof cb === 'function') cb();
       }),
-      ObserverRegistry: { track: jest.fn(), untrack: jest.fn() },
       cleanupManager,
+      onNavigate: globalThis.ytpOnNavigate,
     },
   });
 
@@ -500,7 +504,7 @@ describe('Enhanced manual playback quality', () => {
     expect(player.setPlaybackQuality).toHaveBeenCalledTimes(2);
   });
 
-  test('reapplies after a navigation refresh and after a settings update', async () => {
+  test('reapplies after a navigation and after a settings update', async () => {
     installDeps({ storedQuality: 'hd1080' });
     const player = createPlayer({ quality: 'hd720' });
     require('../src/enhanced.js');
@@ -508,7 +512,7 @@ describe('Enhanced manual playback quality', () => {
     await settle();
     expect(player.setPlaybackQuality).toHaveBeenCalledTimes(1);
 
-    window.dispatchEvent(new CustomEvent('yp:nav-refresh'));
+    window.dispatchEvent(new CustomEvent('yt-navigate-finish'));
     await settle(1000);
     expect(player.setPlaybackQuality).toHaveBeenCalledTimes(2);
 

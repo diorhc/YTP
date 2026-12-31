@@ -1,0 +1,5 @@
+/* hide-player-products $ Hide product cards over the video */
+
+.html5-video-player :is(.ytp-suggested-action, .ytp-featured-product) {
+  display: none !important;
+}

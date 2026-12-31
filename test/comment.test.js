@@ -8,8 +8,11 @@
 
 // Mirrors the utils.js test-hook gate: the mock YouTubeUtils object below
 // stands in for the real surface, so it carries the same gated exposure.
-const exposeTestHooks = (facade, hooks) => {
-  if (window.__YTP_TEST_HOOKS__ === true) facade.testHooks = hooks;
+const exposeTestHooks = (facadeName, hooks) => {
+  if (window.__YTP_TEST_HOOKS__ !== true) return;
+  const facade = (window[facadeName] ||= {});
+  facade.testHooks = hooks;
+  Object.assign(facade, hooks);
 };
 
 describe('Comment Module', () => {
@@ -48,6 +51,10 @@ describe('Comment Module', () => {
         cleanup: () => {
           /* mock */
         },
+      },
+      registerListenerSafe: (target, type, handler, opts) => {
+        target?.addEventListener?.(type, handler, opts);
+        return Symbol('listener-key');
       },
       logError: jest.fn(),
       logSuppressed: jest.fn(),
@@ -141,21 +148,52 @@ describe('Comment Module', () => {
   });
 
   describe('Settings Management', () => {
-    test('saves settings to localStorage and retrieves them accurately', () => {
+    test('persists the enabled flag through the shared store and reads it back', () => {
+      /** @type {Record<string, Record<string, unknown>>} */
+      const modules = {};
+      window.YouTubePlusSettingsStore = /** @type {any} */ ({
+        moduleBridge: () => window.YouTubePlusSettingsStore,
+        getModuleSettings: name => modules[name] || {},
+        updateModuleSettings: (name, patch) => {
+          modules[name] = { ...(modules[name] || {}), ...patch };
+          return true;
+        },
+      });
+
       window.YouTubePlusComment.testHooks.CONFIG.enabled = false;
       window.YouTubePlusComment.testHooks.settings.save();
-
-      const raw = localStorage.getItem('youtube_comment_manager_settings');
-      expect(raw).toBeTruthy();
-      const parsed = JSON.parse(raw || '{}');
-      expect(parsed.enabled).toBe(false);
+      expect(modules.comment).toEqual({ enabled: false });
 
       window.YouTubePlusComment.testHooks.CONFIG.enabled = true;
       window.YouTubePlusComment.testHooks.settings.load();
       expect(window.YouTubePlusComment.testHooks.CONFIG.enabled).toBe(false);
+
+      delete window.YouTubePlusSettingsStore;
     });
 
-    test('handles missing or invalid localStorage data gracefully with default config', () => {
+    test('falls back to the shared GM key when the blob is absent', () => {
+      const gm = new Map();
+      window.YouTubePlusSettingsStore = /** @type {any} */ ({
+        moduleBridge: () => null,
+        readGmValue: key => (gm.has(key) ? gm.get(key) : null),
+        writeGmValue: (key, value) => {
+          gm.set(key, value);
+          return true;
+        },
+      });
+
+      window.YouTubePlusComment.testHooks.CONFIG.enabled = false;
+      window.YouTubePlusComment.testHooks.settings.save();
+      expect(gm.get('ytp_comment_v1')).toEqual({ v: 1, enabled: false });
+
+      window.YouTubePlusComment.testHooks.CONFIG.enabled = true;
+      window.YouTubePlusComment.testHooks.settings.load();
+      expect(window.YouTubePlusComment.testHooks.CONFIG.enabled).toBe(false);
+
+      delete window.YouTubePlusSettingsStore;
+    });
+
+    test('handles missing or invalid stored data with default config', () => {
       localStorage.removeItem('youtube_comment_manager_settings');
       window.YouTubePlusComment.testHooks.settings.load();
       expect(window.YouTubePlusComment.testHooks.CONFIG.enabled).toBe(true);
@@ -291,6 +329,29 @@ describe('Comment Module', () => {
       btn.click();
       expect(text.textContent).toBe('Hello world');
 
+      global.fetch = origFetch;
+    });
+
+    test('the original comes back with its links', async () => {
+      const thread = document.createElement('ytd-comment-thread-renderer');
+      thread.innerHTML =
+        '<div id="content-text">See <a href="/watch?v=abc&t=62s">1:02</a> please</div>';
+      document.body.appendChild(thread);
+      const text = thread.querySelector('#content-text');
+      const link = text.querySelector('a');
+      window.YouTubePlusComment.testHooks.addTranslateButton(thread);
+      const btn = thread.querySelector('.yp-comment-translate-btn');
+      const origFetch = global.fetch;
+      global.fetch = jest
+        .fn()
+        .mockResolvedValue({ ok: true, json: async () => [[['Mira 1:02', 'See 1:02 please']]] });
+
+      btn.click();
+      await new Promise(r => setTimeout(r, 20));
+      expect(text.textContent).toBe('Mira 1:02');
+      btn.click();
+      expect(text.textContent).toBe('See 1:02 please');
+      expect(text.querySelector('a')).toBe(link);
       global.fetch = origFetch;
     });
 

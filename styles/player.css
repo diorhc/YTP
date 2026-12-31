@@ -1,0 +1,1009 @@
+/* player $ Player surface, Vision dock and loop controls */
+
+/* ============================================================
+ * SHARED PLAYER BUTTONS (Classic chrome; the Vision dock sizes its own)
+ * ============================================================ */
+
+.yp-screenshot-button,
+.yp-pip-button,
+.yp-thumbnail-button,
+.yp-zoom-button,
+.yp-stats-button,
+.yp-loop-button,
+.videoStats.ytp-button {
+  position: relative;
+  width: 44px;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: top;
+  background: transparent;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.yp-screenshot-button:hover,
+.yp-pip-button:hover,
+.yp-thumbnail-button:hover,
+.yp-zoom-button:hover,
+.yp-stats-button:hover,
+.yp-loop-button:hover,
+.videoStats.ytp-button:hover {
+  transform: scale(1.1);
+  color: var(--yp-accent);
+}
+
+.yp-screenshot-button:active,
+.yp-pip-button:active,
+.yp-thumbnail-button:active,
+.yp-zoom-button:active,
+.yp-stats-button:active,
+.yp-loop-button:active,
+.videoStats.ytp-button:active {
+  transform: scale(0.96);
+}
+
+/* Loop is on. Stronger than the dock's own colour. */
+.yp-loop-button.yp-loop-button.is-looping {
+  color: var(--yp-accent);
+}
+
+.ytp-right-controls .yp-loop-button svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+}
+
+/* ============================================================
+ * VISION TOP FLOATING DOCK (.vision-top-center-dock)
+ * ============================================================ */
+.vision-top-center-dock{
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  
+  
+  z-index: 2100;
+  color: var(--yp-text-1);
+  transition: opacity var(--yp-dur-3) var(--yp-ease), transform var(--yp-dur-3) var(--yp-ease);
+}
+
+/* Scoped to the dock: the feature bundles size the same buttons for the Classic
+ * controls with one class, and they load after this bundle on an SPA arrival. */
+.vision-top-center-dock .vision-dock-btn{
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: transparent;
+  border: none;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform var(--yp-dur-3) var(--yp-ease), background-color var(--yp-dur-3) var(--yp-ease);
+}
+
+.vision-dock-btn svg{
+  width: 18px;
+  height: 18px;
+}
+
+.vision-top-center-dock .vision-dock-btn:hover{
+  background: var(--yp-fill-2);
+  transform: scale(1.08);
+  color: var(--yp-accent);
+}
+
+.vision-top-center-dock .vision-dock-btn:active{
+  transform: scale(0.96) !important;
+}
+
+/* Autohide integration */
+/* The Shorts player always hides its own bar; its dock has a rule in Vision. */
+.ytp-autohide:not(#shorts-player) .vision-top-center-dock,
+.ytp-hide-controls:not(#shorts-player) .vision-top-center-dock {
+  opacity: 0 !important;
+  transform: translate(-50%, -10px) !important;
+  pointer-events: none !important;
+}
+
+/* Zoom popover styling in design system */
+#yp-zoom-control{
+  position: absolute;
+  z-index: 2200;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--yp-mat-bg);
+  border: 1px solid var(--yp-mat-line);
+  color: var(--yp-text-1);
+  font-size: 12px;
+  box-shadow: var(--yp-mat-shadow);
+  
+  
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 6px);
+  transition: opacity var(--yp-dur-3) var(--yp-ease), transform var(--yp-dur-3) var(--yp-ease);
+}
+
+#yp-zoom-control.visible,
+.ytp-autohide #yp-zoom-control.visible,
+.ytp-hide-controls #yp-zoom-control.visible{
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+
+#yp-zoom-control input[type=range]{
+  width: 100px;
+  -webkit-appearance: none;
+  background: transparent;
+  height: 24px;
+  outline: none;
+}
+
+#yp-zoom-control input[type=range]::-webkit-slider-runnable-track{
+  height: 4px;
+  background: var(--yp-line-2);
+  border-radius: 2px;
+}
+
+#yp-zoom-control input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--yp-text-1);
+  cursor: pointer;
+  margin-top: -4px;
+}
+
+#yp-zoom-control input[type=range]::-moz-range-track{
+  height: 4px;
+  background: var(--yp-line-2);
+  border-radius: 2px;
+}
+
+#yp-zoom-control input[type=range]::-moz-range-thumb{
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--yp-text-1);
+  border: none;
+  cursor: pointer;
+}
+
+#yp-zoom-control .zoom-label{
+  min-width: 36px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0 4px;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+#yp-zoom-control .zoom-reset{
+  background: var(--yp-fill-2);
+  border: none;
+  color: inherit;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  cursor: pointer;
+  width: 24px;
+  height: 24px;
+  transition: background-color var(--yp-dur-2) var(--yp-ease), transform var(--yp-dur-2) var(--yp-ease);
+}
+
+#yp-zoom-control .zoom-reset:hover{
+  background: var(--yp-fill-2);
+  transform: scale(1.08);
+}
+
+#yp-zoom-control .zoom-reset svg{
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+
+/* ============================================================
+   Loop Indicators & Popovers (Vision & Classic)
+   ============================================================ */
+.yp-loop-indicator{
+  position: absolute;
+  top: 0;
+  height: 100%;
+  pointer-events: none;
+  z-index: 38;
+  box-sizing: border-box;
+  background: rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), inset 0 -1px 0 rgba(255, 255, 255, 0.2);
+  transition: background-color var(--yp-dur-2) var(--yp-ease), box-shadow var(--yp-dur-2) var(--yp-ease);
+}
+
+.yp-loop-indicator.is-active{
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.3) 0%, rgba(255, 255, 255, 0.44) 50%, rgba(255, 255, 255, 0.3) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.68), inset 0 -1px 0 rgba(255, 255, 255, 0.38), 0 0 8px rgba(255, 255, 255, 0.28);
+}
+
+.yp-loop-indicator.is-single{
+  background: transparent;
+  box-shadow: none;
+}
+
+.yp-loop-indicator::before,
+.yp-loop-indicator::after{
+  content: '';
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 13px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  transition: background-color var(--yp-dur-2) var(--yp-ease), box-shadow var(--yp-dur-2) var(--yp-ease), height var(--yp-dur-2) var(--yp-ease);
+}
+
+.yp-loop-indicator::before{
+  left: -1.5px;
+}
+
+.yp-loop-indicator::after{
+  right: -1.5px;
+}
+
+.yp-loop-indicator.is-single::before{
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.yp-loop-indicator.is-single::after{
+  display: none;
+}
+
+.yp-loop-indicator.is-active::before,
+.yp-loop-indicator.is-active::after{
+  background: #ffffff;
+  height: 15px;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.7), 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+
+.ytp-progress-bar-container:hover .yp-loop-indicator::before,
+.ytp-progress-bar-container:hover .yp-loop-indicator::after{
+  height: 17px;
+}
+
+/* Vision Mode: Unified Floating Glass Range Pill */
+.yp-loop-range-pill{
+  position: absolute;
+  bottom: 16px;
+  left: clamp(var(--yp-loop-pill-pad, 108px), var(--yp-loop-pos, 50%), calc(100% - var(--yp-loop-pill-pad, 108px)));
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 32px;
+  min-height: 32px;
+  line-height: 1;
+  padding: 0 7px 0 8px;
+  border-radius: 999px;
+  color: var(--yp-text-1);
+  box-shadow: var(--yp-mat-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  z-index: 40;
+  pointer-events: auto;
+  white-space: nowrap;
+  user-select: none;
+  box-sizing: border-box;
+  font-family: Roboto, Arial, sans-serif;
+  transition: border-color var(--yp-dur-2) var(--yp-ease), box-shadow var(--yp-dur-2) var(--yp-ease), opacity var(--yp-dur-2) var(--yp-ease);
+}
+
+html:not([dark]) .yp-loop-range-pill{
+  box-shadow: var(--yp-mat-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.yp-loop-range-pill.yp-loop-pill--single{
+  --yp-loop-pill-pad: 50px;
+  padding: 0 6px 0 7px;
+}
+
+.yp-loop-range-pill.is-active{
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+html:not([dark]) .yp-loop-range-pill.is-active{
+  border-color: var(--yp-line-2);
+}
+
+.yp-loop-pill-btn{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 24px;
+  min-width: 0;
+  min-height: 0;
+  line-height: 1;
+  padding: 0 6px;
+  margin: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color var(--yp-dur-2) var(--yp-ease), color var(--yp-dur-2) var(--yp-ease), transform var(--yp-dur-1) var(--yp-ease);
+}
+
+.yp-loop-pill-btn:hover{
+  background: var(--yp-fill-2);
+}
+
+.yp-loop-pill-btn:active{
+  transform: scale(0.95);
+}
+
+.yp-loop-pill-toggle{
+  width: 20px;
+  padding: 0;
+}
+
+.yp-loop-status-dot{
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.75px solid var(--yp-text-2);
+  background: transparent;
+  box-sizing: border-box;
+  transition: background-color var(--yp-dur-2) var(--yp-ease), border-color var(--yp-dur-2) var(--yp-ease), box-shadow var(--yp-dur-2) var(--yp-ease);
+}
+
+.yp-loop-range-pill.is-active .yp-loop-status-dot{
+  background: var(--yp-accent);
+  border-color: var(--yp-accent);
+  box-shadow: 0 0 8px var(--yp-accent);
+}
+
+.yp-loop-point-tag{
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--yp-text-2);
+  line-height: 1;
+  opacity: 0.85;
+}
+
+.yp-loop-range-pill.yp-loop-pill--range .yp-loop-point-tag{
+  display: none;
+}
+
+.yp-loop-point-tag--solo{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--yp-accent-soft);
+  color: var(--yp-accent);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  opacity: 1;
+}
+
+.yp-loop-time-val{
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--yp-text-1);
+  line-height: 1;
+}
+
+.yp-loop-pill-arrow{
+  display: inline-flex;
+  align-items: center;
+  color: var(--yp-text-3);
+  line-height: 1;
+  pointer-events: none;
+}
+
+.yp-loop-pill-sep{
+  width: 1px;
+  height: 14px;
+  margin: 0 3px;
+  background: var(--yp-mat-line);
+  flex-shrink: 0;
+}
+
+.yp-loop-pill-duration{
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--yp-text-2);
+  padding: 0 3px;
+  line-height: 1;
+}
+
+.yp-loop-pill-reset{
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--yp-text-2);
+}
+
+.yp-loop-pill-reset:hover{
+  background: var(--yp-accent-soft);
+  color: var(--yp-accent);
+}
+
+/* Classic Mode: Dual Flag-Pins with Cyan Needles */
+.yp-loop-classic-marker{
+  position: absolute;
+  bottom: 5px;
+  display: inline-flex;
+  flex-direction: column;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  color: var(--yp-text-1);
+  z-index: 40;
+  pointer-events: auto;
+  white-space: nowrap;
+  user-select: none;
+  cursor: pointer;
+  font-family: Roboto, Arial, sans-serif;
+}
+
+.yp-loop-classic-marker.is-align-left{
+  transform: translateX(-100%);
+  align-items: flex-end;
+}
+
+.yp-loop-classic-marker.is-align-right{
+  transform: translateX(0);
+  align-items: flex-start;
+}
+
+.yp-loop-classic-flag{
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  background: var(--yp-mat-thick-bg);
+  border: 1.5px solid var(--yp-info);
+  border-radius: 5px;
+  color: var(--yp-text-1);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: var(--yp-shadow-1);
+  box-sizing: border-box;
+  transition: background-color var(--yp-dur-2) var(--yp-ease), border-color var(--yp-dur-2) var(--yp-ease), transform var(--yp-dur-1) var(--yp-ease);
+}
+
+.yp-loop-classic-marker.is-align-left .yp-loop-classic-flag{
+  border-radius: 5px 5px 0 5px;
+}
+
+.yp-loop-classic-marker.is-align-right .yp-loop-classic-flag{
+  border-radius: 5px 5px 5px 0;
+}
+
+.yp-loop-classic-marker:hover .yp-loop-classic-flag{
+  background: var(--yp-mat-bg);
+}
+
+.yp-loop-classic-marker:active .yp-loop-classic-flag{
+  transform: scale(0.96);
+}
+
+.yp-loop-classic-marker.is-active .yp-loop-classic-flag{
+  border-color: var(--yp-info);
+  box-shadow: var(--yp-shadow-1), 0 0 8px rgba(62, 166, 255, 0.3);
+}
+
+.yp-loop-classic-flag-letter{
+  color: var(--yp-info);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.yp-loop-classic-marker.is-active .yp-loop-classic-flag-letter{
+  color: var(--yp-accent);
+}
+
+.yp-loop-classic-flag-time{
+  color: var(--yp-text-1);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.yp-loop-classic-needle{
+  width: 2px;
+  height: 10px;
+  background: var(--yp-info);
+  box-shadow: 0 0 5px var(--yp-info);
+  transition: height var(--yp-dur-2) var(--yp-ease);
+}
+
+.yp-loop-classic-marker.is-lifted .yp-loop-classic-needle{
+  height: 38px;
+}
+
+/* Vision Top Dock Loop Popover */
+#yp-vision-loop-pill{
+  position: absolute;
+  top: 62px;
+  bottom: auto;
+  transform: translateX(-50%);
+  max-width: calc(100% - var(--yp-s-2) - var(--yp-s-2));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 18px;
+  background: var(--yp-mat-bg);
+  border: 1px solid var(--yp-mat-line);
+  
+  
+  box-shadow: var(--yp-mat-shadow);
+  z-index: 2200;
+  color: var(--yp-text-1);
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity var(--yp-dur-3) var(--yp-ease), transform var(--yp-dur-3) var(--yp-ease);
+}
+
+#yp-vision-loop-pill.visible{
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.yp-vision-loop-header{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+}
+
+.yp-vision-loop-toggle-btn{
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  background: var(--yp-fill-2);
+  color: var(--yp-text-1);
+  border: 1px solid var(--yp-mat-line);
+  border-radius: 999px;
+  padding: 0 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--yp-dur-2) var(--yp-ease), border-color var(--yp-dur-2) var(--yp-ease), color var(--yp-dur-2) var(--yp-ease), box-shadow var(--yp-dur-2) var(--yp-ease), transform var(--yp-dur-2) var(--yp-ease);
+}
+
+.yp-vision-loop-toggle-btn:hover{
+  background: var(--yp-fill-2);
+}
+
+.yp-vision-loop-toggle-btn:active{
+  transform: scale(0.96);
+}
+
+.yp-vision-loop-toggle-btn.is-active{
+  background: var(--yp-accent);
+  color: #ffffff;
+  border-color: var(--yp-accent);
+  box-shadow: 0 2px 10px rgba(255, 0, 51, 0.28);
+}
+
+.yp-vision-reset-btn{
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--yp-fill-2);
+  border: 1px solid var(--yp-mat-line);
+  color: var(--yp-text-2);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  flex-shrink: 0;
+  transition: background-color var(--yp-dur-2) var(--yp-ease), color var(--yp-dur-2) var(--yp-ease), transform var(--yp-dur-2) var(--yp-ease), border-color var(--yp-dur-2) var(--yp-ease);
+}
+
+.yp-vision-reset-btn:hover{
+  background: var(--yp-fill-2);
+  color: var(--yp-text-1);
+  transform: rotate(-35deg) scale(1.05);
+}
+
+.yp-vision-reset-btn:active{
+  transform: scale(0.94);
+}
+
+.yp-vision-loop-cards{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.yp-vision-loop-card{
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  width: 168px;
+  min-width: 168px;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--yp-fill-1);
+  border: 1px solid var(--yp-mat-line);
+  color: var(--yp-text-1);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background-color var(--yp-dur-2) var(--yp-ease), border-color var(--yp-dur-2) var(--yp-ease), transform var(--yp-dur-2) var(--yp-ease), box-shadow var(--yp-dur-2) var(--yp-ease);
+}
+
+.yp-vision-loop-card:hover{
+  background: var(--yp-fill-2);
+  border-color: var(--yp-line-2);
+  transform: translateY(-1px);
+  box-shadow: var(--yp-shadow-1);
+}
+
+.yp-vision-loop-card:active{
+  transform: scale(0.98);
+}
+
+.yp-vision-loop-card.has-point{
+  border-color: rgba(255, 0, 51, 0.38);
+}
+
+.yp-vision-loop-card-top{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.yp-vision-loop-card-label{
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.yp-vision-set-btn-tag{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--yp-fill-2);
+  border: 1px solid var(--yp-mat-line);
+  color: var(--yp-text-1);
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+.yp-vision-loop-card.has-point .yp-vision-set-btn-tag{
+  background: rgba(255, 0, 51, 0.14);
+  border-color: rgba(255, 0, 51, 0.36);
+  color: var(--yp-accent);
+}
+
+.yp-vision-loop-card-title{
+  display: block;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--yp-text-2);
+  /* Point labels are dictionary strings and longer than the 168px card's
+   * single line; wrap instead of truncating them. */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+
+.yp-vision-set-btn-val{
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--yp-text-1);
+  font-variant-numeric: tabular-nums;
+  background: var(--yp-fill-1);
+  border: 1px solid var(--yp-mat-line);
+  border-radius: 6px;
+  padding: 2px 6px;
+  line-height: 1.1;
+  flex-shrink: 0;
+}
+
+.yp-vision-loop-preview-box{
+  width: 100%;
+  height: 78px;
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid var(--yp-mat-line);
+  background: var(--yp-fill-1);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.yp-vision-loop-preview-img{
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.yp-vision-loop-preview-empty{
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--yp-text-2);
+  font-size: 10.5px;
+  font-weight: 500;
+  opacity: 0.78;
+}
+
+.yp-vision-loop-middle{
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--yp-text-2);
+  opacity: 0.75;
+  flex-shrink: 0;
+  min-width: 16px;
+}
+
+.yp-vision-loop-middle-arrow{
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.yp-vision-loop-middle-duration{
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--yp-text-1);
+  background: var(--yp-fill-2);
+  border: 1px solid var(--yp-mat-line);
+  border-radius: 999px;
+  padding: 1px 6px;
+}
+
+/* Classic Mode Loop Dropdown */
+#yp-classic-loop-dropdown{
+  inset: auto;
+  position: fixed;
+  margin: 0;
+  min-width: 215px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--yp-mat-bg);
+  border: 1px solid var(--yp-mat-line);
+  color: var(--yp-text-1);
+  box-shadow: var(--yp-mat-shadow);
+  border-radius: 12px;
+  padding: 6px;
+  transform: translateX(-50%) translateY(6px) scale(.97);
+  opacity: 0;
+  pointer-events: none;
+  font-family: Roboto, Arial, sans-serif;
+  user-select: none;
+  transition: opacity var(--yp-dur-3) var(--yp-ease-out), transform var(--yp-dur-3) var(--yp-ease-out), overlay var(--yp-dur-3) allow-discrete;
+}
+
+#yp-classic-loop-dropdown:popover-open{
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(-50%) translateY(0);
+}
+
+@starting-style {
+  #yp-classic-loop-dropdown:popover-open {
+    opacity: 0;
+    transform: translateX(-50%) translateY(6px) scale(.97);
+  }
+}
+
+.yp-classic-loop-item{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--yp-text-1);
+  cursor: pointer;
+  transition: background-color var(--yp-dur-2) var(--yp-ease), color var(--yp-dur-2) var(--yp-ease);
+}
+
+.yp-classic-loop-item:hover{
+  background: var(--yp-fill-2);
+}
+
+.yp-classic-loop-item-left{
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.yp-classic-loop-item-left svg{
+  flex-shrink: 0;
+  opacity: .85;
+}
+
+.yp-classic-loop-toggle-item{
+  font-weight: 600;
+}
+
+.yp-classic-loop-toggle-item.is-active{
+  color: var(--yp-accent);
+}
+
+.yp-classic-loop-status-badge{
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--yp-fill-2);
+  border: 1px solid var(--yp-mat-line);
+  color: var(--yp-text-2);
+}
+
+.yp-classic-loop-toggle-item.is-active .yp-classic-loop-status-badge{
+  background: var(--yp-accent-soft);
+  border-color: transparent;
+  color: var(--yp-text-1);
+}
+
+.yp-classic-loop-point-badge{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--yp-fill-2);
+  border: 1px solid var(--yp-mat-line);
+  color: var(--yp-text-2);
+  flex-shrink: 0;
+}
+
+.yp-classic-loop-item.has-point .yp-classic-loop-point-badge{
+  background: var(--yp-accent);
+  border-color: var(--yp-accent);
+  color: var(--yp-text-on-accent);
+}
+
+.yp-classic-loop-time-badge{
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--yp-text-2);
+  background: var(--yp-fill-1);
+  border: 1px solid var(--yp-mat-line);
+  padding: 1px 7px;
+  border-radius: 6px;
+}
+
+.yp-classic-loop-item.has-point .yp-classic-loop-time-badge{
+  color: var(--yp-text-1);
+}
+
+.yp-classic-loop-divider{
+  height: 1px;
+  background: var(--yp-mat-line);
+  margin: 2px 4px;
+}
+
+.yp-classic-reset-item{
+  color: var(--yp-text-2);
+  font-size: 12px;
+}
+
+.yp-classic-reset-item:hover{
+  color: var(--yp-accent);
+}
+
+.yp-classic-reset-item.is-disabled{
+  opacity: .45;
+}
+
+.vision-top-center-dock [data-yp-tip] {
+  position: relative;
+}
+
+.vision-top-center-dock [data-yp-tip]::after {
+  content: attr(data-yp-tip);
+  position: absolute;
+  top: calc(100% + 14px);
+  left: 50%;
+  translate: -50% 4px;
+  padding: 5px 10px;
+  border-radius: var(--yp-r-sm);
+  background: var(--yp-mat-thick-bg);
+  border: 1px solid var(--yp-mat-line);
+  box-shadow: var(--yp-shadow-1);
+  color: var(--yp-text-1);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    opacity var(--yp-dur-2) var(--yp-ease-out),
+    translate var(--yp-dur-2) var(--yp-ease-out);
+}
+
+.vision-top-center-dock [data-yp-tip]:hover::after {
+  opacity: 1;
+  translate: -50% 0;
+}
+
+/* The loop pill opens directly under the dock button; its header already
+ * names the action, so the tooltip would sit on top of that header. */
+.vision-top-center-dock [data-yp-tip].yp-loop-pill-open::after {
+  opacity: 0;
+}
+
+.vision-top-center-dock [data-yp-tip][aria-expanded="true"]::after,
+.vision-top-center-dock .yp-zoom-button:hover::after {
+  opacity: 0;
+}

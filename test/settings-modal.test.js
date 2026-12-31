@@ -46,6 +46,7 @@ describe('YouTubePlusSettingsModal', () => {
       bindSearchFilter: jest.fn(),
       setSettingByPath: jest.fn(),
       applySettingLive: jest.fn(),
+      scheduleThemeReload: jest.fn(),
       handleDownloadSiteToggle: jest.fn(),
       handleDownloadSiteInput: jest.fn(),
       handleMusicSettingToggle: jest.fn(),
@@ -86,26 +87,24 @@ describe('YouTubePlusSettingsModal', () => {
     jest.restoreAllMocks();
   });
 
-  test('creates modal with dialog semantics and aria-modal', () => {
+  test('creates a modal dialog with a label', () => {
     const modal = window.YouTubePlusSettingsModal.create(enhancer, triggerButton);
 
-    expect(modal.getAttribute('role')).toBe('dialog');
-    expect(modal.getAttribute('aria-modal')).toBe('true');
+    expect(modal.tagName).toBe('DIALOG');
     expect(modal.getAttribute('aria-label')).toBeTruthy();
     expect(modal.className).toContain('yp-settings-modal');
 
-    // Dismiss to clean up registered keydown listener
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    window.YouTubePlusSettingsModal.close();
   });
 
   test('Escape key dismisses modal and restores focus to previous active element', () => {
     const closedEventSpy = jest.fn();
     document.addEventListener('youtube-plus-settings-modal-closed', closedEventSpy);
 
-    const modal = window.YouTubePlusSettingsModal.create(enhancer, triggerButton);
-    document.body.appendChild(modal);
+    window.YouTubePlusSettingsModal.open(enhancer);
+    expect(document.querySelector('.yp-settings-modal')?.hasAttribute('open')).toBe(true);
 
-    // Press Escape
+    // Press Escape; the dialog shim mirrors the browser's native close.
     const escEvent = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true });
     window.dispatchEvent(escEvent);
 
@@ -134,6 +133,34 @@ describe('YouTubePlusSettingsModal', () => {
     document.removeEventListener('youtube-plus-settings-modal-closed', closedEventSpy);
   });
 
+  test('a closed listener moves an owned element out before the subtree sweep', () => {
+    const modal = window.YouTubePlusSettingsModal.create(enhancer, triggerButton);
+    document.body.appendChild(modal);
+
+    const child = document.createElement('button');
+    child.id = 'owned-child';
+    modal.appendChild(child);
+    const onClick = jest.fn();
+    window.YouTubePlusCleanupManager.registerListener(child, 'click', onClick);
+
+    const moveOut = () => {
+      document.body.appendChild(child);
+    };
+    document.addEventListener('youtube-plus-settings-modal-closed', moveOut);
+    try {
+      window.YouTubePlusSettingsModal.close();
+
+      expect(child.parentElement).toBe(document.body);
+      expect(document.querySelector('.yp-settings-modal')).toBeNull();
+      // The listener registered through CleanupManager survived the sweep.
+      child.click();
+      expect(onClick).toHaveBeenCalledTimes(1);
+    } finally {
+      document.removeEventListener('youtube-plus-settings-modal-closed', moveOut);
+      child.remove();
+    }
+  });
+
   test('clicking modal backdrop dismisses modal', () => {
     const modal = window.YouTubePlusSettingsModal.create(enhancer, triggerButton);
     document.body.appendChild(modal);
@@ -157,6 +184,103 @@ describe('YouTubePlusSettingsModal', () => {
     document.removeEventListener('youtube-plus-settings-modal-opened', openedEventSpy);
   });
 
+  test('a mouse click keeps the section list closed even when a script had set focus', () => {
+    jest.useFakeTimers();
+    try {
+      const focused = document.body.appendChild(document.createElement('button'));
+      const matches = focused.matches.bind(focused);
+      focused.matches = selector => selector === ':focus-visible' || matches(selector);
+      const quietAfterOpening = event => {
+        focused.focus();
+        const modal = window.YouTubePlusSettingsModal.open(enhancer, event);
+        jest.advanceTimersByTime(0);
+        return modal.querySelector('[data-yp-quiet-focus]') !== null;
+      };
+      expect(quietAfterOpening(new MouseEvent('click', { detail: 1 }))).toBe(true);
+      expect(quietAfterOpening(new MouseEvent('click', { detail: 0 }))).toBe(false);
+      focused.remove();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  describe('hidden sections are laid out while the page is idle', () => {
+    /** @type {Array<() => void>} */
+    let idle;
+    beforeEach(() => {
+      jest.useFakeTimers();
+      idle = [];
+      window.requestIdleCallback = /** @type {any} */ (fn => idle.push(fn));
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+      delete (/** @type {any} */ (window).requestIdleCallback);
+    });
+    const open = rects => {
+      const modal = window.YouTubePlusSettingsModal.open(enhancer);
+      const read = jest.fn();
+      const hidden = [...modal.querySelectorAll('.yp-settings-section.hidden')];
+      for (const section of hidden) {
+        section.getClientRects = () => rects;
+        const last = section.lastElementChild || section.appendChild(document.createElement('i'));
+        last.getBoundingClientRect = read.mockReturnValue({ bottom: 0 });
+      }
+      return { modal, read, hidden };
+    };
+
+    test('one section per idle period, after the entrance', () => {
+      const { read, hidden } = open([{ height: 0 }]);
+      expect(hidden.length).toBeGreaterThan(1);
+      expect(idle).toHaveLength(0);
+      const ready = () => hidden.filter(s => s.classList.contains('yp-section-ready')).length;
+      expect(ready()).toBe(0);
+      jest.advanceTimersByTime(1000);
+      idle.shift()();
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(ready()).toBe(1);
+      while (idle.length) idle.shift()();
+      expect(read).toHaveBeenCalledTimes(hidden.length);
+    });
+
+    test('a section that will scroll leaves room for the scrollbar', () => {
+      const { read, hidden } = open([{ height: 0 }]);
+      hidden[0].style.insetInlineEnd = '24px';
+      const stage = /** @type {HTMLElement} */ (hidden[0].parentElement);
+      Object.defineProperties(stage, {
+        offsetWidth: { value: 780 },
+        clientWidth: { value: 770 },
+        clientHeight: { value: 500 },
+      });
+      read.mockReturnValueOnce({ bottom: 900 }).mockReturnValueOnce({ bottom: 900 });
+      jest.advanceTimersByTime(1000);
+      while (idle.length) idle.shift()();
+      // On top of the inset the variant's stylesheet gives it.
+      expect(hidden[0].style.insetInlineEnd).toBe('34px');
+      expect(hidden[1].style.insetInlineEnd).toBe('');
+    });
+
+    test('sections taken out of the page are left alone', () => {
+      const { read } = open([]);
+      jest.advanceTimersByTime(1000);
+      while (idle.length) idle.shift()();
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    test('closing the window stops it, before and between the idle periods', () => {
+      open([{ height: 0 }]);
+      window.YouTubePlusSettingsModal.close();
+      jest.advanceTimersByTime(1000);
+      expect(idle).toHaveLength(0);
+
+      const { read } = open([{ height: 0 }]);
+      jest.advanceTimersByTime(1000);
+      idle.shift()();
+      window.YouTubePlusSettingsModal.close();
+      while (idle.length) idle.shift()();
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+  });
+
   test('openSettingsModal removes previously existing modal before opening new one', () => {
     window.YouTubePlusSettingsModal.open(enhancer);
     expect(document.querySelectorAll('.yp-settings-modal').length).toBe(1);
@@ -165,127 +289,59 @@ describe('YouTubePlusSettingsModal', () => {
     expect(document.querySelectorAll('.yp-settings-modal').length).toBe(1);
   });
 
+  test('reopening during the exit animation wires rows into the new dialog only', () => {
+    // A live motion layer keeps the closed dialog on screen for its exit.
+    /** @type {Array<() => void>} */
+    const pendingExits = [];
+    require('../src/styles.js');
+    const motion = /** @type {any} */ (window.YouTubePlusMotion);
+    jest.spyOn(motion, 'live').mockReturnValue(true);
+    jest
+      .spyOn(motion, 'exit')
+      .mockImplementation(
+        (/** @type {Element} */ _el, /** @type {string} */ _n, /** @type {() => void} */ done) => {
+          pendingExits.push(done);
+          return new Promise(() => undefined);
+        }
+      );
+    /** @type {Element[]} */
+    const wiredInto = [];
+    // What module rows do on open: wire the first settings dialog found.
+    const onOpened = () => {
+      const found = document.querySelector('.yp-settings-modal');
+      if (found) wiredInto.push(found);
+    };
+    document.addEventListener('youtube-plus-settings-modal-opened', onOpened);
+    try {
+      const first = window.YouTubePlusSettingsModal.open(enhancer);
+      window.YouTubePlusSettingsModal.close();
+      // Closed but still animating out: it must take no more input.
+      expect(first.isConnected).toBe(true);
+      expect(/** @type {HTMLElement} */ (first).inert).toBe(true);
+
+      const second = window.YouTubePlusSettingsModal.open(enhancer);
+      expect(first.isConnected).toBe(false);
+      expect(document.querySelectorAll('.yp-settings-modal')).toHaveLength(1);
+      expect(wiredInto.at(-1)).toBe(second);
+      // The stale exit finishing later leaves the new dialog alone.
+      for (const done of pendingExits) done();
+      expect(second.isConnected).toBe(true);
+    } finally {
+      document.removeEventListener('youtube-plus-settings-modal-opened', onOpened);
+      jest.restoreAllMocks();
+    }
+  });
+
   describe('Focus containment & AA contrast', () => {
     afterEach(() => {
       document.documentElement.removeAttribute('data-yp-variant');
     });
 
-    test('Vision mode: focus containment wraps Tab and Shift+Tab without selecting Classic controls', () => {
-      document.documentElement.removeAttribute('data-yp-variant');
-      const modal = window.YouTubePlusSettingsModal.create(enhancer, triggerButton);
-      document.body.appendChild(modal);
+    test('the accent achieves WCAG AA contrast under white button text (>= 4.5:1)', () => {
+      const tokens = fs.readFileSync(path.resolve(__dirname, '../src/styles.js'), 'utf8');
+      expect(tokens).toMatch(/--yp-accent:#c40029/);
 
-      const classicClose = modal.querySelector('#yp-close-settings-classic');
-      const classicSave = modal.querySelector('#yp-save-settings-classic');
-      const visionClose = modal.querySelector('#yp-close-settings');
-      const visionSave = modal.querySelector('#yp-save-settings');
-
-      expect(visionClose).not.toBeNull();
-      expect(visionSave).not.toBeNull();
-
-      // In Vision mode, Tab from visionSave must wrap to first focusable element
-      visionSave.focus();
-      expect(document.activeElement).toBe(visionSave);
-
-      const tabEvent = new KeyboardEvent('keydown', {
-        key: 'Tab',
-        bubbles: true,
-        cancelable: true,
-      });
-      window.dispatchEvent(tabEvent);
-
-      // Tab was trapped and prevented default
-      expect(tabEvent.defaultPrevented).toBe(true);
-      // Active element must NOT be classicSave or classicClose
-      expect(document.activeElement).not.toBe(classicSave);
-      expect(document.activeElement).not.toBe(classicClose);
-      expect(modal.contains(document.activeElement)).toBe(true);
-
-      // Now test Shift+Tab from first element wraps to last
-      const firstActive = document.activeElement;
-      expect(firstActive).not.toBeNull();
-      const shiftTabEvent = new KeyboardEvent('keydown', {
-        key: 'Tab',
-        shiftKey: true,
-        bubbles: true,
-        cancelable: true,
-      });
-      window.dispatchEvent(shiftTabEvent);
-
-      expect(shiftTabEvent.defaultPrevented).toBe(true);
-      expect(document.activeElement).not.toBe(classicSave);
-      expect(document.activeElement).not.toBe(classicClose);
-      expect(modal.contains(document.activeElement)).toBe(true);
-
-      // Clean up
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    });
-
-    test('Classic mode: focus containment wraps Tab and Shift+Tab without selecting Vision controls', () => {
-      document.documentElement.setAttribute('data-yp-variant', 'classic');
-      const modal = window.YouTubePlusSettingsModal.create(enhancer, triggerButton);
-      document.body.appendChild(modal);
-
-      const classicClose = modal.querySelector('#yp-close-settings-classic');
-      const classicSave = modal.querySelector('#yp-save-settings-classic');
-      const visionClose = modal.querySelector('#yp-close-settings');
-      const visionSave = modal.querySelector('#yp-save-settings');
-
-      expect(classicClose).not.toBeNull();
-      expect(classicSave).not.toBeNull();
-
-      // Focus classicClose (last element in Classic mode)
-      classicClose.focus();
-      expect(document.activeElement).toBe(classicClose);
-
-      const tabEvent = new KeyboardEvent('keydown', {
-        key: 'Tab',
-        bubbles: true,
-        cancelable: true,
-      });
-      window.dispatchEvent(tabEvent);
-
-      // Tab was trapped and prevented default (did NOT escape to body)
-      expect(tabEvent.defaultPrevented).toBe(true);
-      // Active element must NOT be visionSave or visionClose
-      expect(document.activeElement).not.toBe(visionSave);
-      expect(document.activeElement).not.toBe(visionClose);
-      expect(modal.contains(document.activeElement)).toBe(true);
-
-      // Shift+Tab from first element wraps to last visible control
-      const firstActive = document.activeElement;
-      expect(firstActive).not.toBeNull();
-      const shiftTabEvent = new KeyboardEvent('keydown', {
-        key: 'Tab',
-        shiftKey: true,
-        bubbles: true,
-        cancelable: true,
-      });
-      window.dispatchEvent(shiftTabEvent);
-
-      expect(shiftTabEvent.defaultPrevented).toBe(true);
-      expect(document.activeElement).not.toBe(visionSave);
-      expect(document.activeElement).not.toBe(visionClose);
-      expect(modal.contains(document.activeElement)).toBe(true);
-
-      // Clean up
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      expect(document.activeElement).toBe(triggerButton);
-    });
-
-    test('Classic save button achieves WCAG AA contrast ratio (>= 4.5:1 for 13px text)', () => {
-      const cssContent = fs.readFileSync(
-        path.resolve(__dirname, '../src/design-system.js'),
-        'utf8'
-      );
-      // Verify rule for .yp-classic-save uses --yp-accent-strong resolving to #cc0029
-      expect(cssContent).toContain('.yp-classic-save');
-      expect(cssContent).toMatch(
-        /\.yp-classic-save\s*\{[^}]*background:\s*var\(--yp-accent-strong\)/
-      );
-      expect(cssContent).toMatch(/--yp-accent-strong:\s*#cc0029/);
-
-      // Calculate exact WCAG contrast ratio for #cc0029 on #ffffff
+      // Calculate exact WCAG contrast ratio for #c40029 on #ffffff
       function sRGBtoLin(c) {
         c /= 255;
         return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
@@ -302,10 +358,62 @@ describe('YouTubePlusSettingsModal', () => {
         return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
       }
 
-      const contrastRatio = getContrast('#cc0029', '#ffffff');
+      const contrastRatio = getContrast('#c40029', '#ffffff');
       // Must be >= 4.5:1 (WCAG AA requirement for normal text under 18pt/14pt bold)
       expect(contrastRatio).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio).toBeCloseTo(5.83, 1);
+      expect(contrastRatio).toBeCloseTo(6.2, 1);
+    });
+
+    test('Classic settings nav rail clears nested backdrop-filter so sidebar matches panel glass', () => {
+      const cssContent = fs.readFileSync(
+        path.resolve(__dirname, '../styles/settings--classic.css'),
+        'utf8'
+      );
+      expect(cssContent).toMatch(/:root\s+\.yp-settings-nav-rail\s*\{[^}]*backdrop-filter:\s*none/);
+    });
+
+    test('Settings sections and Classic content keep balanced top and bottom spacing', () => {
+      const baseCss = fs.readFileSync(path.resolve(__dirname, '../styles/settings.css'), 'utf8');
+      const classicCss = fs.readFileSync(
+        path.resolve(__dirname, '../styles/settings--classic.css'),
+        'utf8'
+      );
+
+      expect(baseCss).toMatch(/\.yp-settings-shell\s*\{[^}]*height:\s*auto/);
+      expect(baseCss).toMatch(/\.yp-settings-section\s*\{[^}]*margin-bottom:\s*0/);
+      const visionCss = fs.readFileSync(
+        path.resolve(__dirname, '../styles/settings--vision.css'),
+        'utf8'
+      );
+      for (const css of [classicCss, visionCss]) {
+        expect(css).toMatch(/\.yp-settings-section\[data-section="voting"\]\s*\{[^}]*min-height:/);
+      }
+      expect(classicCss).toMatch(
+        /:root\s+\.yp-settings-shell\s*\{[^}]*height:\s*auto;[^}]*max-height:\s*var\(--yp-window-max\)/s
+      );
+      expect(classicCss).toMatch(
+        /:root\s+\.yp-settings-content\s*\{[^}]*padding:\s*var\(--yp-s-4\);/
+      );
+      expect(classicCss).toMatch(
+        /:root\s+\.yp-settings-section\[data-section="report"\],\s*:root\s+\.yp-settings-section\[data-section="about"\]\s*\{[^}]*min-height:\s*0/
+      );
+    });
+
+    test('removes transparentHeader bundle and applies material background to masthead header', () => {
+      expect(fs.existsSync(path.resolve(__dirname, '../styles/transparent-header.css'))).toBe(
+        false
+      );
+
+      const baseCss = fs.readFileSync(path.resolve(__dirname, '../styles/base.css'), 'utf8');
+      expect(baseCss).toMatch(
+        /html\[data-yp-style="glass"\]\s+ytd-masthead#masthead\s*>\s*#background\.ytd-masthead[\s\S]*background:\s*var\(--yp-mat-bg\)/
+      );
+      expect(baseCss).not.toMatch(/^\s*(?::root\s+)?ytd-masthead\b/m);
+      expect(baseCss).toMatch(/backdrop-filter:\s*var\(--yp-mat-blur\)/);
+
+      const helpers = /** @type {any} */ (window.YouTubePlusSettingsHelpers);
+      const html = helpers.createBasicSettingsSection({ enableStyles: true, styles: {} }, k => k);
+      expect(html).not.toContain('styles.transparentHeader');
     });
   });
 
@@ -317,6 +425,37 @@ describe('YouTubePlusSettingsModal', () => {
       document.body.appendChild(modal);
       return modal;
     };
+
+    test('choosing a YTDL version rebuilds the download menu with the new link', () => {
+      const rebuild = jest.fn();
+      window.YouTubePlusDownloadButton = /** @type {any} */ ({ rebuildDownloadDropdown: rebuild });
+      try {
+        const modal = openModal();
+        const select = document.createElement('select');
+        select.dataset.setting = 'downloadSiteCustomization.ytdl.version';
+        select.innerHTML = '<option value="v3"></option><option value="v2"></option>';
+        select.value = 'v2';
+        modal.querySelector('.yp-settings-panel')?.appendChild(select);
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+
+        expect(window.YouTubePlusModalHandlers.setSettingByPath).toHaveBeenCalledWith(
+          enhancer.settings,
+          'downloadSiteCustomization.ytdl.version',
+          'v2'
+        );
+        expect(rebuild).toHaveBeenCalledTimes(1);
+
+        // Other selects leave the menu alone.
+        const theme = document.createElement('select');
+        theme.dataset.setting = 'theme';
+        theme.innerHTML = '<option value="dark"></option>';
+        modal.querySelector('.yp-settings-panel')?.appendChild(theme);
+        theme.dispatchEvent(new Event('change', { bubbles: true }));
+        expect(rebuild).toHaveBeenCalledTimes(1);
+      } finally {
+        delete window.YouTubePlusDownloadButton;
+      }
+    });
 
     test('select changes persist through the settings path', () => {
       const modal = openModal();
@@ -382,6 +521,81 @@ describe('YouTubePlusSettingsModal', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
 
+    test('the music switch mirrors its submenu card', () => {
+      const modal = openModal();
+      window.YouTubePlusModalHandlers.isMusicSetting = jest.fn(() => true);
+      const section = document.createElement('div');
+      section.className = 'yp-settings-section';
+      const submenu = document.createElement('div');
+      submenu.className = 'music-submenu';
+      submenu.dataset.submenu = 'music';
+      section.appendChild(submenu);
+      const toggleBtn = document.createElement('button');
+      toggleBtn.className = 'yp-submenu-toggle';
+      toggleBtn.dataset.submenu = 'music';
+      section.appendChild(toggleBtn);
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.className = 'yp-settings-checkbox';
+      box.dataset.setting = 'enableMusic';
+      box.checked = true;
+      section.appendChild(box);
+      modal.querySelector('.yp-settings-panel')?.appendChild(section);
+
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+
+      expect(submenu.style.display).toBe('block');
+      expect(toggleBtn.hasAttribute('disabled')).toBe(false);
+      expect(toggleBtn.style.display).toBe('inline-flex');
+      expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+
+    test('enabling side-videos columns fills a missing count before saving', () => {
+      enhancer.settings = { styles: { sideVideosColumnsEnabled: false, sideVideosColumns: 0 } };
+      const modal = openModal();
+      const select = modal.querySelector(
+        '.style-side-videos-submenu select[data-setting="styles.sideVideosColumns"]'
+      );
+      expect(select).toBeInstanceOf(HTMLSelectElement);
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.className = 'yp-settings-checkbox';
+      box.dataset.setting = 'styles.sideVideosColumnsEnabled';
+      box.checked = true;
+      modal.querySelector('.yp-settings-panel')?.appendChild(box);
+
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+
+      expect(window.YouTubePlusModalHandlers.setSettingByPath).toHaveBeenCalledWith(
+        enhancer.settings,
+        'styles.sideVideosColumns',
+        1
+      );
+      expect(/** @type {HTMLSelectElement} */ (select).value).toBe('1');
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+
+    test('an appearance choice reloads so YouTube re-renders natively', () => {
+      const modal = openModal();
+      enhancer.handleThemeOptionsClick_ = jest.fn(() => true);
+      const pref = document.createElement('button');
+      pref.className = 'yp-theme-pref-btn';
+      pref.dataset.settingCard = 'styles.themePreference';
+      pref.dataset.value = 'dark';
+      modal.querySelector('.yp-settings-panel')?.appendChild(pref);
+
+      pref.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+      expect(window.YouTubePlusModalHandlers.scheduleThemeReload).toHaveBeenCalledWith(
+        expect.any(Object)
+      );
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+
     test('site input editing routes to the download input handler', () => {
       const modal = openModal();
       const input = document.createElement('input');
@@ -404,29 +618,78 @@ describe('YouTubePlusSettingsModal', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
 
+    test('a finished site edit is saved without a Save button', () => {
+      const modal = openModal();
+      const input = document.createElement('input');
+      input.className = 'download-site-input';
+      modal.querySelector('.yp-settings-panel')?.appendChild(input);
+      enhancer.saveSettings.mockClear();
+
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+
+      expect(enhancer.saveSettings).toHaveBeenCalledTimes(1);
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+
     test('hotkey blurs persist single normalized characters and save', () => {
       const modal = openModal();
       const speed = document.createElement('input');
       speed.type = 'text';
       speed.className = 'speed-hotkey-input';
       speed.dataset.speedHotkey = 'decrease';
-      speed.value = ' G ';
+      speed.value = ' Z ';
       modal.querySelector('.yp-settings-panel')?.appendChild(speed);
       const loop = document.createElement('input');
       loop.type = 'text';
       loop.className = 'loop-hotkey-input';
       loop.dataset.loopHotkey = 'setPointA';
-      loop.value = ' K';
+      loop.value = ' X';
       modal.querySelector('.yp-settings-panel')?.appendChild(loop);
 
       speed.dispatchEvent(new FocusEvent('blur'));
       loop.dispatchEvent(new FocusEvent('blur'));
 
-      expect(enhancer.settings.speedControlHotkeys.decrease).toBe('g');
-      expect(speed.value).toBe('g');
-      expect(enhancer.settings.loopHotkeys.setPointA).toBe('k');
-      expect(loop.value).toBe('k');
+      expect(enhancer.settings.speedControlHotkeys.decrease).toBe('z');
+      expect(speed.value).toBe('z');
+      expect(enhancer.settings.loopHotkeys.setPointA).toBe('x');
+      expect(loop.value).toBe('x');
       expect(enhancer.saveSettings).toHaveBeenCalled();
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+
+    test('a typed key replaces the current one and is saved at once', () => {
+      const modal = openModal();
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.maxLength = 1;
+      input.className = 'loop-hotkey-input';
+      input.dataset.loopHotkey = 'setPointA';
+      input.defaultValue = 'k';
+      modal.querySelector('.yp-settings-panel')?.appendChild(input);
+
+      const typed = new InputEvent('beforeinput', { data: 'X', bubbles: true, cancelable: true });
+      input.dispatchEvent(typed);
+
+      expect(typed.defaultPrevented).toBe(true);
+      expect(input.value).toBe('x');
+      expect(enhancer.settings.loopHotkeys.setPointA).toBe('x');
+      expect(enhancer.saveSettings).toHaveBeenCalledTimes(1);
+
+      // Erasing saves nothing; leaving the field empty shows the key in force.
+      input.value = '';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new FocusEvent('blur'));
+      expect(input.value).toBe('x');
+      expect(enhancer.settings.loopHotkeys.setPointA).toBe('x');
+      expect(enhancer.saveSettings).toHaveBeenCalledTimes(1);
+
+      // Other text fields keep the browser's own editing.
+      const text = document.createElement('input');
+      modal.querySelector('.yp-settings-panel')?.appendChild(text);
+      const free = new InputEvent('beforeinput', { data: 'a', bubbles: true, cancelable: true });
+      text.dispatchEvent(free);
+      expect(free.defaultPrevented).toBe(false);
 
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
@@ -557,7 +820,7 @@ describe('YouTubePlusSettingsModal', () => {
       }
     });
 
-    test('a foreign modal without a session is released defensively', () => {
+    test('a foreign modal without a session is released', () => {
       const foreign = document.createElement('div');
       foreign.className = 'yp-settings-modal';
       document.body.appendChild(foreign);
@@ -747,6 +1010,43 @@ describe('YouTubePlusSettingsModal', () => {
 
       expect(throwingDisposer).toHaveBeenCalled();
       expect(healthyDisposer).toHaveBeenCalled();
+    });
+
+    test('saving settings cleanly closes modal session without orphaned listeners or duplicate closed events', () => {
+      require('../src/modal-handlers.js');
+      // The real Basic enhancer exposes this delegate; the mock must too, or the
+      // click never reaches the Save branch.
+      enhancer.handleModalClickActions = window.YouTubePlusModalHandlers.handleModalClickActions;
+
+      const closedCount = jest.fn();
+      document.addEventListener('youtube-plus-settings-modal-closed', closedCount);
+
+      const initialKeydowns = window.YouTubePlusCleanupManager?.getListenerStats?.().active || 0;
+
+      try {
+        const modal1 = window.YouTubePlusSettingsModal.open(enhancer);
+        const saveBtn = modal1.querySelector('#yp-save-settings');
+        expect(saveBtn).not.toBeNull();
+
+        saveBtn.click();
+
+        expect(closedCount).toHaveBeenCalledTimes(1);
+
+        const afterSaveKeydowns =
+          window.YouTubePlusCleanupManager?.getListenerStats?.().active || 0;
+        expect(afterSaveKeydowns).toBeLessThanOrEqual(initialKeydowns);
+
+        const modal2 = window.YouTubePlusSettingsModal.open(enhancer);
+        expect(closedCount).toHaveBeenCalledTimes(1);
+
+        const closeBtn = modal2.querySelector('#yp-close-settings, .yp-settings-close');
+        expect(closeBtn).not.toBeNull();
+        closeBtn.click();
+
+        expect(closedCount).toHaveBeenCalledTimes(2);
+      } finally {
+        document.removeEventListener('youtube-plus-settings-modal-closed', closedCount);
+      }
     });
   });
 });

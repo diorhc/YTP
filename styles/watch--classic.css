@@ -1,0 +1,40 @@
+/* watch--classic $ Watch page, Classic */
+/* Classic variant only. StyleManager registers this bundle together with its
+ * base bundle while Classic is active, so the rules need no variant selector
+ * of their own. */
+/* The share of likes without colour: the text colour against a quiet track. */
+:root [data-yp-like-share="fill"]::before{
+  background: linear-gradient(var(--yp-like-fill-dir, to right), var(--yp-fill-2) var(--yp-like-share), transparent var(--yp-like-share));
+  opacity: 1;
+}
+/* The line lies on the lower edge and is cut by the button's own rounding. It
+   starts where the rounding leaves it visible, so a small share still shows. */
+:root [data-yp-like-share="line"]::before{
+  inset: 0;
+  height: auto;
+  border-radius: 20px;
+  background: linear-gradient(to right, var(--yp-text-1) var(--yp-like-share), var(--yp-fill-3) var(--yp-like-share)) center bottom / calc(100% - 20px) 2px no-repeat;
+}
+/* Shorts: one of YouTube's round action buttons. A given dislike fills the icon. */
+:root .yp-shorts-dislike-wrap{
+  margin-bottom: 10px;
+}
+:root .yp-shorts-dislike-btn{
+  background: var(--yp-fill-2);
+  backdrop-filter: none;
+  border: 0;
+  box-shadow: none;
+}
+:root .yp-shorts-dislike-btn:hover{
+  background: var(--yp-fill-3);
+}
+:root .yp-shorts-dislike-btn.is-active{
+  color: var(--yp-text-1);
+}
+:root .yp-shorts-dislike-btn.is-active svg{
+  fill: currentColor;
+}
+:root .yp-shorts-dislike-btn svg{
+  width: 24px;
+  height: 24px;
+}

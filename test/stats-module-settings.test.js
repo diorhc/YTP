@@ -52,12 +52,13 @@ function loadChain() {
   require('../src/cleanup-manager.js');
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/safe-dom.js');
   require('../src/mutation-coordinator.js');
   require('../src/event-delegation.js');
   require('../src/i18n.js');
   require('../src/feature-registry.js');
-  require('../src/design-system.js');
+  require('../src/styles.js');
 }
 
 function renderBanner() {
@@ -99,16 +100,7 @@ beforeEach(() => {
     pathname: '/channel/UC1234567890ABCDEFGHIJKL',
     href: 'https://www.youtube.com/channel/UC1234567890ABCDEFGHIJKL',
   });
-  globalThis.fetch = jest.fn(async url => {
-    if (String(url).includes('livecounts')) {
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({ followerCount: 1234, bottomOdos: [1, 2], viewCount: 5000 }),
-      };
-    }
-    return { ok: false, status: 404, json: async () => ({}) };
-  });
+  globalThis.fetch = jest.fn(async () => ({ ok: false, status: 404, json: async () => ({}) }));
 });
 
 afterEach(() => {
@@ -166,7 +158,8 @@ describe('channel overlay settings through the shared blob', () => {
     renderBanner();
 
     loadChain();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await settle();
 
     const el = /** @type {HTMLElement} */ (overlay());
@@ -191,7 +184,8 @@ describe('channel overlay settings through the shared blob', () => {
     renderBanner();
 
     loadChain();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await settle();
 
     const el = /** @type {HTMLElement} */ (overlay());
@@ -221,7 +215,8 @@ describe('channel overlay settings through the shared blob', () => {
     renderBanner();
 
     loadChain();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await settle();
     expect(/** @type {HTMLElement} */ (overlay()).style.backgroundColor).toBe(
       'rgba(0, 0, 0, 0.75)'
@@ -239,5 +234,32 @@ describe('channel overlay settings through the shared blob', () => {
       '.channel-stat'
     );
     expect(/** @type {HTMLElement} */ (videos).style.display).toBe('none');
+  });
+
+  test('the blob is seeded from the legacy keys and later writes go through the store', async () => {
+    localStorage.setItem('youtubeEnhancerOpacity', '0.4');
+    localStorage.setItem('show-views', 'false');
+    const { store: gm } = installGm({ [BLOB]: blobOf({}) });
+    installPolicy(true);
+    renderBanner();
+
+    loadChain();
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
+    await settle();
+
+    // The empty module namespace is migrated from the legacy keys on first read.
+    expect(/** @type {HTMLElement} */ (overlay()).style.backgroundColor).toBe('rgba(0, 0, 0, 0.4)');
+    const seeded = JSON.parse(gm.get(BLOB));
+    expect(seeded.modules.channelStats.opacity).toBe(0.4);
+    expect(seeded.modules.channelStats.showViews).toBe(false);
+
+    // A toggle in the overlay menu persists through the same store.
+    const checkbox = /** @type {HTMLInputElement} */ (document.getElementById('show-subscribers'));
+    checkbox.checked = false;
+    checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+
+    const written = JSON.parse(gm.get(BLOB));
+    expect(written.modules.channelStats.showSubscribers).toBe(false);
   });
 });

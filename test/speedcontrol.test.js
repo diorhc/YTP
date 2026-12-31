@@ -28,6 +28,8 @@ const setupSpeedDeps = () => {
         register: jest.fn(),
         cleanup: jest.fn(),
         registerAnimationFrame: jest.fn(id => id),
+        requestFrame: jest.fn(cb => requestAnimationFrame(cb)),
+        unregisterAnimationFrame: jest.fn(id => id),
         getListenerStats: jest.fn(() => ({ active: 0, registeredTotal: 0 })),
       },
       StyleManager: { add: jest.fn(), remove: jest.fn(), clear: jest.fn() },
@@ -54,6 +56,7 @@ const setupSpeedDeps = () => {
         },
         removeItem: key => localStorage.removeItem(key),
       },
+      migrations: global.ytpMigrations,
     },
   });
 
@@ -213,6 +216,58 @@ describe('Speed Control Module', () => {
       expect(localStorage.getItem('youtube_playback_speed')).toBe('3');
     });
 
+    test('with the shared blob the speed lives in modules.speed', () => {
+      /** @type {Record<string, Record<string, unknown>>} */
+      const modules = {};
+      window.YouTubePlusSettingsStore = /** @type {any} */ ({
+        moduleBridge: () => window.YouTubePlusSettingsStore,
+        getModuleSettings: name => modules[name] || {},
+        updateModuleSettings: (name, patch) => {
+          modules[name] = { ...(modules[name] || {}), ...patch };
+          return true;
+        },
+      });
+      jest.resetModules();
+      require('../src/speedcontrol.js');
+
+      window.YouTubePlusSpeedControl.changeSpeed(createEnhancer(), 2.5);
+
+      expect(modules.speed).toEqual({ current: 2.5 });
+      expect(localStorage.getItem('youtube_playback_speed')).toBeNull();
+    });
+
+    test('restore() reads the speed from the blob when it is present', () => {
+      const modules = { speed: { current: 1.75 } };
+      window.YouTubePlusSettingsStore = /** @type {any} */ ({
+        moduleBridge: () => window.YouTubePlusSettingsStore,
+        getModuleSettings: name => modules[name] || {},
+        updateModuleSettings: () => true,
+      });
+      jest.resetModules();
+      require('../src/speedcontrol.js');
+
+      expect(window.YouTubePlusSpeedControl.restore()).toBe(1.75);
+    });
+
+    test('restore() migrates the legacy speed into the blob on first read', () => {
+      /** @type {Record<string, Record<string, unknown>>} */
+      const modules = {};
+      window.YouTubePlusSettingsStore = /** @type {any} */ ({
+        moduleBridge: () => window.YouTubePlusSettingsStore,
+        getModuleSettings: name => modules[name] || {},
+        updateModuleSettings: (name, patch) => {
+          modules[name] = { ...(modules[name] || {}), ...patch };
+          return true;
+        },
+      });
+      localStorage.setItem('youtube_playback_speed', '1.5');
+      jest.resetModules();
+      require('../src/speedcontrol.js');
+
+      expect(window.YouTubePlusSpeedControl.restore()).toBe(1.5);
+      expect(modules.speed).toEqual({ current: 1.5 });
+    });
+
     test('real applyCurrentSpeed sets playbackRate on matching video elements', () => {
       const video = document.createElement('video');
       video.playbackRate = 1;
@@ -296,6 +351,30 @@ describe('Speed Control Module', () => {
       expect(video.playbackRate).toBe(1.5);
     });
 
+    test('a speed picked in the YouTube menu becomes the owned speed', () => {
+      const enhancer = createEnhancer();
+      const video = /** @type {HTMLVideoElement} */ (document.createElement('video'));
+      const menu = document.createElement('div');
+      menu.className = 'ytp-settings-menu';
+      const item = menu.appendChild(document.createElement('div'));
+      document.body.append(video, menu);
+      window.YouTubePlusSpeedControl.setupVideoObserver(enhancer);
+      window.YouTubePlusSpeedControl.changeSpeed(enhancer, 1.5);
+
+      item.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      video.playbackRate = 0.75;
+      video.dispatchEvent(new Event('ratechange'));
+      expect(video.playbackRate).toBe(0.75);
+      expect(enhancer.speedControl.currentSpeed).toBe(0.75);
+
+      // Later changes by the player itself return to the new choice.
+      const now = Date.now();
+      jest.spyOn(Date, 'now').mockReturnValue(now + 5000);
+      video.playbackRate = 1;
+      video.dispatchEvent(new Event('ratechange'));
+      expect(video.playbackRate).toBe(0.75);
+    });
+
     test('the player hold boost survives while Space is held, and the owner speed returns on release', () => {
       const enhancer = createEnhancer();
       const video = /** @type {HTMLVideoElement} */ (document.createElement('video'));
@@ -320,6 +399,50 @@ describe('Speed Control Module', () => {
       video.playbackRate = 2;
       video.dispatchEvent(new Event('ratechange'));
       expect(video.playbackRate).toBe(1);
+    });
+
+    test('the speed menu uses pop and the Vision badge rolls its value', () => {
+      const stop = jest.fn();
+      const enter = jest.fn();
+      const exit = jest.fn((_el, _name, done) => {
+        done?.();
+        return Promise.resolve();
+      });
+      const roll = jest.fn((el, text) => {
+        el.textContent = text;
+      });
+      Object.defineProperty(window, 'YouTubePlusMotion', {
+        configurable: true,
+        writable: true,
+        value: { live: () => true, enter, exit, roll, stop },
+      });
+      try {
+        const badge = document.createElement('button');
+        badge.id = 'yp-vision-speed-btn';
+        badge.className = 'speed-control-btn vision-dock-btn';
+        const value = document.createElement('span');
+        value.textContent = '1x';
+        badge.appendChild(value);
+        document.body.appendChild(badge);
+
+        const enhancer = createEnhancer();
+        const desc = window.YouTubePlusSpeedControl.DESCRIPTOR;
+        desc.command(enhancer);
+        const opts = document.querySelector('.speed-options');
+        // The menu grows out of the badge; the engine drops the CSS transition itself.
+        expect(enter).toHaveBeenCalledWith(opts, 'pop', badge);
+        expect(stop).not.toHaveBeenCalled();
+
+        desc.command(enhancer);
+        expect(exit).toHaveBeenCalledWith(opts, 'pop', expect.any(Function));
+        expect(opts.classList.contains('visible')).toBe(false);
+
+        window.YouTubePlusSpeedControl.changeSpeed(enhancer, 1.5);
+        expect(roll).toHaveBeenCalledWith(badge, '1.5x');
+        expect(badge.textContent).toBe('1.5x');
+      } finally {
+        delete window.YouTubePlusMotion;
+      }
     });
 
     test('a speed option applies even when the dropdown was built from a different enhancer', () => {
@@ -456,6 +579,33 @@ describe('Speed Control Module', () => {
       press('h');
       expect(localStorage.getItem('youtube_playback_speed')).toBeNull();
     });
+
+    test('a hotkey without an enhancer still works, and without a dispatcher is inert', () => {
+      // No enhancer handed in: the handler falls back to the owner-state surface.
+      window.YouTubePlusSpeedControl.registerHotkeys(null);
+      press('h');
+      expect(localStorage.getItem('youtube_playback_speed')).toBe('1.25');
+
+      // A registry without the shared dispatcher registers nothing and throws nothing.
+      const registry = window.YouTubePlusFeatureRegistry;
+      delete window.YouTubePlusFeatureRegistry;
+      try {
+        expect(() =>
+          window.YouTubePlusSpeedControl.registerHotkeys(createEnhancer())
+        ).not.toThrow();
+      } finally {
+        window.YouTubePlusFeatureRegistry = registry;
+      }
+    });
+
+    test('video wiring stays inert while the feature is off', () => {
+      window.YouTubePlusFeatureRegistry.FeatureLifecycle._reset();
+      const enhancer = createEnhancer();
+
+      // No runtime context: the video group has no owner and nothing is wired.
+      expect(() => window.YouTubePlusSpeedControl.setupVideoObserver(enhancer)).not.toThrow();
+      expect(enhancer._mouseButtonHeld).toBeUndefined();
+    });
   });
 
   describe('Style ownership', () => {
@@ -464,17 +614,17 @@ describe('Speed Control Module', () => {
       window.YouTubePlusFeatureRegistry?.FeatureLifecycle?._reset?.();
       delete window.YouTubePlusFeatureRegistry;
       window.YouTubePlusDesignSystem.getStyle = jest.fn(id =>
-        id === 'yp-speedcontrol-styles' ? '.speed-options{}' : ''
+        id === 'speed' ? '.speed-options{}' : ''
       );
       const sm = window.YouTubePlusDesignSystem.StyleManager;
       sm.add.mockClear();
       sm.remove.mockClear();
       require('../src/feature-registry.js');
       require('../src/speedcontrol.js');
-      expect(sm.add).toHaveBeenCalledWith('yp-speedcontrol-styles', '.speed-options{}');
+      expect(sm.add).toHaveBeenCalledWith('speed', '.speed-options{}');
 
       window.YouTubePlusFeatureRegistry.FeatureLifecycle._reset();
-      expect(sm.remove).toHaveBeenCalledWith('yp-speedcontrol-styles');
+      expect(sm.remove).toHaveBeenCalledWith('speed');
     });
   });
 

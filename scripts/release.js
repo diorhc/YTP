@@ -14,6 +14,9 @@ const GREASYFORK_WARN_RATIO = 0.85;
 const GREASYFORK_HARD_LIMIT_RATIO = 0.95;
 const computeSha256 = file =>
   crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+// Tokens that must never appear in a release artifact: build.js strips every
+// region between the markers, and the test-hook plumbing lives inside them.
+const TEST_ONLY_TOKENS = ['@test-only:start', '@test-only:end', 'exposeTestHooks', 'testHooks'];
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 function gitHead() {
   try {
@@ -65,6 +68,16 @@ function verifyReleasePackage({ packageDir = ROOT, tag } = {}) {
         errors.push(`Userscript metadata version mismatch: ${file}`);
       if (!header?.includes('@match') || !header?.includes('@grant'))
         errors.push(`Incomplete metadata: ${file}`);
+      if (/^\/\/\s*@resource\b/m.test(header || ''))
+        errors.push(`Release metadata must not declare @resource: ${file}`);
+      if (/^\/\/\s*@grant\s+GM_getResourceText\s*$/m.test(header || ''))
+        errors.push(`Release metadata must not request GM_getResourceText: ${file}`);
+      if (/globalThis\.__YouTubePlusEmbeddedStyles__\s*=\s*Object\.freeze\(/.test(code))
+        errors.push(`Release artifact embeds working-copy styles: ${file}`);
+      for (const token of TEST_ONLY_TOKENS) {
+        if (code.includes(token))
+          errors.push(`Release artifact contains test-only token "${token}": ${file}`);
+      }
       if (file === ARTIFACTS[0]) {
         // GreasyFork: code length is capped at 2 MiB characters, and any line
         // over 5000 characters containing "function" is flagged as minified.

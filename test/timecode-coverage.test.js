@@ -1,13 +1,13 @@
 /**
  * @jest-environment jsdom
  *
- * Comprehensive unit and integration test suite for src/timecode.js
+ * Unit and integration tests for src/timecode.js
  * targeting >= 80% line coverage across all functional paths:
  * extraction, detection, chapters, settings, hotkeys, panel CRUD,
  * drag-and-drop, playback tracking, export, and modal observer.
  */
 
-describe('Timecode Comprehensive Coverage Suite', () => {
+describe('Timecode', () => {
   let hooks;
   let api;
 
@@ -36,11 +36,12 @@ describe('Timecode Comprehensive Coverage Suite', () => {
     require('../src/cleanup-manager.js');
     require('../src/utils.js');
     require('../src/settings-store.js');
+    require('../src/migrations.js');
     require('../src/safe-dom.js');
     require('../src/event-delegation.js');
     require('../src/i18n.js');
     require('../src/feature-registry.js');
-    require('../src/design-system.js');
+    require('../src/styles.js');
     require('../src/mutation-coordinator.js');
 
     // Stubs for notifications and confirm
@@ -313,7 +314,7 @@ describe('Timecode Comprehensive Coverage Suite', () => {
       expect(window.YouTubeUtils.NotificationManager.show).toHaveBeenCalled();
     });
 
-    test('handles clipboard write failure gracefully', async () => {
+    test('handles clipboard write failure', async () => {
       const error = new Error('Clipboard denied');
       Object.assign(navigator, {
         clipboard: {
@@ -359,7 +360,7 @@ describe('Timecode Comprehensive Coverage Suite', () => {
       expect(api.config.panelPosition.top).toBe(250);
     });
 
-    test('loadSettings handles invalid JSON gracefully', () => {
+    test('loadSettings handles invalid JSON', () => {
       localStorage.setItem('youtube_timecode_settings', 'INVALID{JSON');
       expect(() => hooks.loadSettings()).not.toThrow();
       expect(api.config.shortcut.key).toBe('T');
@@ -444,8 +445,7 @@ describe('Timecode Comprehensive Coverage Suite', () => {
       expect(panel.querySelectorAll('.timecode-item').length).toBe(1);
     });
 
-    test('updateActiveItem highlights the item and removes pulse class after timeout', () => {
-      jest.useFakeTimers();
+    test('updateActiveItem highlights only the active row', () => {
       hooks.updateTimecodePanel([
         { time: 10, label: 'One', isChapter: false, isUserAdded: false },
         { time: 20, label: 'Two', isChapter: false, isUserAdded: false },
@@ -453,12 +453,9 @@ describe('Timecode Comprehensive Coverage Suite', () => {
       const items = panel.querySelectorAll('.timecode-item');
 
       hooks.updateActiveItem(items[1]);
+      expect(items[0].classList.contains('active')).toBe(false);
       expect(items[1].classList.contains('active')).toBe(true);
-      expect(items[1].classList.contains('pulse')).toBe(true);
-
-      jest.advanceTimersByTime(850);
       expect(items[1].classList.contains('pulse')).toBe(false);
-      jest.useRealTimers();
     });
   });
 
@@ -544,6 +541,8 @@ describe('Timecode Comprehensive Coverage Suite', () => {
           target.addEventListener(type, cb);
           return () => target.removeEventListener(type, cb);
         }),
+        onNavigate: globalThis.ytpOnNavigate,
+        hotkey: globalThis.ytpMakeHotkeyContext().hotkey,
         style: jest.fn(),
       };
 
@@ -574,6 +573,8 @@ describe('Timecode Comprehensive Coverage Suite', () => {
           target.addEventListener(type, cb);
           return () => target.removeEventListener(type, cb);
         }),
+        onNavigate: globalThis.ytpOnNavigate,
+        hotkey: globalThis.ytpMakeHotkeyContext().hotkey,
         style: jest.fn(),
       };
 
@@ -599,6 +600,8 @@ describe('Timecode Comprehensive Coverage Suite', () => {
           target.addEventListener(type, cb);
           return () => target.removeEventListener(type, cb);
         }),
+        onNavigate: globalThis.ytpOnNavigate,
+        hotkey: globalThis.ytpMakeHotkeyContext().hotkey,
         style: jest.fn(),
       };
 

@@ -1,8 +1,8 @@
-/** @jest-environment jsdom */
+/** @jest-environment <rootDir>/test/jsdom-environment.js */
 const fs = require('node:fs');
 const path = require('node:path');
 const { webcrypto } = require('node:crypto');
-const { JSDOM } = require('jsdom');
+const { JSDOM } = globalThis.nodeJsdom;
 const cleanupManagerSource = fs.readFileSync(
   path.join(__dirname, '../src/cleanup-manager.js'),
   'utf8'
@@ -12,6 +12,7 @@ const source = fs.readFileSync(path.join(__dirname, '../src/voting.js'), 'utf8')
 let dom, win, api;
 const response = (data, status = 200) => ({
   ok: status >= 200 && status < 300,
+  headers: new Map(),
   status,
   json: async () => data,
 });
@@ -104,6 +105,7 @@ test('bare array cannot silently become an empty valid page', async () => {
 test('unparseable aggregate cannot silently become zero votes', async () => {
   win.fetch = async () => ({
     ok: true,
+    headers: new Map(),
     status: 200,
     json: async () => {
       throw new SyntaxError('bad JSON');
@@ -145,6 +147,9 @@ test('voting init at document-start waits for <body> instead of throwing', () =>
     onSectionActive: jest.fn(),
     logSuppressed: jest.fn(),
   };
+  // Core escaper: voting.js renders the panel shell through
+  // YouTubeSafeDOM.escapeHTML, which the real bundle always provides.
+  w.YouTubeSafeDOM = { escapeHTML: (/** @type {string} */ s) => String(s ?? '') };
   w.eval(source);
   expect(w.document.body).toBeNull();
   expect(() => onStart()).not.toThrow();

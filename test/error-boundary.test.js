@@ -113,23 +113,16 @@ describe('YouTubeErrorBoundary (real integration)', () => {
     expect(localStorage.getItem(errorBoundary.config.storageKey)).toBeNull();
   });
 
-  test('global error event updates error counters and logs', () => {
-    const evt = new ErrorEvent('error', {
-      message: 'ReferenceError: bad value',
-      filename: 'https://www.youtube.com/watch',
-      lineno: 10,
-      colno: 20,
-      error: new ReferenceError('bad value'),
-    });
+  test('a global error event does NOT touch error counters (no global handler)', () => {
+    const before = errorBoundary.getErrorStats();
+    window.dispatchEvent(new Event('error'));
+    const after = errorBoundary.getErrorStats();
 
-    window.dispatchEvent(evt);
-
-    const stats = errorBoundary.getErrorStats();
-    expect(stats.totalErrors).toBeGreaterThanOrEqual(1);
-    expect(stats.lastErrorTime).toBeGreaterThan(0);
+    expect(after.totalErrors).toBe(before.totalErrors);
+    expect(after.lastErrorTime).toBe(before.lastErrorTime);
   });
 
-  test('unhandledrejection event increments counters', () => {
+  test('an unhandledrejection event does NOT touch counters (no global handler)', () => {
     const rejectionEvent = new Event('unhandledrejection');
     Object.defineProperty(rejectionEvent, 'reason', {
       value: new Error('promise failed hard'),
@@ -142,10 +135,11 @@ describe('YouTubeErrorBoundary (real integration)', () => {
       configurable: true,
     });
 
+    const before = errorBoundary.getErrorStats();
     window.dispatchEvent(rejectionEvent);
+    const after = errorBoundary.getErrorStats();
 
-    const stats = errorBoundary.getErrorStats();
-    expect(stats.totalErrors).toBeGreaterThanOrEqual(1);
+    expect(after.totalErrors).toBe(before.totalErrors);
   });
 
   test('third-party resource load errors are ignored (no counters, no "[object Event]" spam)', () => {
@@ -166,7 +160,7 @@ describe('YouTubeErrorBoundary (real integration)', () => {
     expect(boundaryEntry).toBeUndefined();
   });
 
-  test('rejection reason that is a raw script-load Event is suppressed, not "[object Event]"', () => {
+  test('no unhandledrejection listener is installed (a raw reject Event is left untouched)', () => {
     const script = document.createElement('script');
     script.setAttribute('src', 'https://www.youtube.com/other-failing.js');
     const rejectionEvent = new Event('unhandledrejection');
@@ -183,7 +177,8 @@ describe('YouTubeErrorBoundary (real integration)', () => {
     const recentErrors = logger.getRecent(10, 'error');
     const boundaryEntry = recentErrors.find(e => e.module === 'ErrorBoundary');
     expect(boundaryEntry).toBeUndefined();
-    expect(rejectionEvent.preventDefault).toHaveBeenCalled();
+    // The module installs no listener, so it never calls preventDefault.
+    expect(rejectionEvent.preventDefault).not.toHaveBeenCalled();
   });
 
   test('identical errors within 500ms are logged once (dedup)', () => {

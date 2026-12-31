@@ -138,18 +138,6 @@ describe('Stats Module Runtime Registration', () => {
           }
           return null;
         },
-        createExperimentalNavClickHandler: attachSettingsHandler => {
-          const handleExperimentalNavClick = e => {
-            const navItem = e.target?.closest?.('.yp-settings-nav-item');
-            if (navItem?.dataset?.section === 'experimental') {
-              attachSettingsHandler();
-            }
-          };
-          window.YouTubeUtils.registerListenerSafe(document, 'youtube-plus-language-changed', () =>
-            attachSettingsHandler()
-          );
-          return handleExperimentalNavClick;
-        },
       },
     });
 
@@ -197,6 +185,7 @@ describe('Stats Module Runtime Registration', () => {
         own: el => el,
         onDispose: jest.fn(),
         scope: () => makeCtx(),
+        onNavigate: globalThis.ytpOnNavigate,
         dispose: jest.fn(),
       });
       return {
@@ -260,7 +249,8 @@ describe('Stats Module Runtime Registration', () => {
 
   test('defines both stats features on the lifecycle with their routes', () => {
     jest.resetModules();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
 
     const define = window.YouTubePlusFeatureRegistry.FeatureLifecycle.define;
     const defs = define.mock.calls.map(call => call[0]);
@@ -280,7 +270,8 @@ describe('Stats Module Runtime Registration', () => {
   test('route gate starts video stats on watch and channel stats on channel', () => {
     jest.resetModules();
     // beforeEach mocks /watch: the video feature starts, the channel one does not.
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
 
     expect(window.__ytpVideoStatsModuleInit).toBe(true);
     expect(window.__ytpChannelStatsModuleInit).toBeUndefined();
@@ -303,7 +294,8 @@ describe('Stats Module Runtime Registration', () => {
       search: '',
     });
     jest.resetModules();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
 
     expect(window.__ytpVideoStatsModuleInit).toBe(true);
     expect(window.__ytpChannelStatsModuleInit).toBe(true);
@@ -318,7 +310,8 @@ describe('Stats Module Runtime Registration', () => {
       document.body.innerHTML = '';
       document.head.innerHTML = '';
       if (!window.YouTubePlus) window.YouTubePlus = {};
-      require('../src/stats.js');
+      require('../src/stats-video.js');
+      require('../src/stats-channel.js');
       return window.YouTubeStats;
     };
 
@@ -329,7 +322,8 @@ describe('Stats Module Runtime Registration', () => {
         writable: true,
         value: { ...(window.YouTubeUtils || {}), whenRelevant },
       });
-      require('../src/stats.js');
+      require('../src/stats-video.js');
+      require('../src/stats-channel.js');
       window.YouTubeStats.initVideoStats?.();
       const parse = window.YouTubeStats.parseLocalizedCount;
       expect(typeof parse).toBe('function');
@@ -442,7 +436,8 @@ describe('Stats Module Runtime Registration', () => {
       window.ytInitialPlayerResponse = {
         videoDetails: { videoId: 'test1234567', viewCount: '1234567' },
       };
-      require('../src/stats.js');
+      require('../src/stats-video.js');
+      require('../src/stats-channel.js');
       window.YouTubeStats.initVideoStats?.();
 
       // DOM carries a localized display string; the player data is exact.
@@ -556,20 +551,22 @@ describe('Stats Module Runtime Registration', () => {
   test('without the design system the stats styles are not registered', () => {
     delete window.YouTubePlusDesignSystem;
     jest.resetModules();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     expect(window.YouTubeUtils.StyleManager.add).not.toHaveBeenCalledWith(
-      'yp-video-stats-styles',
+      'stats',
       expect.anything()
     );
   });
 
   test('reacts to settings/language/navigation events after init', () => {
     window.YouTubePlusDesignSystem = {
-      getStyle: id => (id === 'yp-video-stats-styles' ? '.videoStats{width:36px}' : ''),
+      getStyle: id => (id === 'stats' ? '.videoStats{width:36px}' : ''),
     };
 
     jest.resetModules();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     document.dispatchEvent(new Event('youtube-plus-settings-modal-opened'));
 
     const handles = window.YouTubePlusFeatureRegistry.FeatureLifecycle.define.mock.results
@@ -578,10 +575,7 @@ describe('Stats Module Runtime Registration', () => {
     const videoHandle = handles.find(handle => handle.id === 'videoStats');
     expect(videoHandle).toBeDefined();
     // The video feature acquires its base CSS through its context on start.
-    expect(videoHandle.ctx.style).toHaveBeenCalledWith(
-      'yp-video-stats-styles',
-      '.videoStats{width:36px}'
-    );
+    expect(videoHandle.ctx.style).toHaveBeenCalledWith('stats', '.videoStats{width:36px}');
 
     const experimentalSection = document.createElement('div');
     experimentalSection.className = 'yp-settings-section';
@@ -601,9 +595,9 @@ describe('Stats Module Runtime Registration', () => {
 
     expect(window.YouTubeUtils.cleanupManager.registerListener).toHaveBeenCalled();
     // The base stats bundle goes in under its own id; the small
-    // `yp-stats-styles` bundle keeps its own rules.
+    // `stats` bundle keeps its own rules.
     expect(window.YouTubeUtils.StyleManager.add).not.toHaveBeenCalledWith(
-      'yp-stats-styles',
+      'stats',
       expect.anything()
     );
     delete window.YouTubePlusDesignSystem;
@@ -633,9 +627,9 @@ describe('Stats Module Runtime Registration', () => {
     document.body.appendChild(banner);
 
     jest.resetModules();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     window.dispatchEvent(new Event('yt-navigate-finish'));
-    window.dispatchEvent(new Event('yp:nav-refresh'));
 
     expect(typeof window.YouTubeStats?.cleanup).toBe('function');
     expect(() => window.YouTubeStats.cleanup()).not.toThrow();

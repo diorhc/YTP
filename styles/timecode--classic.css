@@ -1,0 +1,133 @@
+/* timecode--classic $ Timecode panel, Classic */
+/* Classic variant only. StyleManager registers this bundle together with its
+ * base bundle while Classic is active, so the rules need no variant selector
+ * of their own. */
+:root #timecode-panel{
+  --yp-text-on-ink: #fff;
+  --yp-focus-ring: 2px solid var(--yp-text-1);
+  width: 340px;
+  border-radius: 12px;
+  font-family: Roboto, Arial, sans-serif;
+}
+:root[dark] #timecode-panel{
+  --yp-text-on-ink: #0f0f0f;
+}
+:root #timecode-panel.auto-tracking{
+  border-color: var(--yp-mat-line);
+  box-shadow: var(--yp-mat-shadow);
+}
+:root #timecode-header{
+  box-sizing: border-box;
+  height: 52px;
+  padding: 0 var(--yp-s-2) 0 var(--yp-s-4);
+  background: transparent;
+  border: 0;
+}
+:root #timecode-title{
+  flex: 1;
+  font-size: var(--yp-fs-lg);
+  font-weight: 500;
+  line-height: 24px;
+}
+:root #timecode-tracking-indicator{
+  display: none;
+}
+:root #timecode-current-time{
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--yp-text-2);
+  font-family: inherit;
+  font-size: var(--yp-fs-md);
+  font-weight: 400;
+}
+:root #timecode-header-controls{
+  gap: 0;
+}
+:root :is(#timecode-reload,#timecode-close){
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+:root :is(#timecode-reload,#timecode-close):hover{
+  background: var(--yp-fill-2);
+}
+:root #timecode-header-controls svg{
+  width: 20px;
+  height: 20px;
+}
+:root #timecode-list{
+  padding: 0 var(--yp-s-2) var(--yp-s-2);
+}
+:root .timecode-item{
+  box-sizing: border-box;
+  height: 40px;
+  margin: 0;
+  padding: 0 var(--yp-s-3);
+  border: 0;
+  overflow: hidden;
+}
+:root .timecode-item:hover{
+  transform: none;
+}
+:root .timecode-item:is(.active,.editing){
+  background: var(--yp-fill-2);
+  box-shadow: none;
+}
+:root .timecode-item.active .timecode-label{
+  font-weight: 500;
+}
+:root .timecode-item .timecode-time{
+  color: var(--yp-text-2);
+  font-family: inherit;
+  font-size: var(--yp-fs-md);
+}
+:root .timecode-label{
+  font-size: var(--yp-fs-md);
+  line-height: 20px;
+}
+:root .timecode-progress{
+  background: var(--yp-text-1);
+  opacity: 1;
+}
+:root .timecode-action:is(.edit,.delete):hover{
+  color: var(--yp-text-1);
+}
+:root #timecode-form{
+  padding: var(--yp-s-3) var(--yp-s-4);
+  border-color: var(--yp-line-1);
+}
+:root #timecode-form input{
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 var(--yp-s-3);
+  background: transparent;
+  border-color: var(--yp-line-2);
+  border-radius: 8px;
+  font-size: var(--yp-fs-md);
+}
+:root #timecode-actions{
+  padding: var(--yp-s-3) var(--yp-s-4);
+  background: transparent;
+  border-color: var(--yp-line-1);
+}
+:root :is(#timecode-actions,#timecode-form-buttons) button{
+  height: 32px;
+  padding: 0 var(--yp-s-3);
+  background: var(--yp-fill-2);
+  border-radius: var(--yp-r-pill);
+  color: var(--yp-text-1);
+  font-family: inherit;
+  font-size: var(--yp-fs-md);
+  font-weight: 500;
+}
+:root :is(#timecode-actions,#timecode-form-buttons) button:hover{
+  background: var(--yp-fill-3);
+}
+:root :is(#timecode-actions #timecode-track-toggle.active,#timecode-form-buttons #timecode-form-save){
+  background: var(--yp-text-1);
+  color: var(--yp-text-on-ink);
+}
+:root :is(#timecode-actions #timecode-track-toggle.active,#timecode-form-buttons #timecode-form-save):hover{
+  background: color-mix(in srgb, var(--yp-text-1) 86%, var(--yp-text-on-ink));
+}

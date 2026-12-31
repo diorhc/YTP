@@ -1,23 +1,64 @@
-// YouTube End Screen Remover.
-//
-// Responsibility: hide and remove YouTube's end-screen cards and overlays
-//   while the `endscreen` setting is on.
-// Public surface: window.YouTubePlusEndscreen (test hooks only).
+// Hides end-screen cards and overlays while the `endscreen` setting and the Hide
+// group (`enableHide`) are on; `endscreenParts` picks which parts go.
 (function () {
   const U = window.YouTubeUtils;
   const { $, $$ } = U || {};
-  const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _label = undefined) =>
-    U?.logSuppressed?.(_err, _label || 'Endscreen');
+  const logS = window.YouTubePlusMakeLogS('Endscreen');
+
+  /** @typedef {'videos' | 'channel' | 'links' | 'cards' | 'watermark'} EndscreenPart */
+
+  /**
+   * Selectors per part of the end screen. The end-screen elements share
+   * `.ytp-ce-element`; each kind carries its own class.
+   * @type {Readonly<Record<EndscreenPart, string>>}
+   */
+  const PARTS = Object.freeze({
+    videos: '.ytp-ce-element.ytp-ce-video,.ytp-ce-element.ytp-ce-playlist',
+    channel: '.ytp-ce-element.ytp-ce-channel',
+    links: '.ytp-ce-element.ytp-ce-website,.ytp-ce-element.ytp-ce-merchandise',
+    // Includes the `.teaser-carousel` variant alongside the other card overlays.
+    cards:
+      '.ytp-cards-teaser,.teaser-carousel,.ytp-cards-button,.iv-drawer,.video-annotations,.ytp-cards-teaser-text',
+    watermark: '.iv-branding',
+  });
+  /** With every end-screen kind on, the generic classes also catch kinds without a part. */
+  const ALL_ELEMENTS =
+    '.ytp-ce-element-show,.ytp-ce-element,.ytp-endscreen-element,.ytp-ce-covering-overlay';
+  const PART_KEYS = /** @type {Array<EndscreenPart>} */ (Object.keys(PARTS));
 
   const CONFIG = {
-    // Includes the `.teaser-carousel` variant alongside the other card overlays.
-    selectors:
-      '.ytp-ce-element-show,.ytp-ce-element,.ytp-endscreen-element,.ytp-ce-covering-overlay,.ytp-cards-teaser,.teaser-carousel,.ytp-cards-button,.iv-drawer,.iv-branding,.video-annotations,.ytp-cards-teaser-text',
     debounceMs: 32,
     batchSize: 20,
   };
   const STYLE_ID = 'end-screen-remover';
   const SETTINGS_KEY = 'endscreen';
+  const PARTS_KEY = 'endscreenParts';
+  const store = () => window.YouTubePlusSettingsStore;
+
+  /** @returns {Record<EndscreenPart, boolean>} */
+  const readParts = () => {
+    const raw =
+      /** @type {Partial<Record<EndscreenPart, boolean>> | undefined} */ (
+        store()?.get?.(PARTS_KEY)
+      ) || {};
+    return /** @type {Record<EndscreenPart, boolean>} */ (
+      Object.fromEntries(PART_KEYS.map(k => [k, raw[k] !== false]))
+    );
+  };
+
+  /**
+   * The selector list for the parts that are on; empty when none is.
+   * @param {Record<EndscreenPart, boolean>} parts
+   * @returns {string}
+   */
+  const selectorsFor = parts => {
+    const list = PART_KEYS.filter(k => parts[k]).map(k => PARTS[k]);
+    if (parts.videos && parts.channel && parts.links) list.unshift(ALL_ELEMENTS);
+    return list.join(',');
+  };
+
+  /** Current selector list; set when the feature starts. */
+  let activeSelectors = '';
 
   const state = {
     removeCount: 0,
@@ -60,7 +101,8 @@
       state.lastCheck = now;
     }
 
-    const elements = $$(CONFIG.selectors);
+    if (!activeSelectors) return;
+    const elements = $$(activeSelectors);
     if (elements.length) fastRemove(/** @type {HTMLElement[]} */ (elements));
   };
 
@@ -94,7 +136,7 @@
 
   /**
    * Check if mutations contain relevant changes
-   * @param {MutationRecord[]} mutations - Mutation records
+   * @param {MutationRecord[]} mutations
    * @returns {boolean} True if has relevant changes
    */
   const hasRelevantChanges = mutations => {
@@ -134,13 +176,12 @@
         selector:
           '#movie_player, .ytp-ce-element, .ytp-endscreen-element, .ytp-cards-teaser, .ytp-cards-button, .iv-drawer, .iv-branding, .video-annotations',
         childList: true,
-        attributes: true,
+        attributes: false,
         subtree: true,
-        attributeFilter: ['class', 'style'],
       }
     );
     ctx.onDispose(() => coordinator.unsubscribe?.(subId));
-    ctx.listen(document, 'yt-navigate-finish', scheduleRemove, { passive: true });
+    ctx.onNavigate(scheduleRemove);
   };
 
   const endscreenFeature = window.YouTubePlusFeatureRegistry?.FeatureLifecycle?.define?.({
@@ -148,62 +189,95 @@
     settingsKey: SETTINGS_KEY,
     // End-screen overlays render inside the watch page's player only.
     routes: ['watch'],
+    // The Hide group's master switch turns this off too.
+    when: () => store()?.get?.('enableHide') !== false,
     start(/** @type {YouTubePlusFeatureContext} */ ctx) {
+      activeSelectors = selectorsFor(readParts());
+      if (!activeSelectors) return;
       endCtx = ctx;
       ctx.style(
         STYLE_ID,
-        `${CONFIG.selectors}{display:none!important;opacity:0!important;visibility:hidden!important;pointer-events:none!important;transform:scale(0)!important}`
+        `${activeSelectors}{display:none!important;opacity:0!important;visibility:hidden!important;pointer-events:none!important;transform:scale(0)!important}`
       );
       removeEndScreens({ force: true });
       watchPlayer(ctx);
     },
     stop() {
       endCtx = null;
+      activeSelectors = '';
     },
   });
 
-  // ----- Settings UI (works while the feature is off) -----
+  // A changed part list rebuilds the stylesheet; the Hide master re-evaluates `when`.
+  store()?.subscribe?.(PARTS_KEY, () => endscreenFeature?.restart());
+  store()?.subscribe?.('enableHide', () => endscreenFeature?.sync());
 
+  // Settings UI (works while the feature is off)
+
+  /**
+   * The end-screen switch and its parts, rendered into the Hide group's slot.
+   * The checkboxes carry `data-setting`, so the settings window saves them
+   * with the rest of its working copy.
+   */
   const addSettingsUI = () => {
-    const enhancedSlot = $('.endscreen-settings-slot');
-    const enhancedCard = $('.enhanced-submenu .glass-card');
-    const host = enhancedSlot || enhancedCard;
-    if (!host || $('.endscreen-settings', /** @type {Element} */ (host))) return;
+    const host = $('.endscreen-settings-slot');
+    if (!host) return;
 
-    const enabled = window.YouTubePlusSettingsStore?.get?.(SETTINGS_KEY) !== false;
+    const t = (/** @type {string} */ k) => YouTubeUtils.t(k);
+    const esc = window.YouTubeSafeDOM.escapeHTML;
+    const enabled = store()?.get?.(SETTINGS_KEY) !== false;
+    const parts = readParts();
+    /** @type {Record<EndscreenPart, [string, string]>} */
+    const labels = {
+      videos: [t('endscreenVideosLabel'), t('endscreenVideosDesc')],
+      channel: [t('endscreenChannelLabel'), t('endscreenChannelDesc')],
+      links: [t('endscreenLinksLabel'), t('endscreenLinksDesc')],
+      cards: [t('endscreenCardsLabel'), t('endscreenCardsDesc')],
+      watermark: [t('endscreenWatermarkLabel'), t('endscreenWatermarkDesc')],
+    };
+    const removed = state.removeCount
+      ? ` ${t('removedSuffix').replace('{n}', String(state.removeCount))}`
+      : '';
+    const rows = PART_KEYS.map(
+      k => `
+            <div class="yp-settings-item">
+              <div>
+                <label class="yp-settings-item-label">${esc(labels[k][0])}</label>
+                <div class="yp-settings-item-description">${esc(labels[k][1])}</div>
+              </div>
+              <input type="checkbox" class="yp-settings-checkbox" data-setting="${PARTS_KEY}.${k}" ${parts[k] ? 'checked' : ''}>
+            </div>`
+    ).join('');
     const container = document.createElement('div');
-    container.className = 'yp-settings-item endscreen-settings';
+    container.className = 'endscreen-settings';
     U.renderTemplateClone(
       container,
       `
-        <div>
-          <label class="yp-settings-item-label">${YouTubeUtils.t('endscreenHideLabel')}</label>
-          <div class="yp-settings-item-description">${YouTubeUtils.t('endscreenHideDesc')}${state.removeCount ? ` (${state.removeCount} ${YouTubeUtils.t('removedSuffix').replace('{n}', '').trim()})` : ''}</div>
+        <div class="yp-settings-item yp-settings-item--with-submenu">
+          <div>
+            <label class="yp-settings-item-label">${esc(t('endscreenHideLabel'))}</label>
+            <div class="yp-settings-item-description">${esc(t('endscreenHideDesc') + removed)}</div>
+          </div>
+          <div class="yp-settings-item-actions">
+            <button type="button" class="yp-submenu-toggle" data-submenu="endscreen" aria-label="${esc(t('toggleSubmenu'))}" aria-expanded="${enabled}" ${enabled ? '' : 'disabled'} style="display:${enabled ? 'inline-flex' : 'none'};">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+            <input type="checkbox" class="yp-settings-checkbox" data-setting="${SETTINGS_KEY}" ${enabled ? 'checked' : ''}>
+          </div>
         </div>
-        <input type="checkbox" class="yp-settings-checkbox" ${enabled ? 'checked' : ''}>
+        <div class="endscreen-submenu" data-submenu="endscreen" style="display:${enabled ? 'block' : 'none'};">
+          <div class="glass-card yp-settings-submenu-card">${rows}
+          </div>
+        </div>
       `
     );
-
-    if (enhancedSlot) {
-      enhancedSlot.replaceWith(container);
-    } else {
-      host.appendChild(container);
-    }
+    host.replaceWith(container);
   };
 
   const cm = window.YouTubePlusCleanupManager;
   /** @param {() => void} fn @param {number} ms */
   const later = (fn, ms) => cm.timeout(fn, ms);
 
-  window.YouTubePlusEventDelegation?.on?.(
-    document,
-    'change',
-    '.endscreen-settings .yp-settings-checkbox',
-    (/** @type {Event} */ _ev, /** @type {HTMLInputElement | null} */ target) => {
-      if (target) window.YouTubePlusSettingsStore?.set?.(SETTINGS_KEY, target.checked);
-    },
-    { passive: true }
-  );
   cm.registerListener(
     document,
     'youtube-plus-settings-modal-opened',
@@ -211,28 +285,21 @@
     undefined,
     true
   );
-  cm.registerListener(
-    document,
-    'click',
-    (/** @type {Event} */ e) => {
-      const target = /** @type {HTMLElement | null} */ (e.target);
-      if (target?.dataset?.section === 'advanced') later(addSettingsUI, 10);
-    },
-    { passive: true, capture: true },
-    true
-  );
-
   window.YouTubePlusEndscreen = {};
   // Test-only surface: internal entry points and state accessors live here,
   // not on the facade root.
-  U?.exposeTestHooks?.(window.YouTubePlusEndscreen, {
+  // @test-only:start
+  U?.exposeTestHooks?.('YouTubePlusEndscreen', {
     CONFIG,
+    PARTS,
+    selectorsFor,
     state,
     removeEndScreens,
     isRelevantNode,
     getClassNameValue,
     fastRemove,
   });
+  // @test-only:end
 
   U.onDomReady(() => endscreenFeature?.sync());
 })();

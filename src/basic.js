@@ -1,11 +1,6 @@
-// Boot orchestrator for YouTube+.
-//
-// Responsibility: settings modal shell, YouTubeUtils global surface,
-//   NotificationManager, and the `__ytpBasicInitDone__` idempotency flag.
-// Public surface: window.YouTubeUtils, window.YouTubePlusDebug.
+// Boot order, notifications and the settings button; builds `window.YouTubeUtils`.
 
-const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _label = undefined) =>
-  window.YouTubeUtils?.logSuppressed?.(_err, _label || 'Basic');
+const logS = window.YouTubePlusMakeLogS('Basic');
 
 /**
  * Stable CSS class / id strings for the launcher elements basic.js
@@ -13,14 +8,42 @@ const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _labe
  */
 const BASIC_SETTINGS_BUTTON_SEL_ = '.yp-settings-button';
 const BASIC_NOTIF_CONTAINER_ID_ = 'youtube-enhancer-notification-container';
+
+/**
+ * The newest toast joins at the bottom and the others slide up to make room.
+ * @param {Element} container
+ * @param {HTMLElement} toast
+ * @param {Iterable<Element>} others
+ */
+const appendToast_ = (container, toast, others) => {
+  const append = () => container.appendChild(toast);
+  const motion = window.YouTubePlusMotion;
+  if (motion) motion.flip(others, append);
+  else append();
+};
+
+/**
+ * A thin line along the toast's edge that shows the time it has left.
+ * @param {HTMLElement} toast
+ * @param {number} duration
+ */
+const startToastCountdown_ = (toast, duration) => {
+  const motion = window.YouTubePlusMotion;
+  if (!motion?.live()) return;
+  const countdown = document.createElement('i');
+  countdown.className = 'yp-toast-countdown';
+  countdown.setAttribute('aria-hidden', 'true');
+  toast.appendChild(countdown);
+  motion.play(countdown, [{ scale: '1 1' }, { scale: '0 1' }], { duration, easing: 'linear' });
+};
 const BASIC_NOTIF_CLASS_ = 'youtube-enhancer-notification';
 
 /**
  * Idempotent UI guards.
  *
  * The mount paths (settings button, guide toggle button) are
- * reachable from several call sites (init, navigation finish,
- * popstate, URL change fallback) and the NotificationManager is
+ * reachable from several call sites (init, the navigation finish
+ * phase, the start-phase URL sweep) and the NotificationManager is
  * a hot path. Each guard consults the DOM cache when it is
  * installed, and falls back to a direct `querySelector` only when
  * the cache is not there (partial load / test harness).
@@ -86,7 +109,6 @@ const NotificationManager = {
   defaultDuration: 3000,
 
   /**
-   * Show notification
    * @param {string} message - Notification message
    * @param {{duration?: number, position?: string | null, action?: {text: string, callback: () => void} | null, type?: string}} [options] - Notification options
    * @returns {HTMLElement | null} Notification element
@@ -125,15 +147,13 @@ const NotificationManager = {
 
     // Use shared enhancer notification class for consistent appearance
     const notification = document.createElement('div');
-    notification.className = BASIC_NOTIF_CLASS_;
+    notification.className = `${BASIC_NOTIF_CLASS_} yp-mat`;
     notification.dataset.message = message; // Store message for deduplication
     // Keep minimal inline styles; main visuals come from the shared CSS class
     Object.assign(notification.style, {
-      zIndex: '10001',
       width: 'auto',
       display: 'flex',
       alignItems: 'center',
-      gap: '10px',
       ...(position && positions[position] ? positions[position] : {}),
     });
 
@@ -150,17 +170,7 @@ const NotificationManager = {
     // Add action button if provided
     if (action?.text && typeof action.callback === 'function') {
       const actionBtn = document.createElement('button');
-      Object.assign(actionBtn.style, {
-        background: 'var(--yt-button-bg)',
-        border: '1px solid var(--yt-glass-border)',
-        color: 'white',
-        padding: '4px 12px',
-        borderRadius: '4px',
-        cursor: 'pointer',
-        fontSize: '12px',
-        fontWeight: '600',
-        transition: 'background 0.2s',
-      });
+      actionBtn.className = 'yp-notification-action';
       window.YouTubePlusCleanupManager?.registerListener?.(
         actionBtn,
         'click',
@@ -184,22 +194,42 @@ const NotificationManager = {
       _notifContainer = document.createElement('div');
       _notifContainer.id = _notifContainerId;
       _notifContainer.className = 'youtube-enhancer-notification-container';
+      // `popover=manual` puts the whole stack in the top layer, so notifications
+      // stay above modals and the fullscreen player without a z-index.
+      _notifContainer.setAttribute('popover', 'manual');
       const appendRoot = document.body || document.documentElement;
       if (!appendRoot) return null;
       appendRoot.appendChild(_notifContainer);
     }
 
-    // Prepend so newest notifications appear on top
-    _notifContainer.insertBefore(notification, _notifContainer.firstChild);
+    appendToast_(_notifContainer, notification, this.activeNotifications);
+
+    // A popover outside an open modal dialog cannot be shown, and a popover
+    // outside the fullscreen element is not painted above it. While either is
+    // active, host the stack inside it, then re-open the popover so the toast
+    // lands above that surface in the top layer.
+    const openDialogs = document.querySelectorAll('dialog[open]');
+    const host = openDialogs.length
+      ? openDialogs[openDialogs.length - 1]
+      : document.fullscreenElement || document.body || document.documentElement;
+    const popoverHost = /** @type {HTMLElement} */ (_notifContainer);
+    if (host && popoverHost.parentElement !== host) {
+      if (popoverHost.matches(':popover-open')) popoverHost.hidePopover();
+      host.appendChild(popoverHost);
+    }
+    if (popoverHost.isConnected && typeof popoverHost.showPopover === 'function') {
+      if (popoverHost.matches(':popover-open')) popoverHost.hidePopover();
+      popoverHost.showPopover();
+    }
 
     // ensure notification accepts pointer events (container is pointer-events:none)
     notification.style.pointerEvents = 'auto';
-    // Apply entry animation from bottom
-    notification.style.animation = 'slideInFromBottom 0.38s ease-out forwards';
     this.activeNotifications.add(notification);
+    window.YouTubePlusMotion?.enter(notification, 'toast');
 
     // Auto-dismiss
     if (duration > 0) {
+      startToastCountdown_(notification, duration);
       const dismiss = () => this.remove(notification);
       window.YouTubeUtils?.cleanupManager?.timeout?.(dismiss, duration);
     }
@@ -213,24 +243,20 @@ const NotificationManager = {
     return notification;
   },
 
-  /**
-   * Remove notification
-   * @param {Element | null | undefined} notification - Notification element
-   */
+  /** @param {Element | null | undefined} notification */
   remove(notification) {
     if (!(notification instanceof HTMLElement && notification.isConnected)) return;
-
-    notification.style.animation = 'slideOutToBottom 0.32s ease-in forwards';
+    if (notification.hidden) return;
+    const motion = window.YouTubePlusMotion;
     const detach = () => {
-      notification.remove();
       this.activeNotifications.delete(notification);
+      if (motion) motion.flip(this.activeNotifications, () => notification.remove());
+      else notification.remove();
     };
-    window.YouTubeUtils?.cleanupManager?.timeout?.(detach, 340);
+    if (motion) void motion.exit(notification, 'toast', detach);
+    else detach();
   },
 
-  /**
-   * Clear all notifications
-   */
   clearAll() {
     this.activeNotifications.forEach(notif => {
       notif.remove();
@@ -239,11 +265,15 @@ const NotificationManager = {
   },
 };
 
-// Global cleanup on page unload
+// Global cleanup when the page is really discarded. Not `beforeunload`: an
+// external-app link (the YTDL `ytdl://` hand-off) fires it while the page
+// stays open, and this cleanup would strip every style from a live page.
+// A page kept in the back/forward cache (`persisted`) keeps its state.
 window.YouTubePlusCleanupManager?.registerListener?.(
   window,
-  'beforeunload',
-  () => {
+  'pagehide',
+  (/** @type {PageTransitionEvent} */ event) => {
+    if (event?.persisted) return;
     window.YouTubeUtils?.cleanupManager?.cleanup?.();
     window.YouTubePlusDOMCache?.invalidate?.();
     window.YouTubeUtils?.StyleManager?.clear?.();
@@ -306,11 +336,8 @@ if (typeof window !== 'undefined') {
     unsafeWindow.YouTubePlusDebug = window.YouTubePlusDebug;
   }
 
-  // Show subtle startup notification (only once per session). Wrap the
-  // sessionStorage access in a try/catch so sandboxed contexts (about:blank,
-  // detached iframe, hardened YouTube embeds) where sessionStorage throws
-  // a SecurityError do not abort the rest of the boot sequence: a
-  // non-critical startup banner must never break module init.
+  // Startup notification, once per session. sessionStorage throws in sandboxed
+  // frames, and that must not stop the boot.
   let firstStart = true;
   try {
     if (typeof sessionStorage !== 'undefined') {
@@ -347,29 +374,19 @@ if (typeof window !== 'undefined') {
     speedControl: {
       currentSpeed: 1,
       activeAnimationId: null,
-      storageKey: 'youtube_playback_speed',
       availableSpeeds: [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0],
     },
 
     _initialized: false,
 
-    // Stable handler references. Kept on the instance so repeated
-    // `init()` calls (or future retry paths) hand the same function
-    // reference to the cleanupManager. The manager dedupes by
-    // (target, event, fn) identity, so storing the reference also
-    // makes the registration idempotent against a defensive
-    // re-entry that bypasses the `_initialized` flag.
-    //
-    // The explicit `(() => void) | null` type is the strict-check
-    // shape: JSDoc-inferred type from the `null` literal would
-    // be just `null`, which a function assignment cannot satisfy.
+    // Kept on the instance: CleanupManager dedupes by (target, event, fn), so a
+    // repeated `init()` must pass the same functions.
     /** @type {(() => void) | null} */ _onVisibilityChange_: null,
+    /** @type {(() => void) | null} */ _unsubscribeStoreSync_: null,
+    /** @type {(() => void) | null} */ _onVariantChange_: null,
     /** @type {(() => void) | null} */ _onFullscreenChange_: null,
-    /** @type {(() => void) | null} */ _onPopState_: null,
-    /** @type {(() => void) | null} */ _onNavigateStart_: null,
     /** @type {(() => void) | null} */ _onNavigateFinish_: null,
     /** @type {boolean} */ _navigationObserverStarted: false,
-    /** @type {boolean} */ _settingsUpdateSubscribed_: false,
 
     // Settings
     /** @type {YoutubePlusSettings} */
@@ -420,11 +437,11 @@ if (typeof window !== 'undefined') {
 
     loadSettings() {
       // Route settings reads through the store. The store
-      // handles reading from `youtube_plus_settings`, migration from
-      // the legacy `youtube_plus_all_settings_v2` key, and merging
-      // with defaults. basic.js keeps `this.settings` as its
-      // in-memory working copy (mutated throughout the module), so
-      // we merge the store's result into it rather than replacing it.
+      // handles reading from the main settings key, migration from
+      // the v2 settings key, and merging with defaults. basic.js keeps
+      // `this.settings` as its in-memory working copy (mutated throughout
+      // the module), so we merge the store's result into it rather than
+      // replacing it.
       const store = window.YouTubePlusSettingsStore;
       const canonical = store && typeof store.load === 'function' ? store.load() : null;
       if (!canonical || typeof canonical !== 'object') return;
@@ -438,23 +455,8 @@ if (typeof window !== 'undefined') {
     },
 
     /**
-     * Init orchestrator. Decomposed into named phases so the
-     * boot order is explicit and each phase is independently
-     * testable / debuggable.
-     *
-     * Phase order (must not be reordered casually):
-     *   1. loadAndNormalizeSettings_: load settings, restore speed
-     *   2. mountBootUI_: styles, settings button, navigation
-     *   3. setupCurrentPageIfWatch_: page mount (only on /watch)
-     *   4. registerVisibilityListener_: SPA tab-return handler
-     *   5. registerFeatureHotkeys_: feature-owned hotkey hooks
-     *
-     * Idempotency: the `_initialized` flag is set BEFORE the
-     * phases run so any throw leaves a half-initialized state
-     * that still early-returns on the next call. The window-level
-     * `__ytpBasicInitDone__` guard is the primary defense; the
-     * per-instance flag is defense-in-depth for the same-instance
-     * retry case.
+     * Boot steps; their order matters. `_initialized` is set before they run, so
+     * a step that throws is not repeated by a second call.
      */
     init() {
       if (this._initialized) {
@@ -466,6 +468,7 @@ if (typeof window !== 'undefined') {
       this.mountBootUI_();
       this.setupCurrentPageIfWatch_();
       this.registerVisibilityListener_();
+      this.registerVariantListener_();
       this.registerFeatureHotkeys_();
     },
 
@@ -475,7 +478,31 @@ if (typeof window !== 'undefined') {
      */
     loadAndNormalizeSettings_() {
       this.loadSettings();
+      this.syncSettingsFromStore_();
       this.restorePlaybackSpeed_();
+    },
+
+    /**
+     * Keep the working copy current. Other modules and other tabs write
+     * through the store (store.set, cross-tab GM changes); without this the
+     * next modal toggle would save the stale snapshot over those values.
+     * Session lifetime: Basic init runs once per page.
+     */
+    syncSettingsFromStore_() {
+      if (this._unsubscribeStoreSync_) return;
+      const store = window.YouTubePlusSettingsStore;
+      if (!store || typeof store.subscribe !== 'function') return;
+      this._unsubscribeStoreSync_ = store.subscribe('*', next => {
+        if (!next || typeof next !== 'object') return;
+        if (window.YouTubeUtils?.safeMerge) {
+          window.YouTubeUtils.safeMerge(
+            this.settings,
+            /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (next))
+          );
+        } else {
+          Object.assign(this.settings, next);
+        }
+      });
     },
 
     /**
@@ -515,27 +542,26 @@ if (typeof window !== 'undefined') {
     /**
      * Phase 3: mount the per-page UI only on a /watch page. The
      * existing test harness uses pathname: '/watch' so this
-     * gate must remain a `location.href.includes('watch?v=')`
-     * substring match (not an exact-host match).
+     * gate must remain a `location.href` 'watch?v=' substring
+     * match (not an exact-host match). A live stream can also
+     * play under an address of its channel.
      */
     setupCurrentPageIfWatch_() {
-      if (location.href.includes('watch?v=')) {
+      if (this.isVideoAddress_()) {
         this.setupCurrentPage();
       }
     },
 
-    /**
-     * Phase 4: when the tab returns to the foreground on a
-     * /watch page, re-run the per-page mount. The handler is
-     * stored on the instance so a defensive re-registration
-     * passes the same reference to the cleanupManager (the
-     * manager dedupes by `(target, event, fn)` identity).
-     */
+    isVideoAddress_() {
+      return location.href.includes('watch?v=') || Boolean(YouTubeUtils.isLiveWatchRoute?.());
+    },
+
+    /** Mount the page again when the tab returns to the foreground on /watch. */
     registerVisibilityListener_() {
       if (this._onVisibilityChange_) return;
 
       this._onVisibilityChange_ = () => {
-        if (!document.hidden && location.href.includes('watch?v=')) {
+        if (!document.hidden && this.isVideoAddress_()) {
           this.setupCurrentPage();
         }
       };
@@ -546,6 +572,24 @@ if (typeof window !== 'undefined') {
         document,
         'visibilitychange',
         this._onVisibilityChange_,
+        undefined,
+        'session'
+      );
+    },
+
+    /**
+     * Remount the variant-scoped player controls when the design system
+     * announces a live variant/style switch. Each owner module adds its own
+     * button, so the surface follows whichever features are running.
+     */
+    registerVariantListener_() {
+      if (this._onVariantChange_) return;
+
+      this._onVariantChange_ = () => this.addCustomButtons();
+      YouTubeUtils.cleanupManager.registerListener(
+        document,
+        'yp-theme-variant-changed',
+        this._onVariantChange_,
         undefined,
         'session'
       );
@@ -663,44 +707,55 @@ if (typeof window !== 'undefined') {
       // Critical styles, injected synchronously: the minimal set
       // needed before first paint
       const ds = window.YouTubePlusDesignSystem;
-      const criticalStyles = ds?.getStyle?.('yp-basic-critical-styles') || '';
-      // The player surface (Vision dock, zoom popover, loop popovers) and the
-      // shared UI pieces (download modal, glass components, dropdowns) must be
-      // present without the settings window, so they load eagerly too.
-      const playerSurfaceStyles = ds?.getStyle?.('yp-player-surface-styles') || '';
-      const sharedUiStyles = ds?.getStyle?.('yp-shared-ui-styles') || '';
-      const nonCriticalStyles = ds?.getStyle?.('yp-basic-settings-styles') || '';
+      // Player-surface CSS belongs to the features that draw on the player. A
+      // page with every feature off has no dock, zoom control or loop badge, so
+      // it must not pay for those rules.
+      const playerSurfaceStyles = ds?.getStyle?.('player') || '';
+      const playerFeatures = [
+        'enableScreenshot',
+        'enableDownload',
+        'enablePip',
+        'enableZoom',
+        'enableLoop',
+        'enableThumbnail',
+        'enableSpeedControl',
+        'enableStatsButton',
+        'enableChannelStats',
+        'enablePlayAll',
+        'enableResumeTime',
+      ];
+      const needsPlayerSurface = playerFeatures.some(key => Boolean(this.settings?.[key]));
 
-      // Inject the shared UI CSS through the design-system StyleManager
-      // so it shares the single style host with the rest of
-      // the design system. The critical, player-surface and shared-UI sets are
-      // added here; the settings-only CSS is injected lazily through
-      // ensureNonCriticalStyles() when the settings window opens, so a page
-      // that never opens it pays nothing for those rules.
       const SM = YouTubeUtils?.StyleManager;
       if (SM && typeof SM.add === 'function') {
-        SM.add('yt-enhancer-main', criticalStyles);
-        SM.add('yt-enhancer-player-surface', playerSurfaceStyles);
-        SM.add('yt-enhancer-shared-ui', sharedUiStyles);
+        for (const id of ['base', 'popups']) SM.add(id, ds?.getStyle?.(id) || '');
+        if (needsPlayerSurface) {
+          SM.add('player', playerSurfaceStyles);
+        }
       }
 
       /** @type {{ ensureNonCriticalStyles?: () => void }} */ (this).ensureNonCriticalStyles =
         () => {
           const ncManager = YouTubeUtils?.StyleManager;
           if (ncManager && typeof ncManager.add === 'function') {
-            ncManager.add('yt-enhancer-nc-styles', nonCriticalStyles);
+            ncManager.add('settings', ds?.getStyle?.('settings') || '');
+            // The settings window is the first surface that needs the shared
+            // glass components and dropdowns; a page that never opens it pays
+            // nothing for those rules.
+            ncManager.add('ui', ds?.getStyle?.('ui') || '');
           }
         };
     },
 
-    openSettingsModal() {
-      window.YouTubePlusSettingsModal?.open?.(this);
+    openSettingsModal(/** @type {Event | undefined} */ event = undefined) {
+      window.YouTubePlusSettingsModal?.open?.(this, event);
     },
 
     createSettingsLauncherButton() {
       const settingsButton = document.createElement('div');
       settingsButton.className = 'yp-settings-button';
-      settingsButton.setAttribute('title', t('youtubeSettings'));
+      settingsButton.setAttribute('data-yp-tip', t('youtubeSettings'));
+      settingsButton.setAttribute('aria-label', t('youtubeSettings'));
       _setSafeHTML(
         settingsButton,
         `
@@ -767,6 +822,7 @@ if (typeof window !== 'undefined') {
       if (basicHasSettingsButton_()) return;
       const settingsButton = this.createSettingsLauncherButton();
       settingsButton.classList.add('yp-settings-button--floating');
+      settingsButton.classList.add('yp-mat-thin');
       (document.body || document.documentElement).appendChild(settingsButton);
     },
 
@@ -806,14 +862,14 @@ if (typeof window !== 'undefined') {
     },
 
     /**
-     * Handle modal click actions.
      * @param {HTMLElement} target - Click target
      * @param {HTMLElement} modal - Modal element
      * @param {Record<string, unknown>} handlers - Modal handlers
-     * @param {Record<string, unknown>} _context - Context object
+     * @param {Record<string, unknown>} _context
      * @param {(key: string, params?: Record<string, string | number>) => string} translate - Translation function
+     * @param {() => void} [closeModal] - Completes the modal session that owns the close event
      */
-    handleModalClickActions(target, modal, handlers, _context, translate) {
+    handleModalClickActions(target, modal, handlers, _context, translate, closeModal) {
       window.YouTubePlusModalHandlers?.handleModalClickActions?.(
         target,
         modal,
@@ -824,7 +880,8 @@ if (typeof window !== 'undefined') {
           saveSettingsBound: this.saveSettings.bind(this),
           showNotificationBound: this.showNotification.bind(this),
         }),
-        translate
+        translate,
+        closeModal
       );
     },
 
@@ -941,23 +998,12 @@ if (typeof window !== 'undefined') {
     },
 
     handleFullscreenChange() {
-      window.YouTubeUtils?.$$('.yp-screenshot-button, .yp-cobalt-button').forEach(button => {
+      window.YouTubeUtils?.$$('.yp-screenshot-button').forEach(button => {
         /** @type {HTMLElement} */ (button).style.bottom = '0px';
       });
     },
 
-    /**
-     * Install the SPA navigation listeners. Idempotent: a
-     * defensive re-entry (e.g. a future retry path) early-returns
-     * instead of registering a second batch. The window-level
-     * `__ytpBasicInitDone__` guard is the primary defense; this
-     * is defense-in-depth.
-     *
-     * Handler references are stored on the instance so the
-     * cleanupManager dedupes by `(target, event, fn)` identity
-     * and the fullscreenchange `bind(this)` is shared across
-     * calls instead of leaking a new bound function each time.
-     */
+    /** Install the SPA navigation listeners; a second call does nothing. */
     setupNavigationObserver() {
       if (this._navigationObserverStarted) return;
       this._navigationObserverStarted = true;
@@ -967,14 +1013,11 @@ if (typeof window !== 'undefined') {
       if (!this._onFullscreenChange_) {
         this._onFullscreenChange_ = this.handleFullscreenChange.bind(this);
       }
-      // The four dispatcher registrations below are session-scoped: their
-      // lifetime is the whole page session, not a single SPA navigation.
-      // The per-navigation cleanupManager.cleanup() sweep (utils.js, on
-      // yt-navigate-start) would otherwise detach them after the first
-      // navigation while `_navigationObserverStarted` stayed true, leaving
-      // Basic dead on every later navigation. The handler
-      // identity is preserved so the manager's (target, event, fn) dedup
-      // keeps exactly one entry per kind.
+      // These registrations are session-scoped: their lifetime is the whole page
+      // session, not a single SPA navigation. The per-navigation
+      // cleanupManager.cleanup() sweep would otherwise detach them after the
+      // first navigation while `_navigationObserverStarted` stayed true, leaving
+      // Basic dead on every later navigation.
       YouTubeUtils.cleanupManager.registerListener(
         document,
         'fullscreenchange',
@@ -986,51 +1029,27 @@ if (typeof window !== 'undefined') {
       if (!this._onNavigateFinish_) {
         this._onNavigateFinish_ = () => {
           this.insertStyles();
-          if (location.href.includes('watch?v=')) this.setupCurrentPage();
+          if (this.isVideoAddress_()) this.setupCurrentPage();
           this.addSettingsButtonToHeader();
         };
       }
-      YouTubeUtils.cleanupManager.registerListener(
-        document,
-        'yt-navigate-finish',
-        this._onNavigateFinish_,
-        undefined,
-        'session'
-      );
 
-      // Use popstate + pushState/replaceState override for SPA
-      // navigation fallback instead of a body subtree
-      // MutationObserver. The 500ms debounce timer is registered
-      // with the cleanupManager so it cannot fire after the page
-      // is torn down; a raw setTimeout would stay armed across
-      // navigation.
+      // Navigation reactions come from the single source in utils.js: the
+      // 'finish' phase replaces the popstate fallback, the 'start' phase the
+      // URL-change sweep. The 500ms debounce timer is registered with the
+      // cleanupManager so it cannot fire after the page is torn down.
       const checkUrlChange = () => {
         if (lastUrl !== location.href) {
           lastUrl = location.href;
-          if (location.href.includes('watch?v=')) {
+          if (this.isVideoAddress_()) {
             const setup = () => this.setupCurrentPage();
             YouTubeUtils.cleanupManager?.timeout?.(setup, 500);
           }
           this.addSettingsButtonToHeader();
         }
       };
-
-      if (!this._onPopState_) this._onPopState_ = checkUrlChange;
-      if (!this._onNavigateStart_) this._onNavigateStart_ = checkUrlChange;
-      YouTubeUtils.cleanupManager.registerListener(
-        window,
-        'popstate',
-        this._onPopState_,
-        undefined,
-        'session'
-      );
-      YouTubeUtils.cleanupManager.registerListener(
-        document,
-        'yt-navigate-start',
-        this._onNavigateStart_,
-        undefined,
-        'session'
-      );
+      YouTubeUtils.onNavigate?.(checkUrlChange, { phase: 'start', scope: 'session' });
+      YouTubeUtils.onNavigate?.(this._onNavigateFinish_, { phase: 'finish', scope: 'session' });
     },
   };
 
@@ -1070,7 +1089,7 @@ if (typeof window !== 'undefined') {
         domCache?.querySelector?.('.yp-settings-modal', document, true) ||
         (typeof document !== 'undefined' ? document.querySelector('.yp-settings-modal') : null);
       if (existing) {
-        // Foreign/legacy modal without our session: release defensively.
+        // A modal without a session of ours is released directly.
         document.dispatchEvent(
           new CustomEvent('youtube-plus-settings-modal-closed', {
             bubbles: true,
@@ -1118,5 +1137,343 @@ if (typeof window !== 'undefined') {
     } else {
       initFunction();
     }
+  }
+})();
+
+// Tabview boot: injects the page-realm Tabview core (src/tabview.js, inlined as
+// text by build.js) on watch pages and exposes window.YouTubePlusMain.
+(async () => {
+  const styles = {
+    get main() {
+      return window.YouTubePlusDesignSystem?.getStyle?.('tabview') || '';
+    },
+  };
+
+  /**
+   * The page-realm Tabview core as the text to inject. build.js inlines
+   * src/tabview.js into this global as a string (see
+   * scripts/tabview-source.js), so the sandbox bundle never compiles
+   * page-realm code; the test harness seeds the same global from the same file.
+   * @returns {string}
+   */
+  const resolveTabviewCoreSource = () =>
+    typeof window !== 'undefined' && typeof window.__YTP_TABVIEW_CORE_SOURCE__ === 'string'
+      ? window.__YTP_TABVIEW_CORE_SOURCE__
+      : '';
+
+  const logS = window.YouTubePlusMakeLogS('Main');
+  if (typeof window !== 'undefined' && window.__ytpMainBootDone__) {
+    return;
+  }
+  if (typeof window !== 'undefined') {
+    window.__ytpMainBootDone__ = true;
+    // Sandbox-side tabview API
+    // Feature modules must go through this surface instead of poking tabview
+    // DOM internals. Reads are answered straight from the DOM (attributes are
+    // shared between realms); writes are forwarded to the page context over the
+    // command bridge, which applies them under the core's lock protocol.
+    /** @type {Map<string, Set<(...args: unknown[]) => void>>} */
+    const tabviewSubscribers = new Map();
+    let tabviewBridgeAttached = false;
+
+    const sendTabviewCmd = (/** @type {string} */ cmd, /** @type {unknown} */ args = undefined) => {
+      try {
+        document.dispatchEvent(
+          new CustomEvent(`yp-tabview-cmd::${communicationKey}`, {
+            detail: { cmd, args },
+          })
+        );
+        return true;
+      } catch (_e) {
+        logS(_e);
+        return false;
+      }
+    };
+
+    const attachTabviewBridge = () => {
+      if (tabviewBridgeAttached) return;
+      tabviewBridgeAttached = true;
+      window.YouTubePlusCleanupManager?.registerListener?.(
+        document,
+        `yp-tabview-evt::${communicationKey}`,
+        (/** @type {Event} */ ev) => {
+          const detail = /** @type {CustomEvent<{ evt?: string; detail?: unknown }>} */ (ev).detail;
+          const evt = detail?.evt;
+          const set = evt ? tabviewSubscribers.get(evt) : null;
+          if (!set) return;
+          for (const cb of set) {
+            try {
+              cb(detail.detail);
+            } catch (_e) {
+              logS(_e);
+            }
+          }
+        },
+        undefined,
+        true
+      );
+    };
+
+    const onTabviewEvent = (
+      /** @type {string} */ evt,
+      /** @type {(detail: unknown) => void} */ cb
+    ) => {
+      if (typeof cb !== 'function') return () => {};
+      attachTabviewBridge();
+      if (!tabviewSubscribers.has(evt)) tabviewSubscribers.set(evt, new Set());
+      tabviewSubscribers.get(evt)?.add(cb);
+      return () => {
+        tabviewSubscribers.get(evt)?.delete(cb);
+      };
+    };
+
+    window.YouTubePlusMain = {
+      /** Expand the live chat frame (page-context Polymer path). */
+      expandLiveChat: () => sendTabviewCmd('expandChat'),
+
+      /** Open the playlist, or the engagement panel this page last showed. */
+      openSide: kind => sendTabviewCmd('openSide', { kind }),
+
+      /**
+       * Render the comments tab once so YouTube loads it, then restore the
+       * prior tab. Runs under the core's keep-comments-scroller lock; callers
+       * must not set that attribute themselves.
+       */
+      preloadComments: () => sendTabviewCmd('preloadComments'),
+    };
+
+    // @test-only:start
+    /**
+     * Remaining tabview surface, reached by tests and the command bridge only.
+     * build.js drops this region from both release bundles.
+     */
+    window.YouTubeUtils?.exposeTestHooks?.('YouTubePlusMain', {
+      communicationKey: () => communicationKey,
+      isEnabled: () => window.YouTubeUtils?.loadFeatureEnabled?.('enableTabview') !== false,
+
+      /** True once the tabview overlay has been mounted for this page. */
+      isReady: () =>
+        typeof document !== 'undefined' &&
+        !!document.documentElement?.hasAttribute?.('tabview-loaded'),
+
+      /** Currently selected tab, e.g. '#tab-comments', or null. */
+      getActiveTab: () =>
+        document.querySelector('ytd-watch-flexy')?.getAttribute('tyt-tab') || null,
+
+      /** The tab ids this build ships. */
+      getTabs: () => ['#tab-info', '#tab-comments', '#tab-videos'],
+
+      /** Select a tab. @param {string} tab e.g. '#tab-comments' */
+      switchToTab: (/** @type {string} */ tab) => sendTabviewCmd('switchTab', { tab }),
+
+      /** Release the keep-comments-scroller lock taken by preloadComments(). */
+      releaseCommentsScroller: () => sendTabviewCmd('releaseCommentsScroller'),
+
+      collapseLiveChat: () => sendTabviewCmd('collapseChat'),
+
+      /**
+       * Subscribe to tab switches. Replaces observing class mutations on
+       * .tab-content-cld and intercepting .tab-btn clicks.
+       * @param {(detail: { tab: string | null }) => void} cb
+       * @returns {() => void} unsubscribe
+       */
+      onTabChange: cb => onTabviewEvent('tabchange', /** @type {(detail: unknown) => void} */ (cb)),
+
+      /**
+       * Fires once the page-context core has installed its command bridge.
+       * @param {(detail: { tabs: string[] }) => void} cb
+       * @returns {() => void} unsubscribe
+       */
+      onReady: cb => onTabviewEvent('ready', /** @type {(detail: unknown) => void} */ (cb)),
+    });
+    // @test-only:end
+  }
+
+  const _ds =
+    typeof window !== 'undefined' && window.YouTubePlusDesignSystem
+      ? window.YouTubePlusDesignSystem
+      : null;
+
+  const communicationKey = `ck-${Date.now()}-${Math.floor(Math.random() * 314159265359 + 314159265359).toString(36)}`;
+
+  /** @type {PromiseConstructor} */
+  const Promise = /** @type {PromiseConstructor} */ ((async () => {})().constructor); // YouTube hacks Promise in WaterFox Classic and "Promise.resolve(0)" nevers resolve.
+
+  if (!document.documentElement) {
+    await new Promise(
+      /** @param {(value?: unknown) => void} resolve */
+      resolve => {
+        const check = () => {
+          if (document.documentElement) {
+            resolve();
+            return;
+          }
+          setTimeout(check, 0);
+        };
+        check();
+      }
+    );
+  }
+  const sourceURL = 'debug://tabview-youtube/tabview.execution.js';
+  const tabviewEnabledOnLoad = window.YouTubeUtils?.loadFeatureEnabled?.('enableTabview') !== false;
+  /**
+   * The injected page-realm script: the build-inlined core wrapped as a call.
+   * An empty core text yields an empty string so the caller skips injection.
+   * @param {boolean} enabled
+   * @returns {string}
+   */
+  const buildCoreScriptText = (/** @type {boolean} */ enabled) => {
+    const core = resolveTabviewCoreSource();
+    if (!core) return '';
+    // The text is the motion engine followed by the core declaration. An IIFE
+    // keeps both functions off the page's global object.
+    return `(() => {\n${core}\nreturn _ytpTabviewCore(${JSON.stringify(communicationKey)}, ${JSON.stringify(
+      { enabled }
+    )});\n})();${'\n\n'}//# sourceURL=${sourceURL}${'\n'}`;
+  };
+
+  /** @type {boolean} */
+  let _tabviewCoreInjected = false;
+
+  /**
+   * Inject the page-realm core exactly once per page. Late injection is
+   * safe: the core resolves custom elements through whenDefined, so it
+   * picks up elements YouTube already upgraded. When the build did not inline
+   * a core (a harness that never seeded it) nothing is injected and the guard
+   * stays open.
+   * @param {boolean} enabled activation flag passed to the core
+   * @returns {void}
+   */
+  const injectTabviewCore = (/** @type {boolean} */ enabled) => {
+    if (_tabviewCoreInjected) return;
+    const _scriptParent = document.head || document.documentElement;
+    const scriptText = buildCoreScriptText(enabled);
+    if (!scriptText) {
+      window.YouTubePlusLogger?.debug?.(
+        'Main',
+        'Tabview core source unavailable; skipping injection'
+      );
+      return;
+    }
+    _tabviewCoreInjected = true;
+    if (typeof GM_addElement === 'function') {
+      GM_addElement(_scriptParent, 'script', {
+        textContent: scriptText,
+      });
+    } else if (_scriptParent) {
+      const _s = document.createElement('script');
+      if (typeof window.trustedTypes === 'undefined') {
+        // No Trusted Types: a plain string is a legal script sink.
+        _s.textContent = scriptText;
+      } else {
+        const trustedScript = window.YouTubeSafeDOM?.createTrustedScript?.(scriptText) ?? null;
+        if (!trustedScript) {
+          window.YouTubePlusLogger?.debug?.(
+            'Main',
+            'Tabview core not injected: Trusted Types policy unavailable'
+          );
+          return;
+        }
+        _s.textContent = trustedScript;
+      }
+      _scriptParent.appendChild(_s);
+    }
+  };
+
+  /**
+   * True when the tabview overlay can bind on the current page: a watch route,
+   * or the watch-page root already present in the DOM. Home, search, channel
+   * and every other page kind are skipped, so neither the core script nor its
+   * rules are paid for there.
+   * @returns {boolean}
+   */
+  const isTabviewPage = () => {
+    const path = window.location.pathname;
+    if (path === '/watch' || path.startsWith('/watch/')) return true;
+    return !!document.querySelector('ytd-watch-flexy');
+  };
+
+  const addTabviewStyles = () => {
+    if (_ds?.StyleManager && typeof _ds.StyleManager.add === 'function') {
+      _ds.StyleManager.add('tabview', styles.main);
+    }
+  };
+
+  const removeTabviewStyles = () => {
+    if (_ds?.StyleManager && typeof _ds.StyleManager.remove === 'function') {
+      _ds.StyleManager.remove('tabview');
+    }
+  };
+
+  /**
+   * Activate tabview for the current page. The core is session-once; the rules
+   * are applied idempotently. A no-op while the feature is off or the page is
+   * not a watch page.
+   * @returns {void}
+   */
+  const ensureTabview = () => {
+    if (window.YouTubeUtils?.loadFeatureEnabled?.('enableTabview') === false) return;
+    if (!isTabviewPage()) return;
+    addTabviewStyles();
+    injectTabviewCore(true);
+  };
+
+  if (tabviewEnabledOnLoad && isTabviewPage()) {
+    // The page-realm core is injected only when tabview is on and the page can
+    // host the overlay, so neither a disabled feature nor a non-watch page
+    // pays for the core or its rules.
+    addTabviewStyles();
+    injectTabviewCore(true);
+  }
+
+  // A watch page is reachable through YouTube's SPA router long after boot.
+  // Activate the overlay when a navigation lands on one; leaving a watch page
+  // drops the rules (the session-once core stays injected, and the next watch
+  // navigation re-activates it).
+  const _onTabviewNavigate = () => {
+    if (isTabviewPage()) ensureTabview();
+    else removeTabviewStyles();
+  };
+
+  const _onSettingsUpdated = (/** @type {Event} */ e) => {
+    try {
+      const ce = /** @type {CustomEvent} */ (e);
+      const tabviewEnabled = ce?.detail?.enableTabview !== false;
+      if (tabviewEnabled) {
+        // Enabling mid-session: if the core never ran (Tabview was off at
+        // boot), inject it now with activation on; the core resolves
+        // already-upgraded custom elements via whenDefined. When the core
+        // already ran at boot it stays session-once and only styles are
+        // (re)applied. A non-watch page defers activation to its next watch
+        // navigation.
+        ensureTabview();
+      } else {
+        removeTabviewStyles();
+      }
+    } catch (_e) {
+      logS(_e);
+      // StyleManager can be unavailable or a host style may reject removal.
+    }
+  };
+  if (window.YouTubePlusCleanupManager?.registerListener) {
+    window.YouTubePlusCleanupManager.registerListener(
+      window,
+      'youtube-plus-settings-updated',
+      _onSettingsUpdated,
+      undefined,
+      true
+    );
+    window.YouTubePlusCleanupManager.registerListener(
+      document,
+      'yt-navigate-finish',
+      _onTabviewNavigate,
+      undefined,
+      true
+    );
+  } else {
+    window.addEventListener('youtube-plus-settings-updated', _onSettingsUpdated); // lint:custom:ignore
+    // Session lifetime: the SPA router keeps firing after boot, so this must
+    // outlive the per-navigation cleanup sweep.
+    document.addEventListener('yt-navigate-finish', _onTabviewNavigate); // lint:custom:ignore
   }
 })();

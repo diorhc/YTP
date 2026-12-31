@@ -1,0 +1,28 @@
+/* music-centered-player-bar $ Music centered player bar */
+
+#left-controls {
+  position: absolute;
+  left: 49vw;
+  bottom: 15px;
+  transform: translateX(-50%);
+  width: fit-content;
+  order: 1;
+}
+
+.time-info {
+  position: absolute;
+  bottom: -10px;
+  left: 0;
+  width: 100%;
+  text-align: center;
+  padding: 0;
+  margin: 0;
+}
+
+.middle-controls {
+  position: absolute;
+  left: 1vw;
+  bottom: 15px;
+  max-width: 30vw;
+  order: 0;
+}

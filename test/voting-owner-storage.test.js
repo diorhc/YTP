@@ -26,6 +26,7 @@ let registeredListeners = [];
 function createOkResponse(data) {
   return {
     ok: true,
+    headers: new Map(),
     status: 200,
     json: async () => data,
     text: async () => JSON.stringify(data),
@@ -67,6 +68,7 @@ function installBaseGlobals() {
       whenRelevant: jest.fn(),
       onSectionActive: jest.fn(),
       safeRequestAnimationFrame: jest.fn(cb => requestAnimationFrame(cb)),
+      migrations: global.ytpMigrations,
     },
   });
 

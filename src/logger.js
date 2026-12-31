@@ -1,43 +1,7 @@
 /**
- * YouTube+ Logger: owner of structured, level-based logging.
- *
- * Responsibilities:
- *   - Buffer recent log entries (with rate limiting per module).
- *   - Filter log output by configurable level.
- *   - Format and forward log lines to window.console.
- *   - Provide scoped loggers via `createLogger(moduleName)`.
- *   - Provide child loggers via `createChild(context)` for nested scopes.
- *   - Provide stats / export / clear / setLevel / getLevel.
- *
- * Non-responsibilities (moved to error-boundary.js):
- *   - Severity categorization of errors.
- *   - Error recovery, notification, persistence.
- *   - Global `error` / `unhandledrejection` listeners.
- *   - `withErrorBoundary` / `withAsyncErrorBoundary` wrappers.
- *
- * Public surface:
- *   window.YouTubePlusLogger
- *     - error(module, message, data?)
- *     - warn(module, message, data?)
- *     - info(module, message, data?)
- *     - debug(module, message, data?)
- *     - setLevel(level)
- *     - getLevel()
- *     - getRecent(count?, filterLevel?)
- *     - export()
- *     - clear()
- *     - getStats()
- *     - createLogger(moduleName)
- *     - createChild(context)
- *     - logError(error, context?)            [back-compat bridge → YouTubePlusErrorBoundary]
- *     - withErrorBoundary(fn, context?)     [back-compat bridge → YouTubePlusErrorBoundary]
- *     - withAsyncErrorBoundary(fn, context?) [back-compat bridge → YouTubePlusErrorBoundary]
- *     - getErrorStats()                     [back-compat bridge → YouTubePlusErrorBoundary]
- *     - clearErrors()                       [back-compat bridge → YouTubePlusErrorBoundary]
- *     - getErrorRate()                      [back-compat bridge → YouTubePlusErrorBoundary]
- *
- *   window.YouTubePlusErrorBoundary             [re-exposed for back-compat with existing
- *                                            callers; owner is error-boundary.js]
+ * Levelled, rate-limited logging with a buffer of recent entries. Error severity
+ * and recovery live in error-boundary.js; its wrappers are re-exposed here for
+ * older callers.
  */
 (function () {
   // Allow Node-based tests to load error-boundary.js via this module so that
@@ -59,8 +23,6 @@
         }
       : null;
   if (__loadBoundary) __loadBoundary();
-
-  const U = window.YouTubeUtils;
 
   /** @typedef {'error'|'warn'|'info'|'debug'} LogLevel */
 
@@ -89,30 +51,21 @@
   const rateLimitMap = new Map();
 
   /**
-   * Determine if we're in development mode.
-   * Kept side-effect free: reads window flags / storage defensively.
-   * @returns {boolean}
-   */
-  /**
    * @typedef {{ debugMode?: boolean }} LoggerSettings
    */
 
   function isDevMode() {
-    try {
-      if (typeof window !== 'undefined') {
-        if (window.__ytpDevMode) return true;
-        const store = window.YouTubePlusSettingsStore;
-        if (store && typeof store.get === 'function') {
-          if (store.get('debugMode')) return true;
-        } else {
-          const parsed = /** @type {LoggerSettings | null} */ (
-            window.YouTubeUtils?.storage?.get('youtube_plus_settings')
-          );
-          if (parsed && typeof parsed === 'object' && parsed.debugMode) return true;
-        }
+    if (typeof window !== 'undefined') {
+      if (window.__ytpDevMode) return true;
+      const store = window.YouTubePlusSettingsStore;
+      if (store && typeof store.get === 'function') {
+        if (store.get('debugMode')) return true;
+      } else {
+        const parsed = /** @type {LoggerSettings | null} */ (
+          window.YouTubeUtils?.storage?.get('youtube_plus_settings')
+        );
+        if (parsed && typeof parsed === 'object' && parsed.debugMode) return true;
       }
-    } catch (_e) {
-      U?.logSuppressed?.(_e, 'Logger');
     }
     return false;
   }
@@ -121,7 +74,6 @@
   let currentLevel = isDevMode() ? 'debug' : 'warn';
 
   /**
-   * Check rate limit for a module
    * @param {string} module
    * @returns {boolean} true if allowed
    */
@@ -245,20 +197,14 @@
         data: args[2],
       })),
 
-      /**
-       * Set the current log level
-       * @param {LogLevel} level
-       */
+      /** @param {LogLevel} level */
       setLevel(level) {
         if (LOG_LEVELS[level] !== undefined) {
           currentLevel = level;
         }
       },
 
-      /**
-       * Get the current log level
-       * @returns {LogLevel}
-       */
+      /** @returns {LogLevel} */
       getLevel() {
         return currentLevel;
       },
@@ -344,15 +290,11 @@
     })
   );
 
-  // ---------------------------------------------------------------------------
   // Back-compat bridge for error-boundary methods.
   // These existed on the legacy YouTubePlusLogger surface. They now delegate
   // to window.YouTubePlusErrorBoundary (owner: error-boundary.js).
   // If error-boundary.js has not been loaded for any reason, methods become
   // safe no-ops so callers do not crash.
-  // ---------------------------------------------------------------------------
-  /** @type {(...args: unknown[]) => void} */
-  const NOOP = () => {};
   const NOOP_STATS = () => ({
     totalErrors: 0,
     recentErrors: 0,
@@ -379,7 +321,7 @@
   logger.logError = (error, context) => {
     const b = getBoundary();
     const err = error instanceof Error ? error : new Error(String(error));
-    return b && typeof b.logError === 'function' ? b.logError(err, context) : NOOP(err, context);
+    if (b && typeof b.logError === 'function') b.logError(err, context);
   };
   /**
    * @template {(...args: never[]) => unknown} T

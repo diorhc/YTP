@@ -32,10 +32,12 @@ describe('Download queue manager', () => {
       configurable: true,
       writable: true,
       value: {
+        exposeTestHooks: global.ytpExposeTestHooks,
         $: jest.fn(sel => document.querySelector(sel)),
         $$: jest.fn(sel => Array.from(document.querySelectorAll(sel))),
         byId: jest.fn(id => document.getElementById(id)),
         getVideoIdFromUrl: canonUtils.getVideoIdFromUrl,
+        buildInnerTubeUrl: canonUtils.buildInnerTubeUrl,
         getVideoIdFromLocation: canonUtils.getVideoIdFromLocation,
         t: jest.fn(key => key || ''),
         setSafeHTML: jest.fn((el, html) => {
@@ -79,6 +81,7 @@ describe('Download queue manager', () => {
             if (key === 'ytp-download-history') history = JSON.parse(value);
           }),
         },
+        migrations: global.ytpMigrations,
         logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
         SETTINGS_KEY: 'youtube_plus_settings',
         isWatchRoute: jest.fn(() => window.location.pathname === '/watch'),
@@ -90,6 +93,18 @@ describe('Download queue manager', () => {
         createWithErrorBoundary: _name => fn => fn,
         logSuppressed: jest.fn(),
         getRoute: jest.fn(() => 'watch'),
+      },
+    });
+    // The history lives in the standalone `ytp_download_history_v1` store key.
+    Object.defineProperty(window, 'YouTubePlusSettingsStore', {
+      configurable: true,
+      writable: true,
+      value: {
+        readGmValue: key => (key === 'ytp_download_history_v1' ? { v: 1, items: history } : null),
+        writeGmValue: (key, value) => {
+          if (key === 'ytp_download_history_v1') history = value.items;
+          return true;
+        },
       },
     });
     Object.defineProperty(window, 'YouTubePlusI18n', {
@@ -240,10 +255,38 @@ describe('Download queue manager', () => {
       await expect(pending).rejects.toThrow();
     });
 
-    test('a corrupt history payload degrades to an empty list', async () => {
-      window.YouTubeUtils.storage.getItem.mockImplementation(key =>
-        key === 'ytp-download-history' ? '{not json' : null
+    test('the legacy localStorage history migrates into the standalone key', async () => {
+      window.YouTubePlusSettingsStore.readGmValue = jest.fn(() => null);
+      window.YouTubeUtils.storage.get.mockImplementation(key =>
+        key === 'ytp-download-history'
+          ? [
+              {
+                title: 'Old clip',
+                format: 'video',
+                qualityLabel: '360p',
+                status: 'completed',
+                timestamp: 1,
+              },
+            ]
+          : null
       );
+      serveHangingCdn();
+      const api = installModule();
+      const pending = api.enqueueDownload({ format: 'video' });
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      document.querySelector('.yp-download-manager-history-btn')?.click();
+      expect(document.querySelector('.yp-download-manager-history')?.textContent).toContain(
+        'Old clip'
+      );
+      expect(history.some(entry => entry.title === 'Old clip')).toBe(true);
+
+      document.querySelector('.yp-download-manager-item-cancel')?.click();
+      await expect(pending).rejects.toThrow();
+    });
+
+    test('a corrupt history payload degrades to an empty list', async () => {
+      window.YouTubeUtils.storage.get.mockImplementation(() => undefined);
       serveHangingCdn();
       const api = installModule();
       const pending = api.enqueueDownload({ format: 'video' });
@@ -257,8 +300,8 @@ describe('Download queue manager', () => {
     });
 
     test('a non-array history payload is ignored', async () => {
-      window.YouTubeUtils.storage.getItem.mockImplementation(key =>
-        key === 'ytp-download-history' ? '{"nope":1}' : null
+      window.YouTubeUtils.storage.get.mockImplementation(key =>
+        key === 'ytp-download-history' ? { nope: 1 } : null
       );
       serveHangingCdn();
       const api = installModule();
@@ -311,6 +354,33 @@ describe('Download queue manager', () => {
 
       document.querySelector('.yp-download-manager-item-cancel')?.click();
       await expect(pending).rejects.toThrow();
+    });
+
+    test('a second queued item reuses the already open manager', async () => {
+      serveHangingCdn();
+      const api = installModule();
+      const first = api.enqueueDownload({ format: 'video' });
+      first.catch(() => undefined);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const second = api.enqueueDownload({ format: 'audio' });
+      second.catch(() => undefined);
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      const panel = document.querySelector('.yp-download-manager');
+      expect(document.querySelectorAll('.yp-download-manager-item')).toHaveLength(2);
+      expect(panel?.matches(':popover-open')).toBe(true);
+    });
+
+    test('removing a cancelled item drops the row', async () => {
+      serveHangingCdn();
+      const api = installModule();
+      const pending = api.enqueueDownload({ format: 'video' });
+      pending.catch(() => undefined);
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      document.querySelector('.yp-download-manager-item-cancel')?.click();
+      await new Promise(resolve => setTimeout(resolve, 1100));
+      expect(document.querySelector('.yp-download-manager-item')).toBeNull();
     });
 
     test('the close button hides the panel without discarding the queue', async () => {
@@ -388,6 +458,42 @@ describe('Download queue manager', () => {
       });
     }
 
+    test('progress rolls the percentage badge and the manager rows animate in', async () => {
+      const motion = {
+        live: () => true,
+        enter: jest.fn(),
+        exit: jest.fn((_el, _name, done) => {
+          done?.();
+          return Promise.resolve();
+        }),
+        flip: jest.fn((_els, mutate) => {
+          mutate?.();
+        }),
+        roll: jest.fn((el, text) => {
+          el.textContent = text;
+        }),
+      };
+      Object.defineProperty(window, 'YouTubePlusMotion', {
+        configurable: true,
+        writable: true,
+        value: motion,
+      });
+      try {
+        serveProgress({ total: 65536 });
+        const api = installModule();
+        await api.enqueueDownload({ format: 'video' });
+
+        const item = document.querySelector('.yp-download-manager-item');
+        const percent = item?.querySelector('.yp-download-manager-item-percent');
+        expect(motion.enter).toHaveBeenCalledWith(item, 'toast');
+        expect(motion.flip).toHaveBeenCalled();
+        expect(percent?.textContent).toBe('100%');
+        expect(motion.roll).toHaveBeenCalledWith(percent, '100%');
+      } finally {
+        delete window.YouTubePlusMotion;
+      }
+    });
+
     test('determinate progress renders the percentage, size and speed', async () => {
       serveProgress({ total: 65536 });
       const api = installModule();
@@ -395,23 +501,22 @@ describe('Download queue manager', () => {
 
       const item = document.querySelector('.yp-download-manager-item');
       const fill = item?.querySelector('.yp-download-manager-item-progress-fill');
-      expect(fill?.style.width).toBe('100%');
+      expect(fill?.style.getPropertyValue('--p')).toBe('1');
       expect(item?.classList.contains('completed')).toBe(true);
       // The cancel button is replaced by a success glyph once complete.
       expect(item?.querySelector('.yp-download-status-icon.success')).toBeTruthy();
       expect(item?.querySelector('.yp-download-manager-item-cancel')).toBeNull();
     });
 
-    test('indeterminate progress stays inside the 5-95% band', async () => {
+    test('the travelling bar of an unknown size stops when the file is done', async () => {
       serveProgress({ total: null });
       const api = installModule();
       await api.enqueueDownload({ format: 'video' });
 
       const item = document.querySelector('.yp-download-manager-item');
       const fill = item?.querySelector('.yp-download-manager-item-progress-fill');
-      const width = Number.parseInt(String(fill?.style.width || '0'), 10);
-      expect(width).toBeGreaterThanOrEqual(5);
-      expect(width).toBeLessThanOrEqual(95);
+      expect(item?.classList.contains('completed')).toBe(true);
+      expect(fill?.classList.contains('is-indeterminate')).toBe(false);
     });
 
     test('a speed reading needs two samples within the window', async () => {

@@ -1,0 +1,29 @@
+/* top-button--vision $ Back-to-top button, Vision */
+/* Vision variant only. StyleManager registers this bundle together with its
+ * base bundle while Vision is active, so the rules need no variant selector
+ * of their own. */
+:root .top-button{
+  width: 44px;
+  height: 44px;
+}
+
+:root .top-button:hover{
+  box-shadow: var(--yp-rim),var(--yp-lift-near);
+  transform: scale(1.05);
+}
+
+:root .top-button:hover svg{
+  transform: none;
+}
+
+:root .top-button:active{
+  transform: scale(.94);
+}
+
+:root .top-button:focus{
+  outline-color: transparent;
+}
+
+:root .top-button:focus-visible{
+  outline-color: var(--yp-text-1);
+}

@@ -1,0 +1,9 @@
+/* hide-shop-button $ Hide the Shop button */
+
+/* Neither the button nor its label names itself in a language-neutral way, so
+   the icon marks it. YouTube moves the button into the "…" menu when the row is
+   narrow. The :not() outranks the action column, which lays out every button. */
+#flexible-item-buttons > yt-button-view-model:not(#yp#yp#yp#yp#yp):has(path[d^="M16 6h4a2 2 0 012 2v10a4 4 0 01-4 4H6"]),
+ytd-menu-popup-renderer ytd-menu-service-item-renderer:has(path[d^="M16 6h4a2 2 0 012 2v10a4 4 0 01-4 4H6"]) {
+  display: none !important;
+}

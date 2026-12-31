@@ -8,8 +8,11 @@
  * FeatureLifecycle, stand-in YouTubeUtils.
  */
 
-const exposeTestHooks = (facade, hooks) => {
-  if (window.__YTP_TEST_HOOKS__ === true) facade.testHooks = hooks;
+const exposeTestHooks = (facadeName, hooks) => {
+  if (window.__YTP_TEST_HOOKS__ !== true) return;
+  const facade = (window[facadeName] ||= {});
+  facade.testHooks = hooks;
+  Object.assign(facade, hooks);
 };
 
 const FIREFOX_UA =
@@ -61,7 +64,6 @@ describe('PiP branch coverage', () => {
       '__ytplusFirefoxPipKeydownHandler',
       '__ytplusFirefoxPipBridgeMessageHandler',
       'YouTubeSafeDOM',
-      'YouTubeTrustedTypes',
       'YouTubeSettingsHelpers',
       'YouTubePlusSettingsHelpers',
       'YouTubePlusDesignSystem',
@@ -78,6 +80,7 @@ describe('PiP branch coverage', () => {
       setItem: jest.fn((key, value) => {
         if (o.storageWrite) o.storageWrite(key, value);
       }),
+      removeItem: jest.fn(),
     };
     const dollar = o.dollar || (sel => document.querySelector(sel));
     utils = {
@@ -97,6 +100,7 @@ describe('PiP branch coverage', () => {
         setTimeout_: (fn, ms) => setTimeout(fn, ms),
       },
       storage,
+      migrations: global.ytpMigrations,
       StyleManager: { add: jest.fn(), remove: jest.fn() },
       cleanupManager: baseCM,
       getRoute: jest.fn(() => {
@@ -120,13 +124,6 @@ describe('PiP branch coverage', () => {
       writable: true,
       value: utils,
     });
-    if (o.trustedTypes) {
-      Object.defineProperty(window, 'YouTubeTrustedTypes', {
-        configurable: true,
-        writable: true,
-        value: o.trustedTypes,
-      });
-    }
     if (o.safeDom) {
       Object.defineProperty(window, 'YouTubeSafeDOM', {
         configurable: true,
@@ -135,7 +132,17 @@ describe('PiP branch coverage', () => {
       });
     }
 
-    gmAddElement = jest.fn(() => document.createElement('script'));
+    gmAddElement = jest.fn((tag, attrs) => {
+      const el = document.createElement(tag);
+      if (o.gm === 'execute' && attrs && typeof attrs === 'object' && attrs.textContent) {
+        try {
+          new Function('window', 'document', attrs.textContent)(window, document);
+        } catch (_e) {
+          /* ignore */
+        }
+      }
+      return el;
+    });
     if (o.gm === 'absent') {
       delete globalThis.GM_addElement;
     } else {
@@ -174,6 +181,9 @@ describe('PiP branch coverage', () => {
     });
     delete window.YouTubePlusFeatureRegistry;
     require('../src/feature-registry.js');
+    // The keydown bridge receives the shared key map as data; without it the
+    // page realm falls back to the raw key comparison.
+    if (o.noKeyMap) delete window.YouTubePlusFeatureRegistry.hotkeyKeyCodes;
     require('../src/pip.js');
   };
 
@@ -188,6 +198,8 @@ describe('PiP branch coverage', () => {
     clockSpy?.mockRestore?.();
     clockSpy = null;
     delete globalThis.GM_addElement;
+    delete document.pictureInPictureElement;
+    delete document.exitPictureInPicture;
   });
 
   /** Freeze Date.now() and return a stepper for the debounce windows. */
@@ -279,6 +291,15 @@ describe('PiP branch coverage', () => {
       expect(keyToCode('?')).toBe('Slash');
       expect(keyToCode('7')).toBe('Digit7');
     });
+
+    test('without the registry the derivation falls back to the raw key', () => {
+      boot();
+      const { keyToCode } = window.YouTubePlusPip.testHooks;
+      delete window.YouTubePlusFeatureRegistry;
+      expect(keyToCode(']')).toBe(']');
+      expect(keyToCode('  ')).toBe('');
+      expect(keyToCode('P')).toBe('P');
+    });
   });
 
   describe('page-script injection paths', () => {
@@ -289,6 +310,23 @@ describe('PiP branch coverage', () => {
         'PiP',
         'Firefox PiP bridge could not be installed (CSP). Using button fallback.'
       );
+    });
+
+    test('the keydown bridge falls back to an empty key map without the shared map', () => {
+      boot({ ua: FIREFOX_UA, noKeyMap: true });
+
+      const scripts = gmAddElement.mock.calls.map(call => String(call[1]?.textContent || ''));
+      const keydownBridge = scripts.find(script => script.includes('const symbolCodeMap'));
+      expect(keydownBridge).toContain('const symbolCodeMap = {};');
+    });
+
+    test('the keydown bridge receives the shared key map when it is available', () => {
+      boot({ ua: FIREFOX_UA });
+
+      const scripts = gmAddElement.mock.calls.map(call => String(call[1]?.textContent || ''));
+      const keydownBridge = scripts.find(script => script.includes('const symbolCodeMap'));
+      expect(keydownBridge).toContain('"A":"KeyA"');
+      expect(keydownBridge).not.toContain('const symbolCodeMap = {};');
     });
 
     test('GM_addElement returning null still reports the bridge run as successful', () => {
@@ -330,7 +368,7 @@ describe('PiP branch coverage', () => {
         pathname: '/feed/subscriptions',
         href: 'https://www.youtube.com/feed/subscriptions',
       });
-      window.dispatchEvent(new Event('yp-history-navigate'));
+      window.dispatchEvent(new CustomEvent('yp-navigate', { detail: { phase: 'finish' } }));
 
       const removal = gmAddElement.mock.calls.find(c =>
         c[1]?.textContent?.includes("window.removeEventListener('keydown'")
@@ -533,26 +571,6 @@ describe('PiP branch coverage', () => {
       pressKey();
       await tick();
       expect(second.requestPictureInPicture).toHaveBeenCalled();
-    });
-
-    test('a WeakRef failure still resolves the video element', async () => {
-      const RealWeakRef = global.WeakRef;
-      // @ts-expect-error deliberate test double
-      global.WeakRef = class {
-        constructor() {
-          throw new Error('WeakRef unavailable');
-        }
-      };
-      try {
-        boot();
-        const video = addVideo();
-        pressKey();
-        await tick();
-        expect(video.requestPictureInPicture).toHaveBeenCalled();
-        expect(utils.logSuppressed).toHaveBeenCalled();
-      } finally {
-        global.WeakRef = RealWeakRef;
-      }
     });
 
     test('a page-window failure is logged and the native control is clicked', async () => {
@@ -1120,6 +1138,79 @@ describe('PiP branch coverage', () => {
         expect(removed.some(entry => entry[1] === fn)).toBe(true);
       }
     });
+
+    test('a sandboxed page-realm mirror only fires on the configured shortcut', async () => {
+      const step = freezeClock();
+      const pageListeners = [];
+      const pageDocument = {
+        querySelector: () => null,
+        addEventListener: (type, fn) => pageListeners.push([type, fn]),
+        removeEventListener: jest.fn(),
+      };
+      const pageWindow = {
+        document: pageDocument,
+        addEventListener: (type, fn) => pageListeners.push([type, fn]),
+        removeEventListener: jest.fn(),
+      };
+      boot({ ua: FIREFOX_UA, pageWindow: () => pageWindow, gm: 'absent' });
+      const video = addVideo();
+
+      const docMirror = /** @type {(event: KeyboardEvent) => void} */ (pageListeners[0][1]);
+      const winMirror = /** @type {(event: KeyboardEvent) => void} */ (pageListeners[1][1]);
+      for (const mirror of [docMirror, winMirror]) {
+        for (const key of ['h', 'k', 't', 'Escape']) {
+          const mirrored = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+          mirror(mirrored);
+          expect(mirrored.defaultPrevented).toBe(false);
+
+          // The shared dispatcher sees the same key and leaves it alone too, so
+          // unrelated keys still reach the page.
+          const dispatched = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+          document.dispatchEvent(dispatched);
+          expect(dispatched.defaultPrevented).toBe(false);
+        }
+      }
+      await tick();
+      expect(video.requestPictureInPicture).not.toHaveBeenCalled();
+
+      // Document mirror fires on Shift+P
+      const mirroredPip = new KeyboardEvent('keydown', {
+        key: 'P',
+        code: 'KeyP',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      docMirror(mirroredPip);
+      await tick();
+      expect(video.requestPictureInPicture).toHaveBeenCalledTimes(1);
+
+      // The dispatcher receives the same physical press; the debounce keeps it
+      // from toggling a second time.
+      const dispatchedPip = new KeyboardEvent('keydown', {
+        key: 'P',
+        code: 'KeyP',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      document.dispatchEvent(dispatchedPip);
+      await tick();
+      expect(video.requestPictureInPicture).toHaveBeenCalledTimes(1);
+
+      // Window mirror fires on Shift+P after debounce window
+      step(1400);
+      const winPip = new KeyboardEvent('keydown', {
+        key: 'P',
+        code: 'KeyP',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      winMirror(winPip);
+      await tick();
+      expect(video.requestPictureInPicture).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('session resume and teardown', () => {
@@ -1146,12 +1237,7 @@ describe('PiP branch coverage', () => {
       expect(sessionStorage.getItem(SESSION_KEY)).toBe('true');
     });
 
-    test('a second gesture after the pointer resume toggles PiP again', async () => {
-      // Real behaviour: the resume listeners are registered through the
-      // CleanupManager with { once: true }, which wraps each handler, so the
-      // module's own removeEventListener(type, handler) cannot match the
-      // wrapper and the sibling gesture listener stays armed until the 15s
-      // expiry timer. Assert the observable outcome rather than the intent.
+    test('a resume listener is released across so the second interaction is inert', async () => {
       boot();
       const video = addVideo();
       sessionStorage.setItem(SESSION_KEY, 'true');
@@ -1161,7 +1247,7 @@ describe('PiP branch coverage', () => {
       expect(video.requestPictureInPicture).toHaveBeenCalledTimes(1);
       document.dispatchEvent(new Event('keydown', { bubbles: true }));
       await tick();
-      expect(video.requestPictureInPicture).toHaveBeenCalledTimes(2);
+      expect(video.requestPictureInPicture).toHaveBeenCalledTimes(1);
     });
 
     test('a load event with no stored session arms nothing', async () => {
@@ -1190,7 +1276,7 @@ describe('PiP branch coverage', () => {
         pathname: '/@channel/videos',
         href: 'https://www.youtube.com/@channel/videos',
       });
-      window.dispatchEvent(new Event('yp-history-navigate'));
+      window.dispatchEvent(new CustomEvent('yp-navigate', { detail: { phase: 'finish' } }));
       expect(baseCM.listeners.size).toBeLessThan(before);
       pressKey();
       await tick();
@@ -1206,7 +1292,6 @@ describe('PiP branch coverage', () => {
       await tick(80);
       const item = document.querySelector('.pip-settings-item');
       expect(item.dataset.handlerAttached).toBe('1');
-      expect(utils.StyleManager.add).toHaveBeenCalledWith('pip-styles', '');
 
       const combo = /** @type {HTMLSelectElement} */ (
         document.getElementById('pip-modifier-combo')
@@ -1263,7 +1348,7 @@ describe('PiP branch coverage', () => {
       boot();
       settingsMarkup();
       const existing = document.createElement('style');
-      existing.id = 'pip-styles';
+      existing.id = 'pip';
       document.head.appendChild(existing);
       document.dispatchEvent(new Event('youtube-plus-settings-modal-opened'));
       await tick(80);
@@ -1272,7 +1357,7 @@ describe('PiP branch coverage', () => {
 
     test('the design system owns the pip artwork and the modifier dropdown', async () => {
       const initGlassDropdown = jest.fn();
-      const getStyle = jest.fn(() => '.pip-styles{}');
+      const getStyle = jest.fn(() => '.pip{}');
       boot();
       window.YouTubePlusDesignSystem = {
         initGlassDropdown,
@@ -1283,7 +1368,7 @@ describe('PiP branch coverage', () => {
         settingsMarkup();
         document.dispatchEvent(new Event('youtube-plus-settings-modal-opened'));
         await tick(80);
-        expect(getStyle).toHaveBeenCalledWith('pip-styles');
+        expect(getStyle).toHaveBeenCalledWith('pip');
         expect(initGlassDropdown).toHaveBeenCalledWith({
           dropdown: document.getElementById('pip-modifier-dropdown'),
           hiddenSelect: document.getElementById('pip-modifier-combo'),
@@ -1427,6 +1512,739 @@ describe('PiP branch coverage', () => {
       await tick();
       expect(ev.defaultPrevented).toBe(true);
       expect(btn.click).toHaveBeenCalled();
+    });
+  });
+
+  describe('Firefox fallback chain', () => {
+    afterEach(() => {
+      delete document.pictureInPictureElement;
+      delete document.exitPictureInPicture;
+    });
+
+    test('with no bridge the page context enters PiP directly', async () => {
+      boot({ ua: FIREFOX_UA, gm: 'absent' });
+      const video = addVideo();
+
+      pressKey();
+      await tick();
+      await tick();
+
+      expect(video.requestPictureInPicture).toHaveBeenCalled();
+    });
+
+    test('an active PiP session is exited before a new request', async () => {
+      boot({ ua: FIREFOX_UA, gm: 'absent' });
+      const video = addVideo();
+      const other = addVideo();
+      const exit = jest.fn().mockResolvedValue(undefined);
+      document.exitPictureInPicture = exit;
+      Object.defineProperty(document, 'pictureInPictureElement', {
+        configurable: true,
+        value: other,
+      });
+
+      pressKey();
+      await tick();
+      await tick();
+
+      expect(exit).toHaveBeenCalled();
+      delete document.pictureInPictureElement;
+      delete document.exitPictureInPicture;
+      void video;
+    });
+
+    test('a Firefox PiP attribute without an exit API still resolves a request', async () => {
+      boot({ ua: FIREFOX_UA, gm: 'absent' });
+      const video = addVideo();
+      // Firefox reports the PiP video through a proprietary attribute.
+      video.setAttribute('__pip', '');
+
+      pressKey();
+      await tick();
+      await tick();
+
+      expect(video.requestPictureInPicture).toHaveBeenCalled();
+    });
+
+    test('the native control wins when it is on the page', async () => {
+      boot({ ua: FIREFOX_UA, gm: 'absent' });
+      addVideo();
+      const btn = addNativeButton();
+
+      pressKey();
+      await tick();
+      await tick();
+
+      expect(btn.click).toHaveBeenCalled();
+    });
+
+    test('without any video the hotkey still guards the browser default', async () => {
+      boot({ ua: FIREFOX_UA, gm: 'absent' });
+
+      const ev = pressKey();
+      await tick();
+
+      expect(ev.defaultPrevented).toBe(true);
+      expect(logger.warn).toHaveBeenCalled();
+    });
+
+    test('a rejecting request retries the native control', async () => {
+      boot({ ua: FIREFOX_UA, gm: 'absent' });
+      const video = addVideo();
+      video.requestPictureInPicture = jest.fn().mockRejectedValue(new Error('denied'));
+      const btn = addNativeButton();
+
+      pressKey();
+      await tick();
+      await tick();
+
+      expect(btn.click).toHaveBeenCalled();
+    });
+
+    test('a press the page bridge already handled is not handled twice', async () => {
+      boot({ ua: FIREFOX_UA });
+      const video = addVideo();
+      // The page-context bridge stamped the event within its coalescing window.
+      window.__ytplusPipPageHandled = Date.now();
+
+      pressKey();
+      await tick();
+      await tick();
+
+      expect(video.requestPictureInPicture).not.toHaveBeenCalled();
+      delete window.__ytplusPipPageHandled;
+    });
+
+    test('a second press inside the debounce window does not toggle again', async () => {
+      const step = freezeClock();
+      boot({ ua: FIREFOX_UA, gm: 'absent' });
+      const video = addVideo();
+
+      pressKey();
+      await tick();
+      await tick();
+      const calls = video.requestPictureInPicture.mock.calls.length;
+      expect(calls).toBeGreaterThan(0);
+
+      step(10);
+      const second = pressKey();
+      await tick();
+      await tick();
+      expect(second.defaultPrevented).toBe(true);
+      expect(video.requestPictureInPicture.mock.calls.length).toBe(calls);
+    });
+
+    test('the page listeners are mirrored onto a sandboxed page realm', () => {
+      const pageWindow = {
+        document: { querySelector: () => null, addEventListener: jest.fn() },
+        addEventListener: jest.fn(),
+      };
+      boot({ ua: FIREFOX_UA, pageWindow: () => pageWindow });
+
+      expect(pageWindow.document.addEventListener).toHaveBeenCalledWith(
+        'keydown',
+        expect.any(Function),
+        expect.objectContaining({ capture: true })
+      );
+      expect(pageWindow.addEventListener).toHaveBeenCalledWith(
+        'keydown',
+        expect.any(Function),
+        expect.objectContaining({ capture: true })
+      );
+    });
+
+    test('a page realm whose lookup throws still resolves a request', async () => {
+      const pageWindow = () => ({
+        document: {
+          querySelector: () => {
+            throw new Error('cross-origin');
+          },
+          addEventListener: jest.fn(),
+        },
+        addEventListener: jest.fn(),
+      });
+      boot({ ua: FIREFOX_UA, gm: 'absent', pageWindow });
+      const video = addVideo();
+
+      pressKey();
+      await tick();
+      await tick();
+
+      expect(logger.warn).toHaveBeenCalled();
+      void video;
+    });
+
+    test('the Firefox native shortcut leaves the browser default alone', async () => {
+      // The native Firefox Shortcut setting (Ctrl+Shift+]) is left to the browser.
+      boot({
+        ua: FIREFOX_UA,
+        gm: 'absent',
+        storageValue: JSON.stringify({
+          shortcut: { key: ']', ctrlKey: true, shiftKey: true, altKey: false },
+        }),
+      });
+      addVideo();
+
+      const ev = pressKey({ key: ']', code: 'BracketRight', ctrlKey: true, shiftKey: true });
+      await tick();
+      await tick();
+
+      expect(ev.defaultPrevented).toBe(false);
+    });
+
+    test('the key-to-code derivation tolerates an empty key', () => {
+      boot();
+      const { keyToCode } = window.YouTubePlusPip.testHooks;
+      expect(keyToCode(null)).toBe('');
+      expect(keyToCode('')).toBe('');
+    });
+
+    test('storage events for other keys and non-storage events are ignored', () => {
+      boot({ ua: FIREFOX_UA });
+      const reads = () => utils.storage.getItem.mock.calls.length;
+      const before = reads();
+
+      window.dispatchEvent(new Event('storage'));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'unrelated' }));
+      expect(reads()).toBe(before);
+
+      window.dispatchEvent(new StorageEvent('storage', { key: 'youtube_pip_settings' }));
+      expect(reads()).toBeGreaterThan(before);
+    });
+  });
+
+  describe('PiP resume after a page load', () => {
+    test('the first key press after a load resumes the session', async () => {
+      boot({ ua: FIREFOX_UA });
+      const video = addVideo();
+      sessionStorage.setItem(SESSION_KEY, 'true');
+
+      window.dispatchEvent(new Event('load'));
+      pressKey({ key: 'x', code: 'KeyX', shiftKey: false });
+      await tick();
+
+      expect(video.requestPictureInPicture).toHaveBeenCalled();
+    });
+
+    test('a pointer press resumes the session as well', async () => {
+      boot({ ua: FIREFOX_UA });
+      const video = addVideo();
+      sessionStorage.setItem(SESSION_KEY, 'true');
+
+      window.dispatchEvent(new Event('load'));
+      document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      await tick();
+      await tick();
+
+      expect(video.requestPictureInPicture).toHaveBeenCalled();
+    });
+
+    test('a load without an active session, or with PiP already open, arms nothing', async () => {
+      boot({ ua: FIREFOX_UA });
+      const video = addVideo();
+
+      window.dispatchEvent(new Event('load'));
+      pressKey({ key: 'x', code: 'KeyX', shiftKey: false });
+      await tick();
+      expect(video.requestPictureInPicture).not.toHaveBeenCalled();
+
+      sessionStorage.setItem(SESSION_KEY, 'true');
+      Object.defineProperty(document, 'pictureInPictureElement', {
+        configurable: true,
+        value: video,
+      });
+      window.dispatchEvent(new Event('load'));
+      pressKey({ key: 'x', code: 'KeyX', shiftKey: false });
+      await tick();
+      expect(video.requestPictureInPicture).not.toHaveBeenCalled();
+      delete document.pictureInPictureElement;
+    });
+
+    test('an interaction past the resume window drops the stale session flag', async () => {
+      const step = freezeClock();
+      boot({ ua: FIREFOX_UA });
+      const video = addVideo();
+      sessionStorage.setItem(SESSION_KEY, 'true');
+
+      window.dispatchEvent(new Event('load'));
+      step(20000);
+      document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      await tick();
+
+      expect(video.requestPictureInPicture).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem(SESSION_KEY)).toBeNull();
+    });
+  });
+
+  describe('Firefox page-realm bridge behavior and PiP branch scenarios', () => {
+    test('in Firefox environment hotkey toggles PiP once and not twice via bridge', async () => {
+      boot({ ua: FIREFOX_UA, gm: 'execute' });
+      const video = addVideo();
+      expect(typeof window.__ytplusFirefoxPipKeydownHandler).toBe('function');
+      expect(window.__ytplusFirefoxPipKeydownBridge).toBe(true);
+
+      const ev = new KeyboardEvent('keydown', {
+        key: 'P',
+        code: 'KeyP',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      document.dispatchEvent(ev);
+      await tick();
+
+      expect(video.requestPictureInPicture).toHaveBeenCalledTimes(1);
+      expect(ev.defaultPrevented).toBe(true);
+    });
+
+    test('hotkey does nothing when text input or textarea is active in Firefox', async () => {
+      boot({ ua: FIREFOX_UA, gm: 'execute' });
+      const video = addVideo();
+      const input = document.createElement('input');
+      document.body.appendChild(input);
+      input.focus();
+
+      const ev = new KeyboardEvent('keydown', {
+        key: 'P',
+        code: 'KeyP',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      input.dispatchEvent(ev);
+      await tick();
+
+      expect(video.requestPictureInPicture).not.toHaveBeenCalled();
+      expect(ev.defaultPrevented).toBe(false);
+    });
+
+    test('stopping the feature removes page-realm bridges and listeners', async () => {
+      boot({ ua: FIREFOX_UA, gm: 'execute' });
+      const video = addVideo();
+      expect(typeof window.__ytplusFirefoxPipKeydownHandler).toBe('function');
+
+      // Trigger feature stop by navigating away from /watch
+      global.mockLocation({
+        hostname: 'www.youtube.com',
+        pathname: '/shorts/abc',
+        href: 'https://www.youtube.com/shorts/abc',
+      });
+      window.dispatchEvent(new CustomEvent('yp-navigate', { detail: { phase: 'finish' } }));
+      await tick();
+
+      expect(window.__ytplusFirefoxPipKeydownHandler).toBeUndefined();
+      expect(window.__ytplusFirefoxPipBridgeInstalled).toBeUndefined();
+      expect(window.__ytplusFirefoxPipKeydownBridge).toBeUndefined();
+
+      // Subsequent keydown does not trigger PiP
+      const ev = new KeyboardEvent('keydown', {
+        key: 'P',
+        code: 'KeyP',
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      document.dispatchEvent(ev);
+      await tick();
+      expect(video.requestPictureInPicture).not.toHaveBeenCalled();
+    });
+
+    test('enterOrExitFirefoxPip uses prototype method when pageVideo has no own requestPictureInPicture', async () => {
+      const pageVideo = document.createElement('video');
+      pageVideo.className = 'html5-main-video';
+      const protoPip = jest.fn().mockResolvedValue(undefined);
+      const pageWindow = {
+        document: {
+          querySelector: jest.fn(sel => (sel.includes('video') ? pageVideo : null)),
+        },
+        HTMLVideoElement: {
+          prototype: {
+            requestPictureInPicture: protoPip,
+          },
+        },
+      };
+      boot({ ua: FIREFOX_UA, pageWindow: () => pageWindow, gm: 'absent' });
+      addVideo();
+      sessionStorage.setItem(SESSION_KEY, 'true');
+      window.dispatchEvent(new Event('load'));
+
+      document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      await tick();
+      await tick();
+
+      expect(protoPip).toHaveBeenCalled();
+      expect(sessionStorage.getItem(SESSION_KEY)).toBe('true');
+    });
+
+    test('enterOrExitFirefoxPip catches exitPictureInPicture errors and falls through', async () => {
+      boot({ ua: FIREFOX_UA, gm: 'absent' });
+      const video = addVideo();
+      const exitMock = jest.fn().mockRejectedValue(new Error('exit failed'));
+      document.exitPictureInPicture = exitMock;
+
+      sessionStorage.setItem(SESSION_KEY, 'true');
+      window.dispatchEvent(new Event('load'));
+
+      // Mark video as active PiP in Firefox after load arms the resume listener
+      video.setAttribute('__pip', '');
+
+      document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      await tick();
+      await tick();
+
+      expect(exitMock).toHaveBeenCalled();
+    });
+
+    test('enterOrExitFirefoxPip succeeds via native button when present', async () => {
+      boot({ ua: FIREFOX_UA, gm: 'absent' });
+      addVideo();
+      const btn = addNativeButton();
+      sessionStorage.setItem(SESSION_KEY, 'true');
+      window.dispatchEvent(new Event('load'));
+      document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      await tick();
+      await tick();
+
+      expect(btn.click).toHaveBeenCalled();
+      expect(sessionStorage.getItem(SESSION_KEY)).toBe('true');
+    });
+
+    test('enterOrExitFirefoxPip exits PiP session when active', async () => {
+      boot({ ua: FIREFOX_UA, gm: 'absent' });
+      const video = addVideo();
+      const exitMock = jest.fn().mockResolvedValue(undefined);
+      document.exitPictureInPicture = exitMock;
+
+      sessionStorage.setItem(SESSION_KEY, 'true');
+      window.dispatchEvent(new Event('load'));
+
+      // Mark video as active PiP in Firefox
+      video.setAttribute('__pip', '');
+
+      document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      await tick();
+      await tick();
+
+      expect(exitMock).toHaveBeenCalled();
+      expect(sessionStorage.getItem(SESSION_KEY)).toBeNull();
+    });
+
+    test('enterOrExitFirefoxPip resolves via bridge success when page context has no video', async () => {
+      boot({
+        ua: FIREFOX_UA,
+        pageWindow: () => ({ document: { querySelector: () => null } }),
+      });
+      addVideo({ noRequest: true });
+      window.__ytplusFirefoxPipBridgeInstalled = true;
+      sessionStorage.setItem(SESSION_KEY, 'true');
+      window.dispatchEvent(new Event('load'));
+
+      const handleMsg = ev => {
+        if (ev.data?.type === 'yp-pip-request') {
+          window.dispatchEvent(
+            new MessageEvent('message', {
+              data: {
+                type: 'yp-pip-response',
+                id: ev.data.id,
+                success: true,
+              },
+              origin: window.location.origin,
+              source: window,
+            })
+          );
+        }
+      };
+      window.addEventListener('message', handleMsg);
+
+      document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      await tick();
+      await tick(40);
+
+      expect(sessionStorage.getItem(SESSION_KEY)).toBe('true');
+      window.removeEventListener('message', handleMsg);
+    });
+
+    test('enterOrExitFirefoxPip exhausts fallbacks and logs warning when bridge throws', async () => {
+      let pageVid = null;
+      boot({
+        ua: FIREFOX_UA,
+        gm: 'absent',
+        pageWindow: () => ({
+          document: {
+            querySelector: jest.fn(sel => {
+              if (sel === 'video') throw new Error('context fail');
+              return pageVid;
+            }),
+          },
+        }),
+      });
+      pageVid = addVideo({ noRequest: true });
+      sessionStorage.setItem(SESSION_KEY, 'true');
+      window.dispatchEvent(new Event('load'));
+
+      document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      await tick();
+      await tick();
+
+      expect(logger.warn).toHaveBeenCalledWith('PiP', 'All Firefox PiP fallbacks exhausted');
+    });
+
+    test('enterOrExitFirefoxPip falls back to page video lookup when bridge fails', async () => {
+      const pageVid = document.createElement('video');
+      const reqPip = jest.fn().mockRejectedValue(new Error('fail'));
+      pageVid.requestPictureInPicture = reqPip;
+      let qCalls = 0;
+      boot({
+        ua: FIREFOX_UA,
+        gm: 'absent',
+        pageWindow: () => ({
+          document: {
+            querySelector: () => {
+              qCalls++;
+              if (qCalls === 1) return null;
+              return pageVid;
+            },
+          },
+        }),
+      });
+      addVideo();
+      sessionStorage.setItem(SESSION_KEY, 'true');
+      window.dispatchEvent(new Event('load'));
+
+      document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      await tick();
+      await tick();
+
+      expect(reqPip).toHaveBeenCalled();
+      expect(sessionStorage.getItem(SESSION_KEY)).toBe('true');
+    });
+
+    test('requestPictureInPictureCompat falls back to pageVideo requestPictureInPicture', async () => {
+      const pageVideo = document.createElement('video');
+      pageVideo.requestPictureInPicture = jest.fn().mockResolvedValue(undefined);
+      let queryCount = 0;
+      const pageWindow = {
+        document: {
+          querySelector: jest.fn(() => {
+            queryCount++;
+            if (queryCount === 1) return null;
+            return pageVideo;
+          }),
+        },
+      };
+      boot({ pageWindow: () => pageWindow });
+      addVideo({ noRequest: true });
+      pressKey();
+      await tick();
+      expect(pageVideo.requestPictureInPicture).toHaveBeenCalled();
+    });
+
+    test('requestFirefoxPipViaPageContext swallows rejection when requestPictureInPicture throws', async () => {
+      const pageVideo = document.createElement('video');
+      pageVideo.requestPictureInPicture = jest.fn().mockRejectedValue(new Error('denied'));
+      boot({
+        ua: FIREFOX_UA,
+        gm: 'absent',
+        pageWindow: () => ({ document: { querySelector: () => pageVideo } }),
+      });
+      addVideo();
+      sessionStorage.setItem(SESSION_KEY, 'true');
+      window.dispatchEvent(new Event('load'));
+      document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      await tick();
+      await tick();
+      expect(utils.logSuppressed).toHaveBeenCalled();
+    });
+
+    test('syncPipShortcutToPageGlobal swallows page global assignment error', () => {
+      const throwingGlobal = {};
+      Object.defineProperty(throwingGlobal, '__ytplusPipShortcut', {
+        configurable: true,
+        set: () => {
+          throw new Error('readonly page global');
+        },
+      });
+      boot({
+        ua: FIREFOX_UA,
+        pageWindow: () => throwingGlobal,
+      });
+      expect(utils.logSuppressed).toHaveBeenCalled();
+    });
+
+    test('hotkey ignores textarea and isContentEditable targets', async () => {
+      boot({ ua: FIREFOX_UA });
+      const video = addVideo();
+
+      const textarea = document.createElement('textarea');
+      document.body.appendChild(textarea);
+      pressKey({ target: textarea });
+      await tick();
+      expect(video.requestPictureInPicture).not.toHaveBeenCalled();
+
+      const editable = document.createElement('div');
+      Object.defineProperty(editable, 'isContentEditable', { value: true });
+      document.body.appendChild(editable);
+      pressKey({ target: editable });
+      await tick();
+      expect(video.requestPictureInPicture).not.toHaveBeenCalled();
+    });
+
+    test('toggleFirefoxPiPFromHotkey resets disablePictureInPicture flag and handles setter errors', async () => {
+      const step = freezeClock();
+      boot({ ua: FIREFOX_UA });
+      const video = addVideo();
+      video.disablePictureInPicture = true;
+      const btn = addNativeButton();
+
+      pressKey();
+      await tick();
+
+      expect(video.disablePictureInPicture).toBe(false);
+      expect(btn.click).toHaveBeenCalled();
+
+      step(300);
+      // Setter error
+      Object.defineProperty(video, 'disablePictureInPicture', {
+        configurable: true,
+        get: () => true,
+        set: () => {
+          throw new Error('readonly');
+        },
+      });
+      pressKey();
+      await tick();
+      expect(btn.click).toHaveBeenCalledTimes(2);
+    });
+
+    test('toggleFirefoxPiPFromHotkey handles bridge success and fallback click retry', async () => {
+      boot({ ua: FIREFOX_UA });
+      window.__ytplusFirefoxPipBridgeInstalled = true;
+      const video = addVideo();
+      delete video.requestPictureInPicture;
+
+      const handleMsg = ev => {
+        if (ev.data?.type === 'yp-pip-request') {
+          window.dispatchEvent(
+            new MessageEvent('message', {
+              data: {
+                type: 'yp-pip-response',
+                id: ev.data.id,
+                success: true,
+              },
+              origin: window.location.origin,
+              source: window,
+            })
+          );
+        }
+      };
+      window.addEventListener('message', handleMsg);
+
+      pressKey();
+      await tick();
+      await tick(40);
+
+      expect(sessionStorage.getItem(SESSION_KEY)).toBe('true');
+      window.removeEventListener('message', handleMsg);
+    });
+
+    test('schedulePipButtonRetry retries native button after 70ms if not in PiP', async () => {
+      boot({
+        ua: FIREFOX_UA,
+        gm: 'absent',
+        storageValue: JSON.stringify({
+          shortcut: { key: ']', ctrlKey: true, shiftKey: true, altKey: false },
+        }),
+      });
+      const video = addVideo();
+      delete video.requestPictureInPicture;
+
+      pressKey({ key: ']', code: 'BracketRight', ctrlKey: true, shiftKey: true, altKey: false });
+      const btn = addNativeButton();
+      await tick(100);
+
+      expect(btn.click).toHaveBeenCalled();
+      expect(sessionStorage.getItem(SESSION_KEY)).toBe('true');
+    });
+
+    test('hotkey ignores select elements and contenteditable descendants', async () => {
+      boot({ ua: FIREFOX_UA });
+      const video = addVideo();
+      const select = document.createElement('select');
+      document.body.appendChild(select);
+      select.focus();
+
+      pressKey({ target: select });
+      await tick();
+      expect(video.requestPictureInPicture).not.toHaveBeenCalled();
+
+      const editableParent = document.createElement('div');
+      editableParent.contentEditable = 'true';
+      const childSpan = document.createElement('span');
+      editableParent.appendChild(childSpan);
+      document.body.appendChild(editableParent);
+
+      pressKey({ target: childSpan });
+      await tick();
+      expect(video.requestPictureInPicture).not.toHaveBeenCalled();
+    });
+
+    test('storage exceptions in session active accessors are swallowed safely', async () => {
+      const origSetItem = sessionStorage.setItem;
+      const origGetItem = sessionStorage.getItem;
+      sessionStorage.setItem = jest.fn(() => {
+        throw new Error('quota');
+      });
+      sessionStorage.getItem = jest.fn(() => {
+        throw new Error('quota');
+      });
+
+      boot({ ua: CHROME_UA });
+      const video = addVideo();
+      pressKey();
+      await tick();
+
+      expect(video.requestPictureInPicture).toHaveBeenCalled();
+      sessionStorage.setItem = origSetItem;
+      sessionStorage.getItem = origGetItem;
+    });
+
+    test('clickNativeYouTubePipButton swallows unsafeWindow access errors', async () => {
+      Object.defineProperty(globalThis, 'unsafeWindow', {
+        configurable: true,
+        get() {
+          return {
+            get document() {
+              throw new Error('unsafeWindow access denied');
+            },
+          };
+        },
+      });
+      boot({ ua: FIREFOX_UA, gm: 'absent' });
+      const video = addVideo();
+      pressKey();
+      await tick();
+      await tick();
+      expect(video.requestPictureInPicture).toHaveBeenCalled();
+      delete globalThis.unsafeWindow;
+    });
+
+    test('togglePipWithoutVideoHandle allows browser default when allowBrowserFallback is true', async () => {
+      boot({
+        ua: FIREFOX_UA,
+        gm: 'absent',
+        storageValue: JSON.stringify({
+          shortcut: { key: ']', ctrlKey: true, shiftKey: true, altKey: false },
+        }),
+      });
+      const ev = pressKey({
+        key: ']',
+        code: 'BracketRight',
+        ctrlKey: true,
+        shiftKey: true,
+        altKey: false,
+      });
+      await tick();
+      expect(ev.defaultPrevented).toBe(false);
     });
   });
 });

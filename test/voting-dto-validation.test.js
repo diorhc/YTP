@@ -13,6 +13,7 @@
 
 const createOkResponse = data => ({
   ok: true,
+  headers: new Map(),
   status: 200,
   json: async () => data,
   text: async () => JSON.stringify(data),
@@ -164,12 +165,19 @@ describe('voting DTO validation (honest error/partial/zero states)', () => {
       if (target.includes('get_preview_feature')) {
         return {
           ok: true,
+          headers: new Map(),
           status: 200,
           json: async () => ({ nope: true }),
           text: async () => '{}',
         };
       }
-      return { ok: true, status: 200, json: async () => [], text: async () => '[]' };
+      return {
+        ok: true,
+        headers: new Map(),
+        status: 200,
+        json: async () => [],
+        text: async () => '[]',
+      };
     });
     Object.defineProperty(globalThis, 'fetch', {
       configurable: true,
@@ -221,12 +229,19 @@ describe('voting DTO validation (honest error/partial/zero states)', () => {
         }
         return {
           ok: false,
+          headers: new Map(),
           status: 503,
           json: async () => ({ message: 'chunk down' }),
           text: async () => '{}',
         };
       }
-      return { ok: true, status: 200, json: async () => [], text: async () => '[]' };
+      return {
+        ok: true,
+        headers: new Map(),
+        status: 200,
+        json: async () => [],
+        text: async () => '[]',
+      };
     });
     Object.defineProperty(globalThis, 'fetch', {
       configurable: true,

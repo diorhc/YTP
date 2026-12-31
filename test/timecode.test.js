@@ -11,9 +11,10 @@ describe('Timecode Module (real API)', () => {
     require('../src/cleanup-manager.js');
     require('../src/utils.js');
     require('../src/settings-store.js');
+    require('../src/migrations.js');
     require('../src/safe-dom.js');
     require('../src/i18n.js');
-    require('../src/design-system.js');
+    require('../src/styles.js');
   };
 
   const setupTimecodeDeps = () => {

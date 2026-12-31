@@ -1,0 +1,71 @@
+/* voting-comments--vision $ Feature comments modal and panel, Vision */
+/* Vision variant only. StyleManager registers
+ * this bundle together with its base bundle while Vision is active, so the
+ * rules need no variant selector of their own. The panel opens inside the
+ * Settings window and takes the glass from there. */
+:root .yp-comments-sidepanel{
+  border: none;
+  border-radius: var(--yp-r-window);
+  background: var(--yp-glass);
+  box-shadow: var(--yp-rim), var(--yp-lift);
+  backdrop-filter: var(--yp-glass-blur);
+  font-family: inherit;
+}
+
+:root .yp-comments-header{
+  padding: 14px 14px 14px var(--yp-s-5);
+  border-color: var(--yp-tile-line);
+}
+
+:root .yp-comments-close{
+  width: 36px;
+  height: 36px;
+  border: none;
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+}
+
+:root .yp-comments-close:hover{
+  background: var(--yp-fill-3);
+  transform: none;
+}
+
+:root .yp-comments-list{
+  padding: var(--yp-s-4);
+}
+
+:root .yp-comment-item{
+  border: none;
+  border-radius: var(--yp-r-tile);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+}
+
+:root .yp-comment-footer{
+  opacity: 1;
+}
+
+:root .yp-composer-box,
+:root .yp-composer-box:focus-within{
+  border-color: transparent;
+  border-radius: var(--yp-r-tile);
+  background: var(--yp-well);
+}
+
+:root .yp-composer-box:focus-within{
+  border-color: var(--yp-text-1);
+}
+
+:root .yp-comment-add-photo-btn{
+  height: 32px;
+  padding: 0 var(--yp-s-3);
+  border: none;
+  border-radius: var(--yp-r-pill);
+}
+
+:root .yp-settings-modal #yp-comments-submit,
+:root .yp-settings-modal #yp-comments-submit:hover{
+  width: 32px;
+  height: 32px;
+  background: var(--yp-ink);
+  box-shadow: none;
+  color: var(--yp-text-on-ink);
+}

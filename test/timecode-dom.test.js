@@ -75,11 +75,12 @@ describe('Timecode branches (full runtime host)', () => {
     require('../src/cleanup-manager.js');
     require('../src/utils.js');
     require('../src/settings-store.js');
+    require('../src/migrations.js');
     require('../src/safe-dom.js');
     require('../src/event-delegation.js');
     require('../src/i18n.js');
     require('../src/feature-registry.js');
-    require('../src/design-system.js');
+    require('../src/styles.js');
     require('../src/mutation-coordinator.js');
 
     window.YouTubeUtils.NotificationManager = { show: jest.fn() };
@@ -117,6 +118,46 @@ describe('Timecode branches (full runtime host)', () => {
     beforeEach(() => {
       video = document.querySelector('video');
       panel = openPanel();
+    });
+
+    test('the panel enters with pop, the list waves and the active row slides', () => {
+      const stop = jest.fn();
+      const enter = jest.fn();
+      const exit = jest.fn((_el, _name, done) => {
+        done?.();
+        return Promise.resolve();
+      });
+      const wave = jest.fn();
+      const slidePill = jest.fn();
+      Object.defineProperty(window, 'YouTubePlusMotion', {
+        configurable: true,
+        writable: true,
+        value: { live: () => true, enter, exit, wave, slidePill, stop },
+      });
+      try {
+        hooks.toggleTimecodePanel(false);
+        hooks.toggleTimecodePanel(true);
+        expect(stop).toHaveBeenCalledWith(panel, { css: true });
+        expect(enter).toHaveBeenCalledWith(panel, 'pop');
+
+        hooks.updateTimecodePanel([
+          { time: 10, label: 'First' },
+          { time: 20, label: 'Second' },
+        ]);
+        expect(wave).toHaveBeenCalledTimes(1);
+        expect(wave.mock.calls[0][0]).toHaveLength(2);
+
+        const [first, second] = items();
+        first.click();
+        second.click();
+        expect(slidePill).toHaveBeenCalledWith(first, second);
+
+        panel.querySelector('#timecode-close').click();
+        expect(exit).toHaveBeenCalledWith(panel, 'pop', expect.any(Function));
+        expect(panel.classList.contains('hidden')).toBe(true);
+      } finally {
+        delete window.YouTubePlusMotion;
+      }
     });
 
     test('the header reload button re-detects the description', async () => {
@@ -286,10 +327,10 @@ describe('Timecode branches (full runtime host)', () => {
       buildModal();
 
       document.dispatchEvent(new Event('youtube-plus-settings-modal-opened'));
-      const afterFirst = coordinator().getStats().rootSubscribers;
+      const afterFirst = coordinator().getStats().targetSubscribers;
       document.dispatchEvent(new Event('youtube-plus-settings-modal-opened'));
 
-      expect(coordinator().getStats().rootSubscribers).toBe(afterFirst);
+      expect(coordinator().getStats().targetSubscribers).toBe(afterFirst);
       expect(afterFirst).toBe(1);
     });
 
@@ -334,12 +375,12 @@ describe('Timecode branches (full runtime host)', () => {
       store().set('timecodeEnabled', true);
       buildModal({ withItem: false });
       document.dispatchEvent(new Event('youtube-plus-settings-modal-opened'));
-      const watched = coordinator().getStats().rootSubscribers;
+      const watched = coordinator().getStats().targetSubscribers;
       expect(watched).toBe(1);
 
       cleanup().cleanup();
 
-      expect(coordinator().getStats().rootSubscribers).toBe(0);
+      expect(coordinator().getStats().targetSubscribers).toBe(0);
     });
   });
 });

@@ -10,11 +10,12 @@ function loadChain() {
   require('../src/cleanup-manager.js');
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/safe-dom.js');
   require('../src/event-delegation.js');
   require('../src/i18n.js');
   require('../src/feature-registry.js');
-  require('../src/design-system.js');
+  require('../src/styles.js');
   require('../src/mutation-coordinator.js');
   require('../src/comment.js');
 }
@@ -80,16 +81,12 @@ describe('comment translate on the lifecycle contract', () => {
     store().set('enableCommentTranslate', true);
     expect(lifecycle().isRunning('commentTranslate')).toBe(true);
     expect(document.querySelectorAll('.yp-comment-translate-btn')).toHaveLength(3);
-    expect(window.YouTubePlusDesignSystem.StyleManager.has('yp-comment-translate-styles')).toBe(
-      true
-    );
+    expect(window.YouTubePlusDesignSystem.StyleManager.has('comment-translate')).toBe(true);
 
     store().set('enableCommentTranslate', false);
     expect(lifecycle().isRunning('commentTranslate')).toBe(false);
     expect(document.querySelectorAll('.yp-comment-translate-btn')).toHaveLength(0);
-    expect(window.YouTubePlusDesignSystem.StyleManager.has('yp-comment-translate-styles')).toBe(
-      false
-    );
+    expect(window.YouTubePlusDesignSystem.StyleManager.has('comment-translate')).toBe(false);
     const baseline = counts();
     const css = styleText();
 

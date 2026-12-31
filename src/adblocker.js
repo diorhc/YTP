@@ -1,14 +1,9 @@
-// Ad Blocker.
-//
-// Responsibility: hide promoted/ad elements in the YouTube player and
-//   recommendation sidebar. Listens for DOM mutations and toggles a
-//   CSS class on detected ad containers.
-// Public surface: window.YouTubePlusAdBlocker.
+// Skips and mutes player ads, removes promoted items from YouTube pages and closes
+// the ad blocker warning.
 (function () {
   // Shared helpers from YouTubeUtils.
   const U = window.YouTubeUtils;
-  const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _label = undefined) =>
-    U?.logSuppressed?.(_err, _label || 'AdBlocker');
+  const logS = window.YouTubePlusMakeLogS('AdBlocker');
 
   const adblockerLogger = U.logger || null;
   const $ = (/** @type {string} */ sel, /** @type {Document | Element} */ ctx = document) =>
@@ -25,8 +20,7 @@
 
   /**
    * @typedef {{
-   *   enableLogging: boolean,
-   *   storageKey: string
+   *   enableLogging: boolean
    * }} AdBlockerConfig
    */
 
@@ -34,8 +28,12 @@
    * @typedef {{
    *   isYouTubeMusic: boolean,
    *   lastSkipAttempt: number,
+   *   clickedAdSrc: string | null,
+   *   skipQueued: boolean,
+   *   mutedBeforeAd: boolean | null,
    *   moviePlayerSubId: string | null,
-   *   adSlotSubId: string | null
+   *   adSlotSubId: string | null,
+   *   removalQueued: boolean
    * }} AdBlockerState
    */
 
@@ -97,10 +95,36 @@
     return false;
   };
 
+  /** Try once more after `delay`; one attempt waits at a time. */
+  const queueSkip = (/** @type {number} */ delay) => {
+    if (!adblockerCtx || AdBlocker.state.skipQueued) return;
+    AdBlocker.state.skipQueued = true;
+    adblockerCtx.timeout(() => {
+      AdBlocker.state.skipQueued = false;
+      AdBlocker.skipAd();
+    }, delay);
+  };
+
+  /**
+   * Click the skip button once per ad. True when a click was made: the ad gets
+   * a moment to react before the seek, which must not reach the content.
+   * YouTube may ignore a scripted click, so the button alone is not a skip.
+   */
+  const trySkipButton = () => {
+    const video = /** @type {HTMLVideoElement | null} */ ($(AdBlocker.selectors.video));
+    const src = video?.currentSrc || '';
+    if (src && AdBlocker.state.clickedAdSrc === src) return false;
+    if (!clickVisibleSkipButton()) return false;
+    AdBlocker.state.clickedAdSrc = src;
+    queueSkip(350);
+    return true;
+  };
+
   /** Mute the ad media and seek to its end. */
   const seekThroughAd = () => {
     const video = /** @type {HTMLVideoElement | null} */ ($(AdBlocker.selectors.video));
     if (video) {
+      AdBlocker.state.mutedBeforeAd ??= video.muted;
       video.muted = true;
       // Attempt to seek to end of ad if duration is available
       if (video.duration && Number.isFinite(video.duration) && video.duration > 0) {
@@ -115,14 +139,21 @@
     }
   };
 
+  /** The ad plays in the content's own <video>: give its sound back afterwards. */
+  const restoreMuteAfterAd = () => {
+    const wasMuted = AdBlocker.state.mutedBeforeAd;
+    AdBlocker.state.mutedBeforeAd = null;
+    if (wasMuted !== false) return;
+    const video = /** @type {HTMLVideoElement | null} */ ($(AdBlocker.selectors.video));
+    if (video) video.muted = false;
+  };
+
   /** Click the first available ad-overlay close control. */
   const closeAdOverlay = () => {
     const overlaySelectors = [
       '.ytp-ad-overlay-close-button',
       '.ytp-ad-overlay-close-container button',
       '.ytp-ad-overlay-close-button button',
-      // 2025+ overlay close
-      '.ytp-ad-overlay-ad-info-button-container',
       'button[id="dismiss-button"]',
     ];
     for (const sel of overlaySelectors) {
@@ -167,7 +198,7 @@
     text.includes('блокировщик') ||
     text.includes('will be blocked') ||
     text.includes('будет заблокирован') ||
-    (text.includes('allow') && text.includes('ads')) ||
+    (text.includes('allow') && /\bads\b/.test(text)) ||
     (text.includes('blocker') && text.includes('video'));
 
   /** Dismiss the paper-dialog ad-blocker warning, else hide and remove it. */
@@ -224,15 +255,18 @@
     /** @type {AdBlockerConfig} */
     config: {
       enableLogging: false,
-      storageKey: 'youtube_adblocker_settings',
     },
 
     /** @type {AdBlockerState} */
     state: {
       isYouTubeMusic: location.hostname === 'music.youtube.com',
       lastSkipAttempt: 0,
+      clickedAdSrc: null,
+      skipQueued: false,
+      mutedBeforeAd: null,
       moviePlayerSubId: null,
       adSlotSubId: null,
+      removalQueued: false,
     },
 
     /** @type {AdBlockerCache} */
@@ -247,9 +281,11 @@
     selectors: {
       // Only hide minor ad UI elements that YouTube doesn't monitor
       ads: '.ytp-ad-timed-pie-countdown-container,.ytp-ad-survey-questions,.ytp-ad-overlay-container,.ytp-ad-progress,.ytp-ad-progress-list',
-      // These are removed via DOM manipulation only (not CSS) to avoid detection
+      // These are removed via DOM manipulation only (not CSS) to avoid detection.
+      // Match the promo's own tag: its name as a class sits on every part inside,
+      // and YouTube throws when it renders a promo whose parts were pulled out.
       elements:
-        '#masthead-ad,ytd-merch-shelf-renderer,.yt-mealbar-promo-renderer,ytmusic-mealbar-promo-renderer,ytmusic-statement-banner-renderer,.ytp-featured-product,ytd-in-feed-ad-layout-renderer,ytd-banner-promo-renderer,ytd-statement-banner-renderer,ytd-brand-video-singleton-renderer,ytd-brand-video-shelf-renderer,ytd-promoted-sparkles-web-renderer,ytd-display-ad-renderer,ytd-promoted-video-renderer,.ytd-mealbar-promo-renderer',
+        '#masthead-ad,yt-mealbar-promo-renderer,ytmusic-mealbar-promo-renderer,ytmusic-statement-banner-renderer,.ytp-featured-product,ytd-in-feed-ad-layout-renderer,ytd-banner-promo-renderer,ytd-statement-banner-renderer,ytd-brand-video-singleton-renderer,ytd-brand-video-shelf-renderer,ytd-promoted-sparkles-web-renderer,ytd-display-ad-renderer,ytd-promoted-video-renderer,ytd-mealbar-promo-renderer',
       video: 'video.html5-main-video',
       // Match both ad-slot renderers inside reels and standalone ad-slot-renderer nodes
       removal:
@@ -278,7 +314,8 @@
        */
       readLegacy() {
         try {
-          const saved = U.storage?.getItem(AdBlocker.config.storageKey);
+          const key = U.migrations?.keyOf?.('adblocker');
+          const saved = key ? U.storage?.getItem(key) : null;
           if (!saved) return null;
           const parsed = JSON.parse(saved);
           if (typeof parsed !== 'object' || parsed === null) {
@@ -330,7 +367,8 @@
         }
         // Storage can be disabled or full.
         try {
-          U.storage?.setItem(AdBlocker.config.storageKey, JSON.stringify(payload));
+          const key = U.migrations?.keyOf?.('adblocker');
+          if (key) U.storage?.setItem(key, JSON.stringify(payload));
         } catch (error) {
           logS(error);
           adblockerLogger?.error?.('AdBlocker', 'Error saving settings', error);
@@ -345,7 +383,13 @@
      */
     skipAd() {
       const now = Date.now();
-      if (now - AdBlocker.state.lastSkipAttempt < 300) return;
+      const wait = AdBlocker.state.lastSkipAttempt + 300 - now;
+      if (wait > 0) {
+        // The attempt that took the slot may have come before the ad had its
+        // media: ask again instead of leaving the ad to the next event.
+        queueSkip(wait);
+        return;
+      }
       AdBlocker.state.lastSkipAttempt = now;
 
       if (location.pathname.startsWith('/shorts/')) return;
@@ -360,7 +404,7 @@
         return;
       }
 
-      if (clickVisibleSkipButton()) return;
+      if (trySkipButton()) return;
       seekThroughAd();
       closeAdOverlay();
     },
@@ -370,9 +414,8 @@
      * @returns {void}
      */
     dismissAdBlockerWarning() {
-      if (dismissEnforcementOverlay()) return;
-      if (dismissWarningDialog()) return;
-      hideBlockerBackdrops();
+      // Without a warning the backdrop belongs to a dialog the user opened.
+      if (dismissEnforcementOverlay() || dismissWarningDialog()) hideBlockerBackdrops();
     },
 
     // Minimal CSS injection - only hide minor UI elements that YouTube doesn't monitor
@@ -399,6 +442,7 @@
 
       // Use requestIdleCallback for non-blocking removal
       const remove = () => {
+        AdBlocker.state.removalQueued = false;
         // Remove known ad elements directly; these ship via the DOM path
         // (not CSS) to avoid detection.
         document.querySelectorAll(AdBlocker.selectors.elements).forEach(el => {
@@ -433,6 +477,9 @@
 
       const ric = window.requestIdleCallback;
       if (typeof ric === 'function') {
+        // One pass covers every request made before it runs.
+        if (AdBlocker.state.removalQueued) return;
+        AdBlocker.state.removalQueued = true;
         // The idle callback fires at most once and needs no tracking.
         ric(
           () => {
@@ -493,6 +540,8 @@
         if (isAdActive()) {
           AdBlocker.skipAd();
           AdBlocker.dismissAdBlockerWarning();
+        } else {
+          restoreMuteAfterAd();
         }
       };
 
@@ -551,26 +600,24 @@
         c?.unsubscribe?.(moviePlayerWaitSubId);
       });
 
-      // Video play events for immediate ad detection; the class watcher
-      // handles fast detection, this only adds one delayed check.
-      ctx.listen(
-        document,
-        'playing',
-        () => {
-          ctx.timeout(combinedAdCheck, 100);
-        },
-        {
+      // Media events for immediate ad detection; the class watcher handles
+      // fast detection, these add a check once the ad is seekable and playing.
+      for (const [type, delay] of /** @type {[string, number][]} */ ([
+        ['durationchange', 50],
+        ['playing', 100],
+      ])) {
+        ctx.listen(document, type, () => void ctx.timeout(combinedAdCheck, delay), {
           capture: true,
           passive: true,
-        }
-      );
+        });
+      }
 
       // Navigation handling: also run removeElements on page transitions.
       const handleNavigation = () => {
         AdBlocker.cache.lastCacheTime = 0; // Reset cache
         AdBlocker.removeElements();
       };
-      ctx.listen(window, 'yp-history-navigate', () => ctx.timeout(handleNavigation, 50), false);
+      ctx.onNavigate(() => ctx.timeout(handleNavigation, 50));
 
       // Observe DOM for dynamically inserted ad slots and remove them
       // (coordinator root subscription with selector filtering)
@@ -586,8 +633,7 @@
             AdBlocker.removeElements();
           },
           {
-            selector:
-              'ytd-ad-slot-renderer, ytd-merch-shelf-renderer, #player-ads, ad-slot-renderer',
+            selector: 'ytd-ad-slot-renderer, #player-ads, ad-slot-renderer',
             childList: true,
             attributes: false,
             subtree: true,
@@ -616,11 +662,13 @@
         adblockerCtx.dispose();
         adblockerCtx = null;
       }
+      AdBlocker.state.skipQueued = false;
+      restoreMuteAfterAd();
       AdBlocker.removeCss();
     },
   };
 
-  // --- FeatureLifecycle: the runtime starts when `enableAdBlocker` is on ---
+  // FeatureLifecycle: the runtime starts when `enableAdBlocker` is on
   // Routes carry the pages where something is removed: player ads on watch,
   // the shorts player, and the feed/home/search list ad slots. Channel and
   // other pages ship none of the module's removal selectors.

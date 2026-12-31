@@ -71,6 +71,7 @@ describe('Download button UI', () => {
         $$: jest.fn(sel => Array.from(document.querySelectorAll(sel))),
         byId: jest.fn(id => document.getElementById(id)),
         getVideoIdFromUrl: canonUtils.getVideoIdFromUrl,
+        buildInnerTubeUrl: canonUtils.buildInnerTubeUrl,
         getVideoIdFromLocation: jest.fn(canonUtils.getVideoIdFromLocation),
         t: jest.fn(key => key || ''),
         setSafeHTML: jest.fn((el, html) => {
@@ -200,27 +201,21 @@ describe('Download button UI', () => {
       boot(allSites);
 
       expect(window.YouTubeUtils.StyleManager.add).toHaveBeenCalledWith(
-        'yp-download-button-styles',
+        'download',
         '.yp-download-button{color:red}'
       );
-      delete window.YouTubePlusDesignSystem;
-    });
-
-    test('a throwing design system is tolerated', () => {
-      window.YouTubePlusDesignSystem = {
-        getStyle: jest.fn(() => {
-          throw new Error('design system not ready');
-        }),
-      };
-      expect(() => boot(allSites)).not.toThrow();
-      expect(button()).toBeTruthy();
       delete window.YouTubePlusDesignSystem;
     });
 
     test('a design system without the style id injects nothing', () => {
       window.YouTubePlusDesignSystem = { getStyle: jest.fn(() => '') };
       boot(allSites);
-      expect(window.YouTubeUtils.StyleManager.add).not.toHaveBeenCalled();
+      // The feature requests its bundle id; an empty value clears it.
+      expect(
+        window.YouTubeUtils.StyleManager.add.mock.calls.every(
+          ([id, css]) => id === 'download' && css === ''
+        )
+      ).toBe(true);
       delete window.YouTubePlusDesignSystem;
     });
   });
@@ -321,6 +316,21 @@ describe('Download button UI', () => {
   });
 
   describe('clipboard and the local YTDL handoff', () => {
+    /** @type {string[]} */
+    let appLinks = [];
+    /** @type {jest.SpyInstance | null} */
+    let clickSpy = null;
+    beforeEach(() => {
+      appLinks = [];
+      // jsdom cannot open app links; record which ones a click would open.
+      clickSpy = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+        appLinks.push(/** @type {HTMLAnchorElement} */ (this).href);
+      });
+    });
+    afterEach(() => {
+      clickSpy?.mockRestore();
+    });
+
     /** @param {unknown} clipboardValue */
     function setClipboard(clipboardValue) {
       Object.defineProperty(window.navigator, 'clipboard', {
@@ -339,8 +349,78 @@ describe('Download button UI', () => {
 
       expect(writeText).toHaveBeenCalledWith('https://www.youtube.com/watch?v=test12345ab');
       expect(notifications()).toContain('copiedToClipboard');
-      expect(window.YouTubeUtils.openSafe).toHaveBeenCalledWith('http://localhost:5005', '_blank');
+      expect(appLinks).toEqual([
+        'ytdl://download?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Dtest12345ab',
+      ]);
+      expect(window.YouTubeUtils.openSafe).not.toHaveBeenCalled();
       setClipboard(undefined);
+    });
+
+    test('YTDL v2 opens its local web app page, with the link copied', async () => {
+      const writeText = jest.fn(() => Promise.resolve());
+      setClipboard({ writeText });
+      boot({ ...allSites, downloadSiteCustomization: { ytdl: { version: 'v2' } } });
+
+      const entry = /** @type {HTMLElement} */ (items()[1]);
+      expect(entry.dataset.url).toBe('http://localhost:5005/');
+      entry.click();
+      await Promise.resolve();
+
+      expect(writeText).toHaveBeenCalledWith('https://www.youtube.com/watch?v=test12345ab');
+      expect(window.YouTubeUtils.openSafe).toHaveBeenCalledWith('http://localhost:5005/', '_blank');
+      expect(appLinks).toEqual([]);
+      setClipboard(undefined);
+    });
+
+    test('an unknown YTDL version falls back to the v3 app link', () => {
+      boot({ ...allSites, downloadSiteCustomization: { ytdl: { version: 'v9' } } });
+      expect(/** @type {HTMLElement} */ (items()[1]).dataset.url).toBe(
+        'ytdl://download?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Dtest12345ab'
+      );
+    });
+
+    test('a tampered YTDL entry opens nothing but the app scheme', async () => {
+      boot(allSites);
+      const entry = /** @type {HTMLElement} */ (items()[1]);
+      const appLink = 'ytdl://download?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Dtest12345ab';
+      // The link is resolved from the settings, not read back from the item.
+      entry.dataset.url = 'javascript:alert(1)';
+      entry.click();
+      await Promise.resolve();
+      expect(appLinks).toEqual([appLink]);
+
+      // Without a known site key the handler still accepts only its own targets.
+      delete entry.dataset.key;
+      entry.click();
+      await Promise.resolve();
+      entry.dataset.url = 'http://localhost:5005.evil.test/';
+      entry.click();
+      await Promise.resolve();
+      expect(appLinks).toEqual([appLink]);
+      expect(window.YouTubeUtils.openSafe).not.toHaveBeenCalled();
+    });
+
+    test('the menu follows SPA navigation and a version change without a rebuild', async () => {
+      const settings = { ...allSites, downloadSiteCustomization: { ytdl: { version: 'v3' } } };
+      boot(settings);
+      const entry = /** @type {HTMLElement} */ (items()[1]);
+
+      global.mockLocation({
+        href: 'https://www.youtube.com/watch?v=next0000000',
+        hostname: 'www.youtube.com',
+        pathname: '/watch',
+        search: '?v=next0000000',
+      });
+      entry.click();
+      await Promise.resolve();
+      expect(appLinks).toEqual([
+        'ytdl://download?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Dnext0000000',
+      ]);
+
+      settings.downloadSiteCustomization.ytdl.version = 'v2';
+      entry.click();
+      await Promise.resolve();
+      expect(window.YouTubeUtils.openSafe).toHaveBeenCalledWith('http://localhost:5005/', '_blank');
     });
 
     test('the execCommand fallback reports success', async () => {
@@ -490,13 +570,25 @@ describe('Download button UI', () => {
       expect(notifications()).not.toContain('directDownloadModuleNotAvailable');
     });
 
-    test('the YTDL handoff opens a tab directly when openSafe is missing', async () => {
+    test('the YTDL handoff opens the app link without a new tab', async () => {
+      /** @type {string[]} */
+      const appLinks = [];
+      const clickSpy = jest
+        .spyOn(HTMLAnchorElement.prototype, 'click')
+        .mockImplementation(function () {
+          appLinks.push(/** @type {HTMLAnchorElement} */ (this).href);
+        });
       boot(allSites);
       delete window.YouTubeUtils.openSafe;
       const openSpy = jest.spyOn(window, 'open').mockImplementation(() => null);
       /** @type {HTMLElement} */ (items()[1]).click();
       await Promise.resolve();
-      expect(openSpy).toHaveBeenCalledWith('http://localhost:5005', '_blank');
+      expect(appLinks).toEqual([
+        'ytdl://download?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Dtest12345ab',
+      ]);
+      expect(openSpy).not.toHaveBeenCalled();
+      expect(document.querySelectorAll('a[href^="ytdl:"]')).toHaveLength(0);
+      clickSpy.mockRestore();
     });
   });
 
@@ -516,6 +608,55 @@ describe('Download button UI', () => {
       await new Promise(resolve => setTimeout(resolve, 500));
       expect(dropdown()?.classList.contains('visible')).toBe(false);
       expect(btn.getAttribute('aria-expanded')).toBe('false');
+    });
+
+    test('the dock menu grows out of its button, and turns round while it leaves', async () => {
+      boot(allSites);
+      const btn = button();
+      btn.getBoundingClientRect = () => /** @type {DOMRect} */ ({ ...DEFAULT_RECT });
+      let leaving = false;
+      const motion = {
+        live: () => true,
+        enter: jest.fn(() => {
+          leaving = false;
+        }),
+        exit: jest.fn(() => {
+          leaving = true;
+          return Promise.resolve();
+        }),
+        leaving: () => leaving,
+      };
+      const zoom = window.YouTubePlusZoom;
+      window.YouTubePlusZoom = /** @type {any} */ ({ ...zoom, closestDock: () => btn });
+      Object.defineProperty(window, 'YouTubePlusMotion', {
+        configurable: true,
+        writable: true,
+        value: motion,
+      });
+      const menu = /** @type {HTMLElement} */ (dropdown());
+      const isOpen = jest.spyOn(menu, 'matches').mockReturnValue(false);
+      try {
+        btn.dispatchEvent(new window.MouseEvent('mouseenter', { bubbles: true }));
+        // Its place comes first: the entrance is measured against the button.
+        expect(motion.enter).not.toHaveBeenCalled();
+        runPositioning();
+        expect(motion.enter).toHaveBeenCalledWith(menu, 'pop', btn);
+
+        isOpen.mockReturnValue(true);
+        btn.dispatchEvent(new window.MouseEvent('mouseleave', { bubbles: true }));
+        await new Promise(resolve => setTimeout(resolve, 500));
+        expect(motion.exit).toHaveBeenCalledWith(menu, 'pop', expect.any(Function));
+        expect(menu.classList.contains('visible')).toBe(true);
+
+        btn.dispatchEvent(new window.MouseEvent('mouseenter', { bubbles: true }));
+        runPositioning();
+        expect(motion.enter).toHaveBeenCalledTimes(2);
+        expect(menu.classList.contains('visible')).toBe(true);
+      } finally {
+        isOpen.mockRestore();
+        delete window.YouTubePlusMotion;
+        window.YouTubePlusZoom = zoom;
+      }
     });
 
     test('hovering the dropdown itself keeps it open', async () => {

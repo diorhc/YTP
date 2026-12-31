@@ -1,0 +1,651 @@
+/* watch-actions $ Watch page action column (Vision) */
+
+/* The player and the metadata row are siblings under #primary-inner on
+ * youtube.com. The column is the only way to place the owner block and the
+ * watch actions to the left of the player without moving Polymer nodes:
+ * #primary-inner reserves the column with padding, #owner and #actions are
+ * taken out of the metadata flow and anchored to that padding box. #below
+ * is a positioned ancestor of both, so it is neutralised only in this mode.
+ *
+ * The mode gate uses no :has(). An ancestor :has() in front of a broad
+ * subject makes Chrome restyle the whole page on every DOM insertion, which
+ * slowed YouTube's own hover preview by half a second. The open guide is a
+ * preceding sibling of #page-manager; `src/styles.js` mirrors the mini-player
+ * and fullscreen player classes as html[data-yp-column-player]. */
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) {
+  --yp-actions-column-size: 52px;
+  --yp-actions-column-pad: 6px;
+  --yp-actions-item-gap: 4px;
+  --yp-actions-column-gap: var(--yp-s-2);
+  --yp-owner-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='9' cy='7' r='4'/%3E%3Cpath d='M19 8v6M16 11h6'/%3E%3C/svg%3E");
+  /* With the owner and the actions in the column, only the title and the info
+   * pill stay below the player. YouTube sizes the player from this variable
+   * (its own inline value, 48px, leaves the pill below the fold for tall
+   * videos), so the page fits the window without scrolling. `src/styles.js`
+   * publishes --yp-below-h, the height of that block. */
+  --ytd-watch-flexy-space-below-player: calc(var(--yp-below-h, 64px) + 2 * var(--yp-s-3)) !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) #primary-inner:has(ytd-watch-metadata) {
+  position: relative !important;
+  padding-inline-start: calc(var(--yp-actions-column-size) + var(--yp-actions-column-gap)) !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) #below {
+  position: static !important;
+}
+
+/* Owner capsule: avatar (two for a joint video), subscribe or the notification
+ * bell, and Join where the channel offers it. The channel
+ * name and subscriber count stay in the DOM for assistive technology and the
+ * native title tooltip, but are visually hidden. */
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #owner {
+  position: absolute !important;
+  inset-inline-start: 0 !important;
+  top: 0 !important;
+  width: var(--yp-actions-column-size) !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: var(--yp-actions-column-pad) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  gap: var(--yp-actions-item-gap) !important;
+  box-sizing: border-box !important;
+  border: 0 !important;
+  border-radius: calc(var(--yp-actions-column-size) / 2) !important;
+  background: var(--yp-glass) !important;
+  backdrop-filter: var(--yp-glass-blur) !important;
+  box-shadow: var(--yp-rim), var(--yp-lift-near) !important;
+  z-index: 30 !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #owner ytd-video-owner-renderer {
+  display: contents !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #owner :is(ytd-video-owner-renderer > a, #avatar-stack) {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 40px !important;
+  height: 40px !important;
+  margin: 0 !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #owner #avatar {
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
+  min-height: 40px !important;
+  margin: 0 !important;
+  border-radius: 50% !important;
+  overflow: hidden !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #owner #avatar img {
+  width: 40px !important;
+  height: 40px !important;
+  object-fit: cover !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #owner #upload-info {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #owner :is(#subscribe-button, #sponsor-button) {
+  width: 40px !important;
+  min-width: 0 !important;
+  max-width: 40px !important;
+  height: 40px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: none !important;
+  border: 0 !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #owner #subscribe-button ytd-subscribe-button-renderer {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  gap: var(--yp-actions-item-gap) !important;
+  width: 40px !important;
+  min-width: 0 !important;
+  max-width: 40px !important;
+  height: 40px !important;
+  font-size: 0 !important;
+}
+
+/* One visible subscription control: a 40px circle with a 20px project icon.
+ * The native label stays in aria-label and in the hint to the right. */
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #owner :is(#subscribe-button, #sponsor-button) yt-button-shape {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 0 !important;
+  overflow: visible !important;
+  border-radius: 50% !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #owner :is(#subscribe-button, #sponsor-button) yt-button-shape button {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 40px !important;
+  min-width: 0 !important;
+  max-width: 40px !important;
+  height: 40px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: none !important;
+  color: var(--yp-text-1) !important;
+  font-size: 0 !important;
+  line-height: 0 !important;
+  overflow: visible !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata :is(#owner, #actions) :is(.ytSmartImationsBorder, .ytAnimatedActionBackgroundContainer, yt-light-shape) {
+  display: none !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #owner :is(#subscribe-button, #sponsor-button) :is(.ytSpecButtonShapeNextButtonTextContent, .ytAttributedStringHost, yt-formatted-string) {
+  display: none !important;
+}
+
+/* Join comes after the subscription control, whatever its place in the DOM. */
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #owner #sponsor-button {
+  --yp-owner-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z'/%3E%3C/svg%3E");
+  order: 1;
+}
+
+/* Not subscribed: the subscribe circle shows the person-plus icon. Subscribed:
+ * the bell replaces the circle, icon included, so this rule needs no :has() on
+ * the bell. With one, Chrome restyled the whole page on every DOM insertion. */
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #owner :is(#subscribe-button .ytSmartImationsContent > yt-button-shape, #sponsor-button yt-button-shape) button::before {
+  content: '' !important;
+  display: block !important;
+  width: 20px !important;
+  height: 20px !important;
+  background-color: var(--yp-text-1) !important;
+  -webkit-mask: var(--yp-owner-icon) center / 20px 20px no-repeat !important;
+  mask: var(--yp-owner-icon) center / 20px 20px no-repeat !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #owner #subscribe-button:has(#notification-preference-toggle-button):not(:has(#notification-preference-toggle-button[hidden])) .ytSmartImationsContent > yt-button-shape {
+  display: none !important;
+}
+
+/* Nothing to show in a 52px column: an empty Join slot and the text-only
+ * buttons of a paid video or of the viewer's own one.
+ * The empty toggle is a state flag, not a control: the real bell lives in
+ * #notification-preference-button and keeps YouTube's notification menu. */
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #owner :is(#notification-preference-toggle-button, #purchase-button, #analytics-button, #sponsor-button:not(:has(button))) {
+  display: none !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #owner #notification-preference-button {
+  display: none !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #owner #subscribe-button:has(#notification-preference-toggle-button):not(:has(#notification-preference-toggle-button[hidden])) #notification-preference-button {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 40px !important;
+  height: 40px !important;
+  border-radius: 50% !important;
+  background: none !important;
+  color: var(--yp-text-1) !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #owner #notification-preference-button :is(yt-button-shape, button, yt-icon-button) {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 40px !important;
+  min-width: 0 !important;
+  max-width: 40px !important;
+  height: 40px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: none !important;
+  color: inherit !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #owner #notification-preference-button svg:not(ytd-lottie-player *) {
+  width: 20px !important;
+  height: 20px !important;
+  color: inherit !important;
+}
+
+/* Actions capsule: its bottom edge sits on the player's bottom edge, so the
+ * two pills frame the player with free space between them. `src/styles.js`
+ * publishes --yp-player-h, --yp-owner-h and --yp-actions-h on #primary-inner; without them,
+ * or when the player is too short, the pill starts one gap below the owner
+ * capsule. */
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #actions {
+  position: absolute !important;
+  inset-inline-start: 0 !important;
+  top: max(
+    calc(var(--yp-owner-h, calc(2 * 40px + var(--yp-actions-item-gap) + 2 * var(--yp-actions-column-pad))) + var(--yp-actions-column-gap)),
+    calc(var(--yp-player-h, 0px) - var(--yp-actions-h, 0px))
+  ) !important;
+  width: var(--yp-actions-column-size) !important;
+  margin: 0 !important;
+  padding: var(--yp-actions-column-pad) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  gap: var(--yp-actions-item-gap) !important;
+  box-sizing: border-box !important;
+  border: 0 !important;
+  border-radius: calc(var(--yp-actions-column-size) / 2) !important;
+  background: var(--yp-glass) !important;
+  backdrop-filter: var(--yp-glass-blur) !important;
+  box-shadow: var(--yp-rim), var(--yp-lift-near) !important;
+  z-index: 30 !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata :is(#actions-inner, #actions #menu) {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  width: 100% !important;
+  gap: var(--yp-actions-item-gap) !important;
+}
+
+/* The renderer only groups the controls for YouTube's own flexible-menu
+ * measurement. In the column the visible stack is the `#menu` flex container,
+ * so the renderer keeps no box: its `scrollHeight` no longer exceeds the
+ * tallest child and YouTube stops moving flexible buttons into the overflow
+ * menu for the narrow row. */
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #actions ytd-menu-renderer {
+  display: contents !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #actions :is(#menu, ytd-menu-renderer) > yt-button-shape {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata :is(#owner, #actions) [hidden] {
+  display: none !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata :is(#top-level-buttons-computed, #flexible-item-buttons) {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  width: 100% !important;
+  gap: var(--yp-actions-item-gap) !important;
+  margin: 0 !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata :is(#top-level-buttons-computed, #flexible-item-buttons) > * {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 40px !important;
+  height: auto !important;
+  max-height: none !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata :is(#top-level-buttons-computed, #flexible-item-buttons) > * > * {
+  width: 40px !important;
+  max-width: 40px !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata segmented-like-dislike-button-view-model {
+  display: block !important;
+  --yp-like-fill-dir: to bottom;
+  height: auto !important;
+  max-height: none !important;
+}
+
+/* The thin share stands along the left edge of the capsule and fills from the
+ * top, like the buttons it belongs to. */
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata segmented-like-dislike-button-view-model[data-yp-like-share="line"]::before {
+  inset-block: 14px !important;
+  inset-inline: -4px auto !important;
+  width: 3px !important;
+  height: auto !important;
+  border-radius: 2px !important;
+  background: linear-gradient(to bottom, var(--yp-success) var(--yp-like-share), var(--yp-danger) var(--yp-like-share)) !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #actions :is(like-button-view-model, dislike-button-view-model) {
+  display: block !important;
+  width: 40px !important;
+  max-width: 40px !important;
+  height: 52px !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  overflow: visible !important;
+  border-radius: 20px !important;
+  box-sizing: border-box !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #actions dislike-button-view-model {
+  --yp-dislike-text-margin: 0;
+  --yp-dislike-text-size: var(--yp-fs-xs);
+  --yp-dislike-text-line: 1.1;
+  --yp-dislike-text-min-width: 0;
+  --yp-dislike-text-width: 40px;
+  --yp-dislike-text-white-space: normal;
+  --yp-dislike-text-overflow-wrap: normal;
+  --yp-dislike-button-direction: column;
+  --yp-dislike-button-width: 40px;
+  --yp-dislike-button-height: 52px;
+  --yp-dislike-button-min-width: 0;
+  --yp-dislike-button-padding: 2px 0;
+  --yp-dislike-button-padding-left: 0;
+  --yp-dislike-button-padding-right: 0;
+  --yp-dislike-button-gap: 2px;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata .ytSegmentedLikeDislikeButtonViewModelSegmentedButtonsWrapper {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+  width: 40px !important;
+}
+
+/* YouTube's own divider: a line at the end of the like button. */
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #actions like-button-view-model button::after {
+  display: none !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #actions :is(button, yt-icon-button):not([hidden]) {
+  position: relative !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  background: none !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata :is(#owner, #actions) :is(button, yt-icon-button):not([hidden]):hover {
+  background: var(--yp-fill-2) !important;
+}
+
+/* A vote is switched on: ink, like every other pressed button in Vision. */
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #actions :is(like-button-view-model, dislike-button-view-model) button[aria-pressed="true"]:not([hidden]) {
+  --yp-like-fill-text: var(--yp-text-on-ink);
+  background: var(--yp-ink) !important;
+  color: var(--yp-text-on-ink) !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #actions button[aria-pressed="true"] :is(yt-icon, .ytSpecButtonShapeNextIcon) {
+  color: inherit !important;
+}
+
+/* The animated icon is painted in the theme's text colour. */
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #actions button[aria-pressed="true"] ytd-lottie-player {
+  filter: invert(1);
+}
+
+/* The like/dislike controls are taller so the number sits below the icon with
+ * a gap instead of on top of it. */
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #actions :is(like-button-view-model, dislike-button-view-model) :is(button, [role="button"]) {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 2px !important;
+  width: 40px !important;
+  min-width: 0 !important;
+  height: 52px !important;
+  padding: 2px 0 !important;
+  border-radius: 20px !important;
+  overflow: visible !important;
+  box-sizing: border-box !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #actions :is(yt-icon, .ytSpecButtonShapeNextIcon, svg:not(ytd-lottie-player *)) {
+  width: 20px !important;
+  height: 20px !important;
+}
+
+/* Animated icons (the like on some videos, the notification bell) draw in a
+ * Lottie player twice the size of their icon frame: 48px around 24px on
+ * youtube.com. In the column the frame is 20px, so the player is 40px and
+ * centred on it; it never takes part in layout, the animation still runs. The
+ * bell's secondary chevron is hidden so the bell fits the 40px circle. */
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #owner #notification-preference-button .ytSpecButtonShapeNextSecondaryIcon {
+  display: none !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata :is(#owner #notification-preference-button, #actions) :is(.ytSpecButtonShapeNextIcon, yt-icon) {
+  width: 20px !important;
+  height: 20px !important;
+  min-width: 20px !important;
+  margin: 0 !important;
+  flex: 0 0 20px !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata :is(#owner #notification-preference-button, #actions) yt-animated-icon {
+  position: relative !important;
+  display: block !important;
+  width: 20px !important;
+  height: 20px !important;
+  min-width: 20px !important;
+  max-width: 20px !important;
+  flex: 0 0 20px !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata :is(#owner #notification-preference-button, #actions) ytd-lottie-player {
+  position: absolute !important;
+  inset: -10px !important;
+  margin: 0 !important;
+  display: block !important;
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
+  max-width: 40px !important;
+  overflow: visible !important;
+  pointer-events: none !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata :is(#owner #notification-preference-button, #actions) ytd-lottie-player :is(lottie-component, svg) {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #actions .ytSpecButtonShapeNextButtonTextContent {
+  display: block !important;
+  font-size: var(--yp-fs-xs) !important;
+  line-height: 1.1 !important;
+  font-variant-numeric: tabular-nums !important;
+  color: var(--yp-like-fill-text, var(--yp-text-2)) !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #actions :is(like-button-view-model, dislike-button-view-model) .ytSpecButtonShapeNextButtonTextContent,
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #actions :is(like-button-view-model, dislike-button-view-model) .ytSpecButtonShapeNextButtonTextContent *:not(yt-animated-rolling-number, yt-animated-rolling-number *) {
+  display: block !important;
+  width: 40px !important;
+  max-width: 40px !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  font-size: var(--yp-fs-xs) !important;
+  line-height: 1.1 !important;
+  white-space: normal !important;
+  overflow: visible !important;
+  overflow-wrap: normal !important;
+  word-break: normal !important;
+  text-align: center !important;
+  text-overflow: clip !important;
+  font-variant-numeric: tabular-nums !important;
+  color: var(--yp-like-fill-text, var(--yp-text-2)) !important;
+}
+
+/* The count is at most two lines under the icon and never spills: YouTube's
+ * rolling number keeps its own one-line odometer layout (the generic text
+ * rules above skip it), and the box clips anything taller. */
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #actions :is(like-button-view-model, dislike-button-view-model) .ytSpecButtonShapeNextButtonTextContent {
+  max-height: calc(2 * 1.1 * var(--yp-fs-xs)) !important;
+  overflow: hidden !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #actions yt-animated-rolling-number {
+  display: inline-flex !important;
+  justify-content: center !important;
+  max-width: 40px !important;
+  white-space: nowrap !important;
+  font-size: var(--yp-fs-xs) !important;
+  line-height: 1.1 !important;
+  overflow: hidden !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #actions #yp-dislike-text {
+  display: block !important;
+  width: 40px !important;
+  max-width: 40px !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  font-size: var(--yp-fs-xs) !important;
+  line-height: 1.1 !important;
+  white-space: normal !important;
+  overflow-wrap: normal !important;
+  word-break: normal !important;
+  text-align: center !important;
+  font-variant-numeric: tabular-nums !important;
+  color: var(--yp-like-fill-text, var(--yp-text-2)) !important;
+}
+
+/* Share, download, save and the overflow button are icon-only; their text
+ * stays in aria-label and in the hover/focus hint to the right. The hint uses
+ * the same `data-yp-tip` contract as the Vision dock; `src/styles.js` copies
+ * the label there while the column is active. */
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #top-level-buttons-computed > :not(segmented-like-dislike-button-view-model) .ytSpecButtonShapeNextButtonTextContent,
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #flexible-item-buttons .ytSpecButtonShapeNextButtonTextContent,
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata #actions yt-formatted-string {
+  display: none !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata :is(#owner, #actions) [data-yp-tip] {
+  position: relative !important;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata :is(#owner, #actions) [data-yp-tip]::after {
+  content: attr(data-yp-tip);
+  position: absolute;
+  inset-inline-start: calc(100% + var(--yp-s-2));
+  top: 50%;
+  translate: 0 -50%;
+  padding: 4px 8px;
+  border-radius: var(--yp-r-sm);
+  background: var(--yp-mat-thick-bg);
+  border: 1px solid var(--yp-mat-line);
+  box-shadow: var(--yp-shadow-1);
+  color: var(--yp-text-1);
+  font-size: var(--yp-fs-xs);
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--yp-dur-2) var(--yp-ease-out);
+  z-index: 31;
+}
+
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata :is(#owner, #actions) [data-yp-tip]:hover::after,
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata :is(#owner, #actions) [data-yp-tip]:focus-visible::after {
+  opacity: 1;
+}
+
+/* One hint per button: YouTube's own tooltips stay away from the column. The
+ * shared popover is marked by `src/styles.js` when it opens over the column. */
+html[data-yp-variant="vision"][data-yp-actions-column]:not([data-yp-column-player])
+  #page-manager:not(tp-yt-app-drawer#guide[opened] ~ #page-manager) ytd-watch-flexy[is-two-columns_]:not([is-single-column]):not([theater]):not([full-bleed-player]):not([fullscreen]) ytd-watch-metadata :is(#owner, #actions) tp-yt-paper-tooltip,
+yt-tooltip > [data-yp-column-tip] {
+  display: none !important;
+}

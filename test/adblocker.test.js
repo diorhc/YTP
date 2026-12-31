@@ -96,6 +96,7 @@ describe('Adblocker Module', () => {
           },
           removeItem: key => localStorage.removeItem(key),
         },
+        migrations: global.ytpMigrations,
       },
     });
 
@@ -155,7 +156,7 @@ describe('Adblocker Module', () => {
     expect(selectors.removal).toContain('ytd-ad-slot-renderer');
   });
 
-  test('removeElements handles missing ad elements gracefully', () => {
+  test('removeElements handles missing ad elements', () => {
     expect(() => window.AdBlocker.removeElements()).not.toThrow();
   });
 
@@ -305,6 +306,85 @@ describe('Adblocker Module', () => {
     });
   });
 
+  describe('an ad that the first attempt does not end', () => {
+    /** The player during an ad: its media, and a skip button when asked. */
+    const mountAd = ({ duration = NaN, src = 'blob:ad-1', skippable = false } = {}) => {
+      const player = document.createElement('div');
+      player.id = 'movie_player';
+      player.classList.add('ad-showing');
+      const video = document.createElement('video');
+      video.className = 'html5-main-video';
+      const media = { duration, currentSrc: src };
+      for (const key of Object.keys(media)) {
+        Object.defineProperty(video, key, { get: () => media[key], configurable: true });
+      }
+      const button = document.createElement('button');
+      button.click = jest.fn();
+      if (skippable) {
+        button.className = 'ytp-skip-ad-button';
+        button.getBoundingClientRect = () => ({ width: 100, height: 40 });
+      }
+      player.append(video, button);
+      document.body.append(player);
+      return { player, video, button, media };
+    };
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      window.AdBlocker.state.lastSkipAttempt = 0;
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+      document.body.innerHTML = '';
+    });
+
+    test('an attempt made before the ad had its media does not delay the seek', () => {
+      const { video, media } = mountAd();
+      window.AdBlocker.skipAd();
+      media.duration = 30;
+      document.dispatchEvent(new Event('durationchange'));
+      jest.advanceTimersByTime(299);
+      expect(video.currentTime).toBe(0);
+      jest.advanceTimersByTime(2);
+      expect(video.currentTime).toBe(29.9);
+    });
+
+    test('a skip button that ignores the click does not keep the ad from the seek', () => {
+      const { video, button, media } = mountAd({ duration: 30, skippable: true });
+      window.AdBlocker.skipAd();
+      expect(button.click).toHaveBeenCalledTimes(1);
+      expect(video.currentTime).toBe(0);
+
+      jest.advanceTimersByTime(350);
+      expect(button.click).toHaveBeenCalledTimes(1);
+      expect(video.currentTime).toBe(29.9);
+
+      // The next ad gets its own click first.
+      media.currentSrc = 'blob:ad-2';
+      jest.advanceTimersByTime(300);
+      window.AdBlocker.skipAd();
+      expect(button.click).toHaveBeenCalledTimes(2);
+    });
+
+    test('a click that ends the ad leaves the content where it is', () => {
+      const { player, video, button } = mountAd({ duration: 30, skippable: true });
+      button.click = jest.fn(() => player.classList.remove('ad-showing'));
+      window.AdBlocker.skipAd();
+      jest.advanceTimersByTime(1000);
+      expect(button.click).toHaveBeenCalledTimes(1);
+      expect(video.currentTime).toBe(0);
+    });
+
+    test('a waiting attempt does not outlive the feature', () => {
+      const { video } = mountAd({ duration: 30 });
+      window.AdBlocker.state.lastSkipAttempt = Date.now();
+      window.AdBlocker.skipAd();
+      window.AdBlocker.stop();
+      jest.advanceTimersByTime(1000);
+      expect(video.currentTime).toBe(0);
+    });
+  });
+
   describe('warning dismissal strategies', () => {
     test('dismisses a paper-dialog warning through its dismiss button', () => {
       const dialog = document.createElement('tp-yt-paper-dialog');
@@ -338,7 +418,10 @@ describe('Adblocker Module', () => {
       expect(dialog.isConnected).toBe(true);
     });
 
-    test('visible backdrops are hidden to free interaction', () => {
+    test('a dismissed warning takes its backdrop along', () => {
+      const dialog = document.createElement('tp-yt-paper-dialog');
+      dialog.textContent = 'Ads will be blocked';
+      document.body.appendChild(dialog);
       const backdrop = document.createElement('tp-yt-iron-overlay-backdrop');
       Object.defineProperty(backdrop, 'offsetParent', { value: document.body, configurable: true });
       backdrop.style.display = 'block';
@@ -347,6 +430,21 @@ describe('Adblocker Module', () => {
       window.AdBlocker.dismissAdBlockerWarning();
       expect(backdrop.style.display).toBe('none');
     });
+  });
+
+  test('a dialog the user opened keeps its backdrop', () => {
+    const dialog = document.createElement('tp-yt-paper-dialog');
+    dialog.textContent = 'Allow comments on your uploads';
+    const backdrop = document.createElement('tp-yt-iron-overlay-backdrop');
+    Object.defineProperty(backdrop, 'offsetParent', { value: document.body, configurable: true });
+    backdrop.style.display = 'block';
+    document.body.append(dialog, backdrop);
+
+    window.AdBlocker.dismissAdBlockerWarning();
+    expect(dialog.isConnected).toBe(true);
+    expect(backdrop.style.display).toBe('block');
+    dialog.remove();
+    backdrop.remove();
   });
 
   describe('element removal scheduling', () => {
@@ -375,6 +473,39 @@ describe('Adblocker Module', () => {
         expect(container.isConnected).toBe(false);
       } finally {
         jest.useRealTimers();
+      }
+    });
+
+    test('a promo leaves in one piece: its parts stay where YouTube rendered them', () => {
+      const idle = window.requestIdleCallback;
+      window.requestIdleCallback = fn => {
+        fn();
+        return 1;
+      };
+      try {
+        for (const tag of ['yt-mealbar-promo-renderer', 'ytd-mealbar-promo-renderer']) {
+          const promo = document.createElement(tag);
+          const main = document.createElement('div');
+          const template = document.createElement('dom-if');
+          // Polymer writes the component's name as a class on every part.
+          main.className = `style-scope ${tag}`;
+          template.className = `style-scope ${tag}`;
+          main.append(template);
+          promo.append(main);
+          const dialog = document.createElement('tp-yt-paper-dialog');
+          dialog.append(promo);
+          document.body.append(dialog);
+
+          window.AdBlocker.removeElements();
+
+          expect(document.querySelector(tag)).toBeNull();
+          expect(template.parentNode).toBe(main);
+          expect(main.parentNode).toBe(promo);
+          expect(dialog.isConnected).toBe(true);
+          dialog.remove();
+        }
+      } finally {
+        window.requestIdleCallback = idle;
       }
     });
 
@@ -411,9 +542,9 @@ describe('Adblocker Module', () => {
       );
       expect(cm.registerListener).toHaveBeenCalledWith(
         window,
-        'yp-history-navigate',
+        'yp-navigate',
         expect.any(Function),
-        false,
+        expect.objectContaining({ passive: true }),
         true
       );
       expect(coordinator.subscribeRoot).toHaveBeenCalledWith(
@@ -512,11 +643,11 @@ describe('Adblocker Module', () => {
       expect(coordinator.subscribeRoot).not.toHaveBeenCalled();
       expect(coordinator.watchTarget).not.toHaveBeenCalled();
       expect(cm.registerListener.mock.calls.some(c => c[1] === 'playing')).toBe(false);
-      // The only navigation reaction is the registry's shared page-scope
-      // sync (opts undefined); the feature's own ctx reaction is absent.
-      expect(
-        cm.registerListener.mock.calls.some(c => c[1] === 'yp-history-navigate' && c[3] === false)
-      ).toBe(false);
+      // The only navigation reaction is the registry's shared page-scope sync;
+      // the feature's own ctx reaction is absent.
+      const navCalls = cm.registerListener.mock.calls.filter(c => c[1] === 'yp-navigate');
+      expect(navCalls).toHaveLength(1);
+      expect(navCalls[0][3]).toBeUndefined();
       expect(cm.timeout).not.toHaveBeenCalled();
     });
 
@@ -530,7 +661,7 @@ describe('Adblocker Module', () => {
         pathname: '/@channel/videos',
         href: 'https://www.youtube.com/@channel/videos',
       });
-      window.dispatchEvent(new Event('yp-history-navigate'));
+      window.dispatchEvent(new CustomEvent('yp-navigate', { detail: { phase: 'finish' } }));
 
       expect(window.YouTubePlusFeatureRegistry.FeatureLifecycle.isRunning('adblocker')).toBe(false);
       expect(coordinator.unsubscribe).toHaveBeenCalledWith('adblocker::adSlots');
@@ -597,11 +728,12 @@ describe('Adblocker Module', () => {
       require('../src/cleanup-manager.js');
       require('../src/utils.js');
       require('../src/settings-store.js');
+      require('../src/migrations.js');
       require('../src/safe-dom.js');
       require('../src/mutation-coordinator.js');
       require('../src/event-delegation.js');
       require('../src/i18n.js');
-      require('../src/design-system.js');
+      require('../src/styles.js');
       require('../src/feature-registry.js');
       require('../src/adblocker.js');
       // The outer beforeEach muted the console; restore passthrough so any
@@ -642,6 +774,20 @@ describe('Adblocker Module', () => {
 
       expect(video.muted).toBe(true);
       expect(video.currentTime).toBeGreaterThan(29);
+
+      // The ad shares the content's <video>: its sound returns afterwards.
+      player.classList.remove('ad-showing');
+      await new Promise(resolve => setTimeout(resolve, 60));
+      expect(video.muted).toBe(false);
+
+      // A viewer who had the sound off keeps it off.
+      video.muted = true;
+      window.AdBlocker.state.lastSkipAttempt = 0;
+      player.classList.add('ad-showing');
+      await new Promise(resolve => setTimeout(resolve, 60));
+      player.classList.remove('ad-showing');
+      await new Promise(resolve => setTimeout(resolve, 60));
+      expect(video.muted).toBe(true);
     });
 
     test('an ad-slot node inserted after boot is removed by the subscription', async () => {

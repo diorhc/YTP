@@ -22,6 +22,93 @@ describe('YouTubePlusSettingsHelpers template HTML', () => {
     H = window.YouTubePlusSettingsHelpers;
   });
 
+  test('side-video columns switch follows its stored flag, not the remembered count', () => {
+    const t = (/** @type {string} */ k) => k;
+    const checked = (/** @type {Record<string, unknown>} */ styles) => {
+      const root = document.createElement('div');
+      root.innerHTML = H.createBasicSettingsSection({ enableStyles: true, styles }, t);
+      const box = root.querySelector('input[data-setting="styles.sideVideosColumnsEnabled"]');
+      return /** @type {HTMLInputElement} */ (box).checked;
+    };
+    // Switched off after use: the count 1 is remembered, the switch stays off.
+    expect(checked({ sideVideosColumnsEnabled: false, sideVideosColumns: 1 })).toBe(false);
+    expect(checked({ sideVideosColumnsEnabled: true, sideVideosColumns: 2 })).toBe(true);
+    // Legacy settings without the flag: a count above 0 meant enabled.
+    expect(checked({ sideVideosColumns: 2 })).toBe(true);
+    expect(checked({ sideVideosColumns: 0 })).toBe(false);
+  });
+
+  test('theater enhancements list the panels to offer', () => {
+    const t = (/** @type {string} */ k) => k;
+    const render = (/** @type {boolean} */ on) => {
+      const root = document.createElement('div');
+      root.innerHTML = H.createBasicSettingsSection(
+        {
+          enableStyles: true,
+          styles: { theaterEnhancements: on },
+          theaterPanels: { info: true, comments: false },
+        },
+        t
+      );
+      return /** @type {HTMLElement} */ (root.querySelector('.theater-submenu'));
+    };
+    const boxes = /** @type {HTMLInputElement[]} */ ([...render(true).querySelectorAll('input')]);
+    expect(boxes.map(b => [b.dataset.setting, b.checked])).toEqual([
+      ['theaterPanels.info', true],
+      ['theaterPanels.comments', false],
+      ['theaterPanels.videos', true],
+      ['theaterPanels.playlist', true],
+      ['theaterPanels.panel', true],
+      ['theaterPanels.chat', true],
+    ]);
+    expect(render(true).style.display).toBe('block');
+    expect(render(false).style.display).toBe('none');
+  });
+
+  test('YTDL card offers the v3 app and the v2 web app, selected from the stored version', () => {
+    const t = (/** @type {string} */ k) => k;
+    const select = (/** @type {Record<string, unknown>} */ customization) => {
+      const root = document.createElement('div');
+      root.innerHTML = H.createBasicSettingsSection(
+        {
+          enableDownload: true,
+          downloadSites: { ytdl: true },
+          downloadSiteCustomization: customization,
+        },
+        t
+      );
+      return /** @type {HTMLSelectElement} */ (
+        root.querySelector('select[data-setting="downloadSiteCustomization.ytdl.version"]')
+      );
+    };
+    const fresh = select(undefined);
+    expect([...fresh.options].map(o => [o.value, o.textContent])).toEqual([
+      ['v3', 'ytdlVersionApp'],
+      ['v2', 'ytdlVersionWeb'],
+    ]);
+    expect(fresh.value).toBe('v3');
+    expect(select({ ytdl: { version: 'v2' } }).value).toBe('v2');
+    expect(select({ ytdl: { version: 'bogus' } }).value).toBe('v3');
+  });
+
+  test('Loop has a submenu chevron that follows its switch', () => {
+    const t = (/** @type {string} */ k) => k;
+    const mount = (/** @type {boolean} */ enableLoop) => {
+      const root = document.createElement('div');
+      root.innerHTML = H.createAdvancedSettingsSection({ enableLoop }, t);
+      const toggle = root.querySelector('.yp-submenu-toggle[data-submenu="loop"]');
+      const row = toggle?.closest('.yp-settings-item');
+      return { toggle, row };
+    };
+    const on = mount(true);
+    expect(on.row.querySelector('input[data-setting="enableLoop"]')).not.toBeNull();
+    expect(on.toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(on.toggle.hasAttribute('disabled')).toBe(false);
+    const off = mount(false);
+    expect(off.toggle.hasAttribute('disabled')).toBe(true);
+    expect(off.toggle.style.display).toBe('none');
+  });
+
   test('createSettingsItem escapes <img onerror=...> in label', () => {
     const dirty = '<img onerror=alert(1)>';
     const html = H.createSettingsItem(dirty, 'safe description', 'enableFoo', true);
@@ -92,7 +179,7 @@ describe('YouTubePlusSettingsHelpers template HTML', () => {
     };
 
     test('theme cards Material aria-label comes from the dictionary', () => {
-      const html = H.createExperimentalSettingsSection({}, translatingT);
+      const html = H.createBasicSettingsSection({}, translatingT);
       expect(html).toContain('aria-label="Материал"');
       expect(html).not.toContain('aria-label="Material"');
     });

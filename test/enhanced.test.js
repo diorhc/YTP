@@ -25,6 +25,7 @@ describe('Enhanced Tabviews Module', () => {
         $: jest.fn(sel => document.querySelector(sel)),
         $$: jest.fn(sel => Array.from(document.querySelectorAll(sel))),
         byId: jest.fn(id => document.getElementById(id)),
+        getShortsReel: () => document.querySelector('ytd-reel-video-renderer'),
         t: jest.fn(key => key || ''),
         createWithErrorBoundary: _name => fn => fn,
         setSafeHTML: jest.fn((el, html) => {
@@ -309,6 +310,7 @@ describe('Enhanced Tabviews Module', () => {
           $: jest.fn(sel => document.querySelector(sel)),
           $$: jest.fn(sel => Array.from(document.querySelectorAll(sel))),
           byId: jest.fn(id => document.getElementById(id)),
+          getShortsReel: () => document.querySelector('ytd-reel-video-renderer'),
           t: jest.fn(key => key || ''),
           createWithErrorBoundary: _name => fn => fn,
           setSafeHTML: jest.fn((el, html) => {

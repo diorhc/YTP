@@ -11,11 +11,12 @@ function loadChain() {
   require('../src/cleanup-manager.js');
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/safe-dom.js');
   require('../src/event-delegation.js');
   require('../src/i18n.js');
   require('../src/feature-registry.js');
-  require('../src/design-system.js');
+  require('../src/styles.js');
 }
 
 const store = () => window.YouTubePlusSettingsStore;
@@ -56,6 +57,12 @@ describe('Screenshot Module', () => {
   });
 
   afterEach(() => {
+    const cm = window.YouTubePlusCleanupManager;
+    if (cm?.listeners) {
+      for (const key of [...cm.listeners.keys()]) {
+        cm.unregisterListener(key);
+      }
+    }
     window.YouTubePlusFeatureRegistry?.FeatureLifecycle?._reset?.();
     getContextSpy?.mockRestore();
     toDataURLSpy?.mockRestore();
@@ -248,7 +255,6 @@ describe('Screenshot Module', () => {
   describe('shortcut settings and handlers', () => {
     test('getSettings returns default shortcut configuration', () => {
       const settings = window.YouTubePlusScreenshot.getSettings();
-      expect(settings.storageKey).toBe('youtube_screenshot_settings');
       expect(settings.shortcut).toEqual({
         key: 'S',
         shiftKey: false,
@@ -525,6 +531,53 @@ describe('Screenshot Module', () => {
       const current = window.YouTubePlusScreenshot.getSettings();
       expect(current.shortcut.ctrlKey).toBe(true);
       expect(current.shortcut.altKey).toBe(true);
+    });
+
+    test('screenshot settings update listener survives SPA navigation', () => {
+      const Screenshot = window.YouTubePlusScreenshot;
+
+      localStorage.setItem(
+        'youtube_screenshot_settings',
+        JSON.stringify({ shortcut: { key: 'p' } })
+      );
+      window.dispatchEvent(new StorageEvent('storage', { key: 'youtube_screenshot_settings' }));
+      expect(Screenshot.getSettings().shortcut.key).toBe('P');
+
+      document.dispatchEvent(new CustomEvent('yt-navigate-start', { bubbles: true }));
+      window.history.pushState({}, '', '/watch?v=next-video');
+      document.dispatchEvent(new CustomEvent('yt-navigate-finish', { bubbles: true }));
+
+      localStorage.setItem(
+        'youtube_screenshot_settings',
+        JSON.stringify({ shortcut: { key: 'x' } })
+      );
+      window.dispatchEvent(new StorageEvent('storage', { key: 'youtube_screenshot_settings' }));
+      expect(Screenshot.getSettings().shortcut.key).toBe('X');
+    });
+
+    test('modal opened event connects screenshot settings even after SPA navigation', () => {
+      document.body.innerHTML = '';
+      document.dispatchEvent(new CustomEvent('yt-navigate-start', { bubbles: true }));
+      window.history.pushState({}, '', '/watch?v=next-video');
+      document.dispatchEvent(new CustomEvent('yt-navigate-finish', { bubbles: true }));
+
+      const item = mountItem({ withKeyField: true });
+      const keyField = /** @type {HTMLInputElement} */ (document.getElementById('screenshot-key'));
+
+      localStorage.setItem(
+        'youtube_screenshot_settings',
+        JSON.stringify({ shortcut: { key: 'Z' } })
+      );
+
+      document.dispatchEvent(
+        new CustomEvent('youtube-plus-settings-modal-opened', {
+          bubbles: true,
+          detail: { root: item },
+        })
+      );
+
+      expect(keyField.value).toBe(window.YouTubePlusScreenshot.getSettings().shortcut.key);
+      expect(keyField.value).toBe('Z');
     });
   });
 });

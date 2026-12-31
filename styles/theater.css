@@ -1,0 +1,470 @@
+/* theater $ Theater mode enhancements */
+
+/* Floating comments view (from zeninternet) */
+
+/* Hide secondary column visually but break containment so fixed children can escape */
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #columns #secondary {
+  display: block !important;
+  width: 0;
+  min-width: 0;
+  max-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  overflow: visible;
+  pointer-events: none !important;
+  flex: 0 0 0px;
+  contain: none;
+  /* YouTube names this column, which cuts the panels' blur off from the video. */
+  view-transition-name: none;
+}
+
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #secondary-inner {
+  overflow: visible;
+  contain: none;
+  position: static;
+}
+
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #secondary-inner secondary-wrapper,
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #secondary-inner .tabview-secondary-wrapper {
+  contain: none !important;
+  overflow: visible !important;
+  position: static !important;
+  max-height: none !important;
+  height: auto !important;
+  padding: 0 !important;
+}
+
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #right-tabs {
+  display: block;
+  overflow: visible;
+  contain: none;
+  position: static;
+  width: 0;
+  height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #right-tabs > header {
+  display: none;
+}
+
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #right-tabs .tab-content {
+  display: block;
+  overflow: visible;
+  contain: none;
+  position: static;
+  width: 0;
+  height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+/* Break containment on tab-comments so its fixed-position child can escape */
+
+/* Extra .tab-content-hidden selector to beat main.js specificity (line 5169) */
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #tab-comments,
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #tab-comments.tab-content-hidden,
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #tab-comments.tab-content-cld {
+  contain: none;
+  overflow: visible;
+  position: static;
+  display: block;
+  visibility: visible;
+  width: 0;
+  height: 0;
+  padding: 0;
+  margin: 0;
+  z-index: auto;
+  pointer-events: none;
+}
+
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #tab-comments.tab-content-hidden ytd-comments#comments > ytd-item-section-renderer#sections,
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #tab-comments.tab-content-hidden ytd-comments#comments > ytd-item-section-renderer#sections > #contents,
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #tab-comments.tab-content-hidden ytd-comments#comments #contents {
+  contain: none !important;
+  width: auto !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+  visibility: visible !important;
+}
+
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #tab-comments.tab-content-hidden ytd-comments#comments #contents > * {
+  display: block !important;
+}
+
+/* Hide other tabs content */
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #tab-info,
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #tab-videos {
+  display: none;
+}
+
+/* Comments overlay panel */
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) ytd-comments {
+  visibility: visible !important;
+  display: block !important;
+  background-color: var(--yp-mat-bg);
+  backdrop-filter: var(--yp-mat-blur);
+  border: 1px solid var(--yp-mat-line);
+  border-right: none;
+  box-shadow: var(--yp-mat-shadow);
+  color: var(--yp-text-1);
+  padding: 0 2em;
+  border-radius: 2em 0 0 2em;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+  position: fixed;
+  z-index: 2000;
+  top: 3vh;
+  right: -42em;
+  width: 40em;
+  height: 90vh;
+  opacity: 0 !important;
+  pointer-events: auto !important;
+}
+
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) ytd-comments:hover {
+  opacity: 1 !important;
+  right: 0 !important;
+}
+
+/* The floating panel shows one of: description, comments, suggested videos, the
+   playlist, a panel of YouTube's or live chat (data-yp-theater-panel). The switch sits above it, below the
+   masthead, and its box reaches down to the panel so the pointer never crosses
+   a gap. The column itself takes no pointer, so its :hover is a hovered panel or
+   the switch; keyboard focus on the switch is marked by enhanced.js. Asking the
+   column through :has() cost a walk over all comments on every page change.
+   The mode comes before :hover in that compound: outside theater the column then
+   does not react to the pointer at all, else each pass restyles its content.
+   YouTube hides [hidden] with !important, which the display has to beat. */
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) {
+  --yp-theater-top: calc(var(--ytd-masthead-height, 56px) + 56px);
+}
+
+ytd-watch-flexy[data-yp-theater-single]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) {
+  --yp-theater-top: calc(var(--ytd-masthead-height, 56px) + 8px);
+}
+
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #yp-theater-switch:not([data-single]) {
+  display: flex !important;
+  justify-content: center;
+  align-items: flex-start;
+  position: fixed;
+  z-index: 2002;
+  top: calc(var(--ytd-masthead-height, 56px) + 8px);
+  right: 0;
+  width: 44em;
+  height: 48px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #secondary-inner:where([theater] *, [full-bleed-player] *):is(:hover, [data-yp-key-focus]) #yp-theater-switch,
+ytd-watch-flexy[data-yp-theater-pinned]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #yp-theater-switch {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+#yp-theater-switch > div {
+  display: flex;
+  box-sizing: border-box;
+  max-width: 100%;
+  height: 40px;
+  padding: 3px;
+  border: 1px solid var(--yp-mat-line);
+  border-radius: 20px;
+  background: var(--yp-mat-bg);
+  backdrop-filter: var(--yp-mat-blur);
+}
+
+#yp-theater-switch button {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 17px;
+  background: transparent;
+  color: var(--yp-text-2);
+  font: 500 14px/1 Roboto, Arial, sans-serif;
+  cursor: pointer;
+}
+
+/* The icons of the tabs, in their outline. */
+#yp-theater-switch button > svg {
+  display: none;
+  width: 20px;
+  height: 20px;
+}
+
+#yp-theater-switch button > svg > path {
+  display: none;
+}
+
+#yp-theater-switch button .yp-tab-line {
+  display: block;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#yp-theater-switch[data-crowded] button:not(.active) > svg {
+  display: block;
+}
+
+#yp-theater-switch[data-crowded] button:not(.active) > span {
+  display: none;
+}
+
+#yp-theater-switch button > span {
+  display: block;
+  overflow: hidden;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#yp-theater-switch button:is(:hover, .active) {
+  color: var(--yp-text-1);
+}
+
+#yp-theater-switch .active > .yp-tab-pill {
+  background: var(--yp-fill-3);
+}
+
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #right-tabs ytd-comments#comments,
+ytd-watch-flexy[data-yp-theater-panel="videos"]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #right-tabs #tab-videos,
+ytd-watch-flexy[data-yp-theater-panel="info"]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #right-tabs #tab-info {
+  top: var(--yp-theater-top);
+  height: calc(100vh - 56px - var(--yp-theater-top));
+  max-height: none;
+  overscroll-behavior-y: contain;
+}
+
+ytd-watch-flexy[data-yp-theater-panel="comments"]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #secondary-inner:where([theater] *, [full-bleed-player] *):is(:hover, [data-yp-key-focus]) #right-tabs ytd-comments#comments {
+  opacity: 1 !important;
+  right: 0 !important;
+}
+
+ytd-watch-flexy[data-yp-theater-panel]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen], [data-yp-theater-panel="comments"]) #right-tabs ytd-comments#comments {
+  opacity: 0 !important;
+  right: -100em !important;
+}
+
+/* Description and suggested videos: the comments panel's place and material */
+ytd-watch-flexy[data-yp-theater-panel="videos"]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #right-tabs #tab-videos,
+ytd-watch-flexy[data-yp-theater-panel="info"]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #right-tabs #tab-info {
+  display: block;
+  box-sizing: border-box;
+  visibility: visible;
+  contain: none;
+  position: fixed;
+  z-index: 2000;
+  right: -42em;
+  width: 44em;
+  padding: 16px 2em;
+  border: 1px solid var(--yp-mat-line);
+  border-right: none;
+  border-radius: 2em 0 0 2em;
+  background-color: var(--yp-mat-bg);
+  backdrop-filter: var(--yp-mat-blur);
+  box-shadow: var(--yp-mat-shadow);
+  color: var(--yp-text-1);
+  overflow-y: auto;
+  opacity: 0;
+  pointer-events: auto;
+}
+
+ytd-watch-flexy[data-yp-theater-panel="videos"]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #secondary-inner:where([theater] *, [full-bleed-player] *):is(:hover, [data-yp-key-focus]) #right-tabs #tab-videos,
+ytd-watch-flexy[data-yp-theater-panel="info"]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #secondary-inner:where([theater] *, [full-bleed-player] *):is(:hover, [data-yp-key-focus]) #right-tabs #tab-info {
+  right: 0;
+  opacity: 1;
+}
+
+/* The playlist and YouTube's own panels (transcript, chapters): the place and
+   the material of the panels above. They keep their size while another panel is
+   shown, so the playlist stays scrolled to the video being played. */
+ytd-watch-flexy[data-yp-theater-panel]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #secondary-inner :is(#playlist, #panels) {
+  display: block !important;
+  box-sizing: border-box;
+  visibility: hidden;
+  contain: none;
+  position: fixed !important;
+  z-index: 2000;
+  top: var(--yp-theater-top);
+  right: -42em;
+  width: 44em;
+  height: calc(100vh - 56px - var(--yp-theater-top));
+  max-height: none;
+  margin: 0;
+  border: 1px solid var(--yp-mat-line);
+  border-right: none;
+  border-radius: 2em 0 0 2em;
+  background-color: var(--yp-mat-bg);
+  backdrop-filter: var(--yp-mat-blur);
+  box-shadow: var(--yp-mat-shadow);
+  color: var(--yp-text-1);
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: auto;
+}
+
+ytd-watch-flexy[data-yp-theater-panel="playlist"]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #secondary-inner #playlist,
+ytd-watch-flexy[data-yp-theater-panel="panel"]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #secondary-inner #panels {
+  visibility: visible;
+}
+
+ytd-watch-flexy[data-yp-theater-panel="playlist"]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #secondary-inner:where([theater] *, [full-bleed-player] *):is(:hover, [data-yp-key-focus]) #playlist,
+ytd-watch-flexy[data-yp-theater-panel="panel"]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #secondary-inner:where([theater] *, [full-bleed-player] *):is(:hover, [data-yp-key-focus]) #panels,
+ytd-watch-flexy[data-yp-theater-panel="panel"][data-yp-theater-pinned]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #secondary-inner #panels {
+  right: 0;
+  opacity: 1;
+}
+
+ytd-watch-flexy[data-yp-theater-panel]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #secondary-inner #panels {
+  display: flex !important;
+  flex-direction: column;
+}
+
+ytd-watch-flexy[data-yp-theater-panel]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #secondary-inner #panels > ytd-engagement-panel-section-list-renderer:not([visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]) {
+  display: none;
+}
+
+ytd-watch-flexy[data-yp-theater-panel]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #secondary-inner #playlist > #container,
+ytd-watch-flexy[data-yp-theater-panel]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #secondary-inner #panels > ytd-engagement-panel-section-list-renderer {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  max-height: none !important;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+ytd-watch-flexy[data-yp-theater-panel]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #secondary-inner :is(#playlist .header.ytd-playlist-panel-renderer, #playlist .playlist-items.ytd-playlist-panel-renderer, #playlist .yp-playlist-search, #panels #header.ytd-engagement-panel-section-list-renderer, #panels #header.ytd-engagement-panel-title-header-renderer, #panels #content.ytd-engagement-panel-section-list-renderer) {
+  background: transparent;
+  backdrop-filter: none;
+}
+
+/* Transparent overlay chat: fixed panel */
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) [tyt-chat-container],
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #chat-container {
+  contain: none;
+  overflow: visible;
+  position: static;
+  display: block !important;
+  pointer-events: none !important;
+}
+
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #chat,
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #chat[collapsed] {
+  visibility: visible !important;
+  display: block !important;
+  position: fixed !important;
+  top: 3vh !important;
+  right: 0 !important;
+  width: 400px !important;
+  height: calc(100vh - 120px) !important;
+  max-height: calc(100vh - 120px) !important;
+  z-index: 2001 !important;
+  opacity: 0.92 !important;
+  pointer-events: auto !important;
+  border-radius: 2em 0 0 2em !important;
+  overflow: hidden !important;
+  background-color: var(--yp-mat-bg) !important;
+  backdrop-filter: var(--yp-mat-blur);
+  border: 1px solid var(--yp-mat-line) !important;
+  border-right: none !important;
+  box-shadow: var(--yp-mat-shadow) !important;
+  color: var(--yp-text-1) !important;
+}
+
+/* The chat waits behind the edge like the other panels */
+ytd-watch-flexy[data-yp-theater-panel="chat"]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #secondary-inner #chat {
+  top: var(--yp-theater-top) !important;
+  right: -42em !important;
+  opacity: 0 !important;
+  width: 44em !important;
+  height: calc(100vh - 56px - var(--yp-theater-top)) !important;
+}
+
+ytd-watch-flexy[data-yp-theater-panel="chat"]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #secondary-inner:where([theater] *, [full-bleed-player] *):is(:hover, [data-yp-key-focus]) #chat {
+  right: 0 !important;
+  opacity: 1 !important;
+}
+
+/* The column YouTube reserves beside the player for a docked panel: the chat
+   floats over the video instead, so an empty column gives its width back. */
+ytd-watch-flexy[data-yp-theater-panel]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #panels-full-bleed-container:not(:has(> *)) {
+  width: 0 !important;
+}
+
+ytd-watch-flexy[data-yp-theater-panel]:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen], [data-yp-theater-panel="chat"]) #secondary-inner #chat {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #chat[collapsed] > #show-hide-button,
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #chat[collapsed] > .ytd-live-chat-frame#show-hide-button {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #chat[collapsed] iframe {
+  display: block !important;
+  visibility: visible !important;
+}
+
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #chat iframe {
+  height: 100% !important;
+  width: 100% !important;
+}
+
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) yt-live-chat-renderer {
+  background: transparent !important;
+}
+
+/* Ambient mode: fix black bars in theater */
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #cinematics-container,
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #cinematics {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none !important;
+}
+
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #cinematics canvas,
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #cinematics video {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(1.2);
+  min-width: 100%;
+  min-height: 100%;
+  object-fit: cover;
+}
+
+ytd-watch-flexy:is([theater],[full-bleed-player]:not([is-single-column])):not([fullscreen]) #player-full-bleed-container {
+  overflow: hidden;
+}
+
+ytd-watch-flexy[fullscreen] ytd-live-chat-frame {
+  background-color: var(--yp-mat-bg) !important;
+  
+  
+  border-left: 1px solid var(--yp-mat-line) !important;
+  color: var(--yp-text-1) !important;
+}

@@ -53,11 +53,12 @@ function loadChain() {
   require('../src/cleanup-manager.js');
   require('../src/utils.js');
   require('../src/settings-store.js');
+  require('../src/migrations.js');
   require('../src/safe-dom.js');
   require('../src/event-delegation.js');
   require('../src/i18n.js');
   require('../src/feature-registry.js');
-  require('../src/design-system.js');
+  require('../src/styles.js');
 }
 
 beforeEach(() => {
@@ -82,7 +83,7 @@ afterEach(() => {
 });
 
 describe('screenshot settings through the shared blob', () => {
-  test('migrates the legacy shortcut into modules.screenshot when the blob exists', () => {
+  test('migrates the legacy shortcut into modules.screenshot when the blob exists', async () => {
     localStorage.setItem(
       LEGACY,
       JSON.stringify({ shortcut: { key: ' x ', shiftKey: true, altKey: false, ctrlKey: true } })
@@ -96,6 +97,8 @@ describe('screenshot settings through the shared blob', () => {
     const settings = window.YouTubePlusScreenshot.getSettings();
     expect(settings.shortcut.key).toBe('X');
     expect(settings.shortcut.ctrlKey).toBe(true);
+    // Boot writes are coalesced into one microtask.
+    await Promise.resolve();
     expect(JSON.parse(store.get(BLOB)).modules.screenshot.shortcut.key).toBe('X');
   });
 

@@ -1,21 +1,11 @@
-/**
- * Comment Manager Module
- * Provides bulk delete functionality and comment management tools for YouTube
- * @module CommentManager
- */
-// Shared listener helper for both comment IIFEs (same file, same realm). It
-// resolves YouTubeUtils at call time; `utils.js` and `cleanup-manager.js` load
-// before this module, so the manager is available when it runs.
-/**
- * @param {EventTarget} target
- * @param {string} event
- * @param {EventListener} handler
- * @param {AddEventListenerOptions} [options]
- * @returns {symbol | null}
- */
-function registerListenerSafe(target, event, handler, options) {
-  return window.YouTubeUtils.cleanupManager.registerListener(target, event, handler, options);
-}
+/** Bulk selection and deletion of comments. */
+// Listener registration for both comment IIFEs (same file, same realm),
+// routed through the shared helper. `utils.js` loads before this module, so
+// the helper is available when the IIFEs run.
+const registerListenerSafe =
+  /** @type {(target: EventTarget, type: string, handler: EventListenerOrEventListenerObject, opts?: boolean | AddEventListenerOptions | { owner?: HTMLElement; [key: string]: unknown }) => symbol | null} */ (
+    window.YouTubeUtils.registerListenerSafe
+  );
 (function () {
   /**
    * Translation helper - uses centralized i18n system
@@ -24,8 +14,7 @@ function registerListenerSafe(target, event, handler, options) {
    * @returns {string} Translated string
    */
   const U = window.YouTubeUtils;
-  const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _label = undefined) =>
-    U?.logSuppressed?.(_err, _label || 'CommentTranslate');
+  const logS = window.YouTubePlusMakeLogS('CommentTranslate');
   const { t, logger: commentLogger } = U?.helpers ?? {};
 
   /**
@@ -57,7 +46,6 @@ function registerListenerSafe(target, event, handler, options) {
     debounceDelay: 100,
     deleteDelay: 200,
     enabled: true,
-    storageKey: 'youtube_comment_manager_settings',
   };
 
   // State management
@@ -93,27 +81,82 @@ function registerListenerSafe(target, event, handler, options) {
 
   const canRunCommentManagerRuntime = isMyActivityHost();
 
-  /** @param {string} cssText */
-  const addStyleBlock = cssText => {
+  /**
+   * @param {string} id
+   * @param {string} cssText
+   */
+  const addStyleBlock = (id, cssText) => {
     const StyleManager = U?.StyleManager;
     if (StyleManager && typeof StyleManager.add === 'function') {
-      StyleManager.add('comment-delete-styles', cssText);
+      StyleManager.add(id, cssText);
     }
+  };
+
+  // Enabled state is shared between youtube.com and myactivity.google.com: it
+  // lives in the settings blob (`modules.comment`) once that exists, otherwise
+  // in the shared `ytp_comment_v1` GM key. The legacy localStorage key is read
+  // once for the migration and never removed.
+  const COMMENT_MODULE = 'comment';
+  const COMMENT_GM_KEY = 'ytp_comment_v1';
+  const COMMENT_SCHEMA_VERSION = 1;
+
+  /** @returns {YouTubePlusSettingsStore | null} the store when the blob exists */
+  const bridgedStore = () => window.YouTubePlusSettingsStore?.moduleBridge?.() ?? null;
+
+  /** @returns {boolean|null} */
+  const legacyEnabled_ = () => {
+    const key = U.migrations?.keyOf?.('comment');
+    const legacy = key ? (U.storage?.get?.(key, null) ?? null) : null;
+    return legacy && typeof legacy === 'object'
+      ? /** @type {{ enabled?: unknown }} */ (legacy).enabled !== false
+      : null;
   };
 
   // Optimized settings
   const settings = {
     load: () => {
+      // A throwing or malformed legacy read must fall back to the default.
       try {
-        const saved = U.storage?.getItem(CONFIG.storageKey);
-        if (saved) CONFIG.enabled = JSON.parse(saved).enabled ?? true;
+        const store = bridgedStore();
+        if (store) {
+          const mod = store.getModuleSettings(COMMENT_MODULE);
+          if (mod && typeof mod.enabled === 'boolean') {
+            CONFIG.enabled = mod.enabled;
+            return;
+          }
+          const legacy = legacyEnabled_();
+          if (legacy !== null) CONFIG.enabled = legacy;
+          store.updateModuleSettings(COMMENT_MODULE, { enabled: CONFIG.enabled });
+          return;
+        }
+        const shared = window.YouTubePlusSettingsStore?.readGmValue?.(COMMENT_GM_KEY);
+        if (shared && typeof shared === 'object') {
+          CONFIG.enabled = /** @type {{ enabled?: unknown }} */ (shared).enabled !== false;
+          return;
+        }
+        const legacy = legacyEnabled_();
+        if (legacy !== null) {
+          CONFIG.enabled = legacy;
+          window.YouTubePlusSettingsStore?.writeGmValue?.(COMMENT_GM_KEY, {
+            v: COMMENT_SCHEMA_VERSION,
+            enabled: CONFIG.enabled,
+          });
+        }
       } catch (_e) {
         logS(_e);
       }
     },
     save: () => {
       try {
-        U.storage?.setItem(CONFIG.storageKey, JSON.stringify({ enabled: CONFIG.enabled }));
+        const store = bridgedStore();
+        if (store) {
+          store.updateModuleSettings(COMMENT_MODULE, { enabled: CONFIG.enabled });
+          return;
+        }
+        window.YouTubePlusSettingsStore?.writeGmValue?.(COMMENT_GM_KEY, {
+          v: COMMENT_SCHEMA_VERSION,
+          enabled: CONFIG.enabled,
+        });
       } catch (_e) {
         logS(_e);
       }
@@ -131,6 +174,10 @@ function registerListenerSafe(target, event, handler, options) {
 
   /** Shared error-boundary wrapper for this module's flows. */
   const withErrorBoundary = U.createWithErrorBoundary('CommentManager');
+
+  /** The delete button each checkbox stands for; a floating one is not its neighbour. */
+  /** @type {WeakMap<Element, Element>} */
+  const checkboxButtons = new WeakMap();
 
   /**
    * Add checkboxes to comment elements for selection
@@ -176,6 +223,7 @@ function registerListenerSafe(target, event, handler, options) {
           )
         : null;
 
+      checkboxButtons.set(checkbox, button);
       if (dateElement && dateElement instanceof Element) {
         dateElement.classList.add(CONFIG.classes.checkboxAnchor);
         checkbox.classList.add(CONFIG.classes.checkboxFloating);
@@ -315,9 +363,6 @@ function registerListenerSafe(target, event, handler, options) {
     deleteAllButton.style.opacity = hasChecked ? '1' : '0.6';
   }, 'updateDeleteButtonState');
 
-  /**
-   * Delete selected comments with confirmation
-   */
   const deleteSelectedComments = withErrorBoundary(async () => {
     const checkedBoxes = Array.from($$(`.${CONFIG.classes.checkbox}`)).filter(
       cb => /** @type {HTMLInputElement} */ (cb).checked
@@ -338,6 +383,7 @@ function registerListenerSafe(target, event, handler, options) {
     checkedBoxes.forEach((checkbox, index) => {
       setTimeout(() => {
         const deleteButton =
+          checkboxButtons.get(checkbox) ||
           checkbox.nextElementSibling ||
           checkbox.parentElement?.querySelector(CONFIG.selectors.deleteButtons) ||
           null;
@@ -373,8 +419,10 @@ function registerListenerSafe(target, event, handler, options) {
    * Add enhanced CSS styles for comment manager UI
    */
   const addStyles = withErrorBoundary(() => {
-    const styles = window.YouTubePlusDesignSystem?.getStyle?.('comment-delete-styles') || '';
-    addStyleBlock(styles);
+    const ds = window.YouTubePlusDesignSystem;
+    // Basic, the usual owner of `base`, stays off on this host. The bundle holds
+    // the glass of the panel and of the question before deleting.
+    for (const id of ['base', 'comment-delete']) addStyleBlock(id, ds?.getStyle?.(id) || '');
   }, 'addStyles');
 
   /**
@@ -533,7 +581,8 @@ function registerListenerSafe(target, event, handler, options) {
   window.YouTubePlusComment ||= /** @type {YouTubePlusComment} */ ({});
   // Test-only surface: internal manager steps live here, not on the facade
   // root, so the public API stays limited to observable behavior.
-  U?.exposeTestHooks?.(window.YouTubePlusComment, {
+  // @test-only:start
+  U?.exposeTestHooks?.('YouTubePlusComment', {
     isMyActivityCommentsPage,
     isTrustedMyActivityHost,
     isMyActivityHost,
@@ -544,6 +593,7 @@ function registerListenerSafe(target, event, handler, options) {
     deleteSelectedComments,
     updateDeleteButtonState,
   });
+  // @test-only:end
 })();
 
 // Comment Translation Button
@@ -555,13 +605,12 @@ function registerListenerSafe(target, event, handler, options) {
   if (window.YouTubePlusHostPolicy?.hostClass?.() === 'myactivity') return;
   const t = U?.t || (k => k);
   const logger = U?.logger || null;
-  const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _label = undefined) =>
-    U?.logSuppressed?.(_err, _label || 'Comment');
+  const logS = window.YouTubePlusMakeLogS('Comment');
 
   const TRANSLATE_BTN_CLASS = 'yp-comment-translate-btn';
   const TRANSLATED_ATTR = 'data-yp-translated';
   const ORIGINAL_ATTR = 'data-yp-original-text';
-  const TRANSLATE_STYLE_ID = 'yp-comment-translate-styles';
+  const TRANSLATE_STYLE_ID = 'comment-translate';
   const TRANSLATE_WATCH_ID = 'comment::translateComments';
   const _setSafeHTML = U?.setSafeHTML;
   const setTimeout_ = setTimeout;
@@ -586,8 +635,6 @@ function registerListenerSafe(target, event, handler, options) {
   const LANG_MAP = {
     ng: 'en',
     // BCP 47 language codes
-    'zh-CN': 'zh-CN',
-    'zh-TW': 'zh-TW',
     ko: 'ko',
     ja: 'ja',
     nl: 'nl',
@@ -711,6 +758,20 @@ function registerListenerSafe(target, event, handler, options) {
 
   const translateIcon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12.87 15.07l-2.54-2.51.03-.03A17.52 17.52 0 0014.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04zM18.5 10h-2L12 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z"/></svg>`;
 
+  /** The comment's own nodes (links, timestamps, emoji) while a translation is shown. */
+  /** @type {WeakMap<Element, ChildNode[]>} */
+  const originalNodes = new WeakMap();
+
+  /** Put the untranslated comment back. @param {Element} el */
+  const restoreOriginal_ = el => {
+    const nodes = originalNodes.get(el);
+    if (nodes) el.replaceChildren(...nodes);
+    else if (el.hasAttribute(ORIGINAL_ATTR)) el.textContent = el.getAttribute(ORIGINAL_ATTR);
+    originalNodes.delete(el);
+    el.removeAttribute(TRANSLATED_ATTR);
+    el.removeAttribute(ORIGINAL_ATTR);
+  };
+
   /**
    * Drop every translate button and restore the original untranslated text
    * on translated comments. Each button's click registration is released
@@ -722,10 +783,7 @@ function registerListenerSafe(target, event, handler, options) {
       btn.remove();
     });
     $$(`[${TRANSLATED_ATTR}][${ORIGINAL_ATTR}]`).forEach(node => {
-      const original = node.getAttribute(ORIGINAL_ATTR);
-      if (original) node.textContent = original;
-      node.removeAttribute(TRANSLATED_ATTR);
-      node.removeAttribute(ORIGINAL_ATTR);
+      restoreOriginal_(node);
     });
   };
 
@@ -769,10 +827,8 @@ function registerListenerSafe(target, event, handler, options) {
         e.stopPropagation();
 
         if (contentEl.hasAttribute(TRANSLATED_ATTR)) {
-          const original = contentEl.getAttribute(ORIGINAL_ATTR);
-          if (original) {
-            contentEl.textContent = original;
-            contentEl.removeAttribute(TRANSLATED_ATTR);
+          if (contentEl.getAttribute(ORIGINAL_ATTR)) {
+            restoreOriginal_(contentEl);
             _setSafeHTML?.(btn, `${translateIcon} ${getTranslateLabel()}`);
             btn.setAttribute('aria-label', getTranslateLabel());
           }
@@ -795,6 +851,7 @@ function registerListenerSafe(target, event, handler, options) {
         if (translated && translated !== originalText) {
           contentEl.setAttribute(ORIGINAL_ATTR, originalText);
           contentEl.setAttribute(TRANSLATED_ATTR, 'true');
+          originalNodes.set(contentEl, [...contentEl.childNodes]);
           contentEl.textContent = translated;
           _setSafeHTML?.(btn, `${translateIcon} ${getShowOriginalLabel()}`);
           btn.setAttribute('aria-label', getShowOriginalLabel());
@@ -864,13 +921,6 @@ function registerListenerSafe(target, event, handler, options) {
     return false;
   };
 
-  /** Re-process comments after SPA navigation; lazy comment loads flow through the watch. */
-  const handleNavigate = () => {
-    const isVideoPage = location.pathname === '/watch' || location.pathname.startsWith('/shorts/');
-    if (!isVideoPage) return;
-    scheduleProcess();
-  };
-
   /** @param {YouTubePlusFeatureContext} ctx */
   const startTranslate = ctx => {
     translateCtx = ctx;
@@ -900,7 +950,9 @@ function registerListenerSafe(target, event, handler, options) {
       );
     }
 
-    ctx.listen(window, 'yt-navigate-finish', handleNavigate, { passive: true });
+    // The feature only runs on watch/shorts routes, so every navigation here is
+    // a video-to-video move; lazy comment loads still flow through the watch.
+    ctx.onNavigate(() => scheduleProcess());
   };
 
   const stopTranslate = () => {
@@ -926,10 +978,12 @@ function registerListenerSafe(target, event, handler, options) {
   // carries the existing bag with it.
   window.YouTubePlusComment ||= /** @type {YouTubePlusComment} */ ({});
   const facade = window.YouTubePlusComment;
-  U?.exposeTestHooks?.(facade, {
+  // @test-only:start
+  U?.exposeTestHooks?.('YouTubePlusComment', {
     ...facade.testHooks,
     addTranslateButton,
     processComments,
     removeTranslateButtons,
   });
+  // @test-only:end
 })();

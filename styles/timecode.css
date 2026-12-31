@@ -1,0 +1,378 @@
+/* timecode $ Timecode panel */
+
+#timecode-panel {
+  position: fixed;
+  right: 20px;
+  top: 80px;
+  border-radius: 16px;
+  width: 320px;
+  max-height: 70vh;
+  z-index: 10000;
+  color: var(--yp-text-1);
+  
+  
+  overflow: hidden;
+  display: flex;
+  flex-direction:column;
+  transition: transform var(--yp-dur-4) var(--yp-ease), opacity var(--yp-dur-4) var(--yp-ease);
+}
+
+#timecode-panel.hidden {
+  transform: translateX(300px);
+  opacity: 0;
+  pointer-events:none
+}
+
+#timecode-panel.auto-tracking {
+  box-shadow: 0 12px 48px var(--yp-danger-soft);
+  border-color:var(--yp-danger)
+}
+
+#timecode-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px;
+  border-bottom: 1px solid var(--yp-fill-1);
+  background: var(--yp-fill-1);
+  cursor:move
+}
+
+#timecode-title {
+  font-weight: 600;
+  margin: 0;
+  font-size: 15px;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  gap:8px
+}
+
+#timecode-tracking-indicator {
+  width: 8px;
+  height: 8px;
+  background: var(--yp-accent);
+  border-radius: 50%;
+  opacity: 0;
+  transition: opacity var(--yp-dur-4) var(--yp-ease);
+}
+
+#timecode-panel.auto-tracking #timecode-tracking-indicator {
+  opacity:1
+}
+
+#timecode-current-time {
+  font-family: monospace;
+  font-size: 12px;
+  padding: 2px 6px;
+  background: var(--yp-danger);
+  border-radius: 3px;
+  margin-left: auto;
+  font-variant-numeric:tabular-nums
+}
+
+#timecode-header-controls {
+  display: flex;
+  align-items: center;
+  gap:6px
+}
+
+#timecode-reload,
+#timecode-close {
+  background: transparent;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+}
+
+#timecode-header-controls svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+  flex-shrink:0
+}
+
+#timecode-header-controls svg path {
+  vector-effect:non-scaling-stroke
+}
+
+#timecode-reload:hover,
+#timecode-close:hover {
+  background:var(--yp-fill-1)
+}
+
+#timecode-reload:active,
+#timecode-close:active {
+  transform: scale(0.96);
+}
+
+#timecode-reload.loading {
+  animation:spin .8s linear infinite
+}
+
+#timecode-list {
+  overflow-y: auto;
+  padding: 8px 0;
+  max-height: calc(70vh - 80px);
+}
+
+#timecode-list::-webkit-scrollbar {
+  width:6px
+}
+
+#timecode-list::-webkit-scrollbar-thumb {
+  background: var(--yp-line-2);
+  border-radius:3px
+}
+
+.timecode-item {
+  /* Hundreds of cue rows can be listed; lay out only what is visible. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 40px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  border-left: 3px solid transparent;
+  position: relative;
+  border-radius: 8px;
+  margin:6px 10px;
+  transition: background-color var(--yp-dur-2) var(--yp-ease), transform var(--yp-dur-2) var(--yp-ease);
+}
+
+.timecode-item:hover {
+  background: var(--yp-fill-1);
+  transform:translateY(-2px)
+}
+
+.timecode-item:hover .timecode-actions {
+  opacity:1
+}
+
+.timecode-item.active {
+  background: var(--yp-accent-soft);
+  border-left-color: var(--yp-accent);
+  box-shadow:inset 0 0 0 1px var(--yp-accent-soft)
+}
+
+.timecode-item.editing {
+  background: var(--yp-warning-soft);
+  border-left-color:var(--yp-warning)
+}
+
+.timecode-item.editing .timecode-actions {
+  opacity:1
+}
+
+.timecode-time {
+  font-family: monospace;
+  margin-right: 10px;
+  color: var(--yp-text-2);
+  font-size: 13px;
+  min-width: 45px;
+  flex-shrink: 0;
+  font-variant-numeric:tabular-nums
+}
+
+.timecode-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  flex: 1;
+  margin-left:4px
+}
+
+.timecode-item:not(:has(.timecode-label)) .timecode-time {
+  flex: 1;
+  text-align:left
+}
+
+.timecode-item.has-chapter .timecode-time {
+  color:var(--yp-danger)
+}
+
+.timecode-progress {
+  width: 100%;
+  transform: scaleX(var(--p, 0));
+  transform-origin: left;
+  height: 2px;
+  background: var(--yp-accent);
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  opacity:.8;
+  transition: transform var(--yp-dur-3) var(--yp-ease);
+}
+
+html[dir="rtl"] .timecode-progress {
+  transform-origin: right;
+}
+
+.timecode-actions {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  background: var(--yp-mat-bg);
+  border-radius: 4px;
+  padding:2px;
+  transition: opacity var(--yp-dur-3) var(--yp-ease);
+}
+
+.timecode-action {
+  background: none;
+  border: none;
+  color: var(--yp-text-2);
+  cursor: pointer;
+  padding: 4px;
+  font-size: 12px;
+  border-radius: 2px;
+  transition: color var(--yp-dur-3) var(--yp-ease), background-color var(--yp-dur-3) var(--yp-ease);
+}
+
+.timecode-action:hover {
+  color: var(--yp-text-1);
+  background:var(--yp-fill-2)
+}
+
+.timecode-action:active {
+  transform: scale(0.96);
+}
+
+.timecode-action.edit:hover {
+  color:var(--yp-warning)
+}
+
+.timecode-action.delete:hover {
+  color:var(--yp-accent)
+}
+
+#timecode-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  text-align: center;
+  color: var(--yp-text-2);
+  font-size:13px
+}
+
+#timecode-form {
+  padding: 12px;
+  border-top: 1px solid var(--yp-fill-1);
+  display:none
+}
+
+#timecode-form.visible {
+  display:block
+}
+
+#timecode-form input {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 8px;
+  background: var(--yp-fill-1);
+  border: 1px solid var(--yp-mat-line);
+  border-radius: 4px;
+  color: var(--yp-text-1);
+  font-size:13px
+}
+
+#timecode-form input::placeholder {
+  color:var(--yp-text-2)
+}
+
+#timecode-form-buttons {
+  display: flex;
+  gap: 8px;
+  justify-content:flex-end
+}
+
+#timecode-form-buttons button {
+  padding: 6px 12px;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  transition: background-color var(--yp-dur-3) var(--yp-ease);
+}
+
+#timecode-form-cancel {
+  background: var(--yp-fill-2);
+  color:var(--yp-text-1)
+}
+
+#timecode-form-cancel:hover {
+  background:var(--yp-fill-2)
+}
+
+#timecode-form-cancel:active,
+#timecode-form-save:active {
+  transform: scale(0.96);
+}
+
+#timecode-form-save {
+  background: var(--yp-accent);
+  color:#fff
+}
+
+#timecode-form-save:hover {
+  background:var(--yp-accent)
+}
+
+#timecode-actions {
+  padding: 10px;
+  border-top: 1px solid var(--yp-fill-1);
+  display: flex;
+  gap: 8px;
+  background:var(--yp-fill-1)
+}
+
+#timecode-actions button {
+  padding: 8px 12px;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  color: inherit;
+  background:var(--yp-fill-2);
+  transition: background-color var(--yp-dur-2) var(--yp-ease);
+}
+
+#timecode-export-btn.is-hidden {
+  display:none
+}
+
+#timecode-actions button:hover {
+  background:var(--yp-fill-2)
+}
+
+#timecode-actions button:active {
+  transform: scale(0.96);
+}
+
+#timecode-track-toggle.active {
+  background: var(--yp-accent);
+  color:#fff
+}
+
+#timecode-empty .timecode-empty-hint {
+  margin-top: 5px;
+  font-size:12px
+}
+
+#timecode-reload, #timecode-close {
+  transition: background-color var(--yp-dur-2) var(--yp-ease), color var(--yp-dur-2) var(--yp-ease);
+}

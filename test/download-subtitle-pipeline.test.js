@@ -35,10 +35,12 @@ describe('Download subtitle pipeline and modal feedback', () => {
       configurable: true,
       writable: true,
       value: {
+        exposeTestHooks: global.ytpExposeTestHooks,
         $: jest.fn(sel => document.querySelector(sel)),
         $$: jest.fn(sel => Array.from(document.querySelectorAll(sel))),
         byId: jest.fn(id => document.getElementById(id)),
         getVideoIdFromUrl: canonUtils.getVideoIdFromUrl,
+        buildInnerTubeUrl: canonUtils.buildInnerTubeUrl,
         getVideoIdFromLocation: jest.fn(canonUtils.getVideoIdFromLocation),
         t: jest.fn(key => key || ''),
         setSafeHTML: jest.fn((el, html) => {
@@ -431,7 +433,7 @@ describe('Download subtitle pipeline and modal feedback', () => {
           return { abort: jest.fn() };
         }
         options.onprogress?.(withTotal ? { loaded: 512, total: 1024 } : { loaded: 4096, total: 0 });
-        // The transfer never settles, so the inline progress stays visible.
+        // The transfer never settles, so its row stays in the manager.
         return { abort: jest.fn() };
       });
       const api = installModule();
@@ -444,68 +446,27 @@ describe('Download subtitle pipeline and modal feedback', () => {
       openModalAndDownload({ withTotal: true });
       await new Promise(resolve => setTimeout(resolve, 30));
 
-      const progressText = /** @type {HTMLElement} */ (
-        document.querySelector('.yp-download-progress-text')
-      );
+      const info = document.querySelector('.yp-download-manager-item-info');
       const fill = /** @type {HTMLElement} */ (
-        document.querySelector('.yp-download-progress-fill')
+        document.querySelector('.yp-download-manager-item-progress-fill')
       );
-      expect(progressText.textContent).toBe('50% • 512 B / 1 KB');
-      expect(fill.style.width).toBe('50%');
+      expect(info?.textContent).toContain('50% • 512 B / 1 KB');
+      expect(fill.style.getPropertyValue('--p')).toBe('0.5');
     });
 
-    test('an indeterminate progress event renders a bounded percentage', async () => {
+    test('a file of unknown size shows no invented percentage', async () => {
       openModalAndDownload({ withTotal: false });
       await new Promise(resolve => setTimeout(resolve, 30));
 
-      const progressText = /** @type {HTMLElement} */ (
-        document.querySelector('.yp-download-progress-text')
+      const item = document.querySelector('.yp-download-manager-item');
+      const info = item?.querySelector('.yp-download-manager-item-info');
+      expect(info?.textContent).toMatch(/^downloading • 4 KB • /);
+      const percent = /** @type {HTMLElement} */ (
+        item?.querySelector('.yp-download-manager-item-percent')
       );
-      const fill = /** @type {HTMLElement} */ (
-        document.querySelector('.yp-download-progress-fill')
-      );
-      expect(progressText.textContent).toBe('downloading • 4 KB / —');
-      expect(fill.style.width).toBe('48%');
+      expect(percent.hidden).toBe(true);
+      const fill = item?.querySelector('.yp-download-manager-item-progress-fill');
+      expect(fill?.classList.contains('is-indeterminate')).toBe(true);
     });
-
-    test('a failed download restores the controls and resets the error styling', async () => {
-      GM_xmlhttpRequest.mockImplementation(options => {
-        const url = String(options.url || '');
-        if (url.includes('/sanity/key')) {
-          options.onload({ status: 200, responseText: JSON.stringify({ key: 'k' }) });
-          return { abort: jest.fn() };
-        }
-        if (url.includes('/converter')) {
-          options.onload({
-            status: 200,
-            responseText: JSON.stringify({ url: 'https://cdn.example.com/f.mp4' }),
-          });
-          return { abort: jest.fn() };
-        }
-        // The CDN refuses the file, so the failure surfaces without retries.
-        options.onload({ status: 500, response: null });
-        return { abort: jest.fn() };
-      });
-      const api = installModule();
-      api.openModal();
-      const btn = /** @type {HTMLButtonElement} */ (
-        document.querySelector('.yp-download-btn.primary')
-      );
-      btn.click();
-      await new Promise(resolve => setTimeout(resolve, 60));
-
-      const progressText = /** @type {HTMLElement} */ (
-        document.querySelector('.yp-download-progress-text')
-      );
-      expect(progressText.textContent).toContain('downloadFailed');
-      expect(btn.disabled).toBe(false);
-      expect(progressText.style.color).toBe('var(--yt-danger-text)');
-
-      // A safety timer re-enables the controls, and the colour resets later on.
-      await new Promise(resolve => setTimeout(resolve, 600));
-      expect(btn.disabled).toBe(false);
-      await new Promise(resolve => setTimeout(resolve, 2600));
-      expect(progressText.style.color).toBe('rgb(255, 255, 255)');
-    }, 15000);
   });
 });

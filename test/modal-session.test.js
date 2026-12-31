@@ -85,7 +85,7 @@ describe('single modal lifecycle session', () => {
     document.body.innerHTML = '';
   });
 
-  test('repeated open releases the previous session (one keydown, no detached)', () => {
+  test('repeated open releases the previous session (no detached listeners)', () => {
     const cm = window.YouTubePlusCleanupManager;
     const enhancer = makeEnhancer();
 
@@ -100,12 +100,14 @@ describe('single modal lifecycle session', () => {
     expect(cm.getListenerStats().active).toBe(afterOneOpen);
 
     const keys = [...cm.listeners.values()];
+    // Escape is native <dialog> behaviour, so no page-level keydown handler is
+    // registered for the modal any more.
     const escapes = keys.filter(x => x.target === window && x.ev === 'keydown');
     const detached = keys.filter(
       /** @type {(l: any) => boolean} */ x =>
         x.target instanceof HTMLElement && !x.target.isConnected
     );
-    expect(escapes).toHaveLength(1);
+    expect(escapes).toHaveLength(0);
     expect(detached).toHaveLength(0);
   });
 
@@ -142,7 +144,7 @@ describe('single modal lifecycle session', () => {
     // baseline so its own module-level registrations are included. Auto-init
     // is suppressed; the closeSettings wiring is module-level.
     window.__ytpBasicInitDone__ = true;
-    require('../src/design-system.js');
+    require('../src/styles.js');
     require('../src/settings-store.js');
     require('../src/basic.js');
     const start = cm.getListenerStats().active;
@@ -154,7 +156,7 @@ describe('single modal lifecycle session', () => {
     // Load the Basic facade (the real external API consumer). Auto-init is
     // suppressed; the closeSettings wiring is module-level.
     window.__ytpBasicInitDone__ = true;
-    require('../src/design-system.js');
+    require('../src/styles.js');
     require('../src/settings-store.js');
     require('../src/basic.js');
 
@@ -264,72 +266,50 @@ describe('single modal lifecycle session', () => {
   });
 
   test('Route change (yt-navigate-start and popstate) closes modal with single event and 0 leaks', () => {
-    const cm = window.YouTubePlusCleanupManager;
-    const enhancer = makeEnhancer();
-    const start = cm.getListenerStats().active;
+    jest.useFakeTimers();
+    try {
+      const cm = window.YouTubePlusCleanupManager;
+      const enhancer = makeEnhancer();
+      const start = cm.getListenerStats().active;
 
-    let closedEvents = 0;
-    const onClosed = () => closedEvents++;
-    document.addEventListener('youtube-plus-settings-modal-closed', onClosed);
+      let closedEvents = 0;
+      const onClosed = () => closedEvents++;
+      document.addEventListener('youtube-plus-settings-modal-closed', onClosed);
 
-    // Test yt-navigate-start
-    window.YouTubePlusSettingsModal.open(enhancer);
-    expect(document.querySelector('.yp-settings-modal')).toBeTruthy();
-    window.dispatchEvent(new CustomEvent('yt-navigate-start'));
-    expect(document.querySelector('.yp-settings-modal')).toBeNull();
-    expect(closedEvents).toBe(1);
-    expect(cm.getListenerStats().active).toBe(start);
+      // Test yt-navigate-start
+      window.YouTubePlusSettingsModal.open(enhancer);
+      expect(document.querySelector('.yp-settings-modal')).toBeTruthy();
+      window.dispatchEvent(new CustomEvent('yt-navigate-start'));
+      expect(document.querySelector('.yp-settings-modal')).toBeNull();
+      expect(closedEvents).toBe(1);
+      expect(cm.getListenerStats().active).toBe(start);
 
-    // Test popstate
-    window.YouTubePlusSettingsModal.open(enhancer);
-    expect(document.querySelector('.yp-settings-modal')).toBeTruthy();
-    window.dispatchEvent(new PopStateEvent('popstate'));
-    expect(document.querySelector('.yp-settings-modal')).toBeNull();
-    expect(closedEvents).toBe(2);
-    expect(cm.getListenerStats().active).toBe(start);
+      // Test popstate: a fallback, so the close lands once its window elapses.
+      window.YouTubePlusSettingsModal.open(enhancer);
+      expect(document.querySelector('.yp-settings-modal')).toBeTruthy();
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      jest.advanceTimersByTime(1500);
+      expect(document.querySelector('.yp-settings-modal')).toBeNull();
+      expect(closedEvents).toBe(2);
+      expect(cm.getListenerStats().active).toBe(start);
 
-    document.removeEventListener('youtube-plus-settings-modal-closed', onClosed);
+      document.removeEventListener('youtube-plus-settings-modal-closed', onClosed);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
-  test('A12: focus containment traps Tab and Shift+Tab inside modal', () => {
+  test('A12: the settings surface is a native modal dialog', () => {
     const enhancer = makeEnhancer();
     const trigger = makeTriggerButton();
 
     window.YouTubePlusSettingsModal.open(enhancer);
-    const modal = document.querySelector('.yp-settings-modal');
+    const modal = /** @type {HTMLDialogElement} */ (document.querySelector('.yp-settings-modal'));
     expect(modal).toBeTruthy();
+    expect(modal.tagName).toBe('DIALOG');
+    expect(modal.open).toBe(true);
 
-    const focusables = Array.from(modal.querySelectorAll('button, input, [tabindex="0"]')).filter(
-      el => el.offsetParent !== null || !el.closest('.hidden')
-    );
-    expect(focusables.length).toBeGreaterThan(1);
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-
-    // Forward Tab from last element wraps to first
-    last.focus();
-    expect(document.activeElement).toBe(last);
-    window.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
-    );
-    expect(document.activeElement).toBe(first);
-
-    // Backward Shift+Tab from first element wraps to last
-    first.focus();
-    expect(document.activeElement).toBe(first);
-    window.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })
-    );
-    expect(document.activeElement).toBe(last);
-
-    // Tab when focus was outside modal redirects to first
-    document.body.focus();
-    window.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
-    );
-    expect(document.activeElement).toBe(first);
-
-    // Close restores focus to trigger button
+    // The browser returns focus to the trigger when the dialog closes.
     window.YouTubePlusSettingsModal.close();
     expect(document.activeElement).toBe(trigger);
   });

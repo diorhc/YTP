@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  *
- * Comprehensive coverage-oriented tests for src/enhanced.js:
+ * Tests for src/enhanced.js:
  * - Return YouTube Dislike integration
  * - Scroll-to-top buttons & delegators (universal, right tabs, playlist panel, music)
  * - Playback quality persistence (IIFE 2)
@@ -11,7 +11,7 @@
 
 const mockLocation = globalThis.mockLocation;
 
-describe('Enhanced Module Comprehensive Coverage', () => {
+describe('Enhanced module', () => {
   let listeners = {};
   let storageMap = {};
   let mockCtx = null;
@@ -71,6 +71,9 @@ describe('Enhanced Module Comprehensive Coverage', () => {
     delete window.YouTubePlusEnhanced;
     delete window.YouTubePlusSettingsStore;
     delete window.YouTubePlusMain;
+    delete window.__ytp_history_wrapped;
+    require('../src/cleanup-manager.js');
+    require('../src/utils.js');
 
     mockLocation({
       hostname: 'www.youtube.com',
@@ -119,6 +122,7 @@ describe('Enhanced Module Comprehensive Coverage', () => {
         $: jest.fn(sel => document.querySelector(sel)),
         $$: jest.fn(sel => Array.from(document.querySelectorAll(sel))),
         byId: jest.fn(id => document.getElementById(id)),
+        getShortsReel: () => document.querySelector('ytd-reel-video-renderer'),
         t: jest.fn(key => key || ''),
         createWithErrorBoundary: _name => fn => fn,
         setSafeHTML: jest.fn((el, html) => {
@@ -130,7 +134,9 @@ describe('Enhanced Module Comprehensive Coverage', () => {
         debounce: jest.fn(fn => Object.assign(fn, { cancel: jest.fn(), destroy: jest.fn() })),
         throttle: jest.fn(fn => fn),
         cleanupManager: mockCleanupManager,
+        onNavigate: globalThis.ytpOnNavigate,
         storage: mockStorage,
+        migrations: global.ytpMigrations,
         StyleManager: mockStyleManager,
         logger: { debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
         SETTINGS_KEY: 'youtube_plus_settings',
@@ -170,10 +176,6 @@ describe('Enhanced Module Comprehensive Coverage', () => {
         onDomReady: jest.fn(cb => {
           if (typeof cb === 'function') cb();
         }),
-        ObserverRegistry: {
-          track: jest.fn(),
-          untrack: jest.fn(),
-        },
       },
     });
 
@@ -291,7 +293,7 @@ describe('Enhanced Module Comprehensive Coverage', () => {
     jest.restoreAllMocks();
   });
 
-  // ─── 1. Return YouTube Dislike (RYD) ───────────────────────────────
+  // 1. Return YouTube Dislike (RYD)
 
   describe('Return YouTube Dislike Helpers', () => {
     test('getVideoIdForDislike extracts from search, pathname, clips, and dom fallbacks', () => {
@@ -392,7 +394,7 @@ describe('Enhanced Module Comprehensive Coverage', () => {
 
       const likeBtn = document.createElement('button');
       likeBtn.setAttribute('aria-label', 'Like this video');
-      document.body.appendChild(likeBtn);
+      document.body.appendChild(document.createElement('ytd-reel-video-renderer')).append(likeBtn);
 
       const btn = window.YouTubePlusEnhanced.getDislikeButton();
       expect(btn).not.toBeNull();
@@ -442,7 +444,7 @@ describe('Enhanced Module Comprehensive Coverage', () => {
     });
   });
 
-  // ─── 2. Top Buttons & Scroll Containers ────────────────────────────
+  // 2. Top Buttons & Scroll Containers
 
   describe('Scroll To Top Buttons', () => {
     test('getUniversalScrollContainer detects scrollable containers across domains', () => {
@@ -572,7 +574,7 @@ describe('Enhanced Module Comprehensive Coverage', () => {
     });
   });
 
-  // ─── 3. Quality Persistence (IIFE 2) ───────────────────────────────
+  // 3. Quality Persistence (IIFE 2)
 
   describe('Playback Quality Persistence (IIFE 2)', () => {
     test('settings update and navigation events re-trigger quality checks', () => {
@@ -651,7 +653,7 @@ describe('Enhanced Module Comprehensive Coverage', () => {
     });
   });
 
-  // ─── 4. YouTube interface styles (IIFE 3) ─────────────────────
+  // 4. YouTube interface styles (IIFE 3)
 
   describe('YouTube interface styles (IIFE 3)', () => {
     test('settings update applies styles through StyleManager', () => {
@@ -663,7 +665,6 @@ describe('Enhanced Module Comprehensive Coverage', () => {
           thumbnailHover: true,
           immersiveSearch: true,
           hideVoiceSearch: true,
-          transparentHeader: true,
           cleanSideGuide: true,
           hideSideGuide: true,
           fixFeedLayout: true,
@@ -707,7 +708,7 @@ describe('Enhanced Module Comprehensive Coverage', () => {
     });
   });
 
-  // ─── 5. Theater Overlay Fixes (IIFE 4) ─────────────────────────────
+  // 5. Theater Overlay Fixes (IIFE 4)
 
   describe('Theater Overlay Runtime Fixes (IIFE 4)', () => {
     test('overlay bootstrap registers mutation coordinator watches', () => {
@@ -737,7 +738,7 @@ describe('Enhanced Module Comprehensive Coverage', () => {
     });
   });
 
-  // ─── 7. Full Lifecycle and Retries Coverage ────────────────────────
+  // 7. Full Lifecycle and Retries Coverage
 
   describe('Full Lifecycle and Retries Coverage', () => {
     test('initReturnDislike initializes dislike observer and cleanup removes all artifacts', async () => {

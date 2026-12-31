@@ -1,0 +1,106 @@
+/* thumbnail--classic $ Full-size thumbnail viewer, Classic */
+/* Classic variant only. StyleManager registers
+ * this bundle together with its base bundle while Classic is active, so the
+ * rules need no variant selector of their own. */
+:root .thumbnail-modal-actions,
+:root .vision-top-pill{
+  display: none;
+}
+:root .thumbnail-modal-wrapper{
+  max-width: 820px;
+  width: fit-content;
+  gap: 0;
+  display: flex;
+  justify-content: center;
+  margin: auto;
+}
+:root .thumbnail-modal-content{
+  width: 100%;
+  max-width: 820px;
+  background: var(--yp-mat-thick-bg);
+  border: 1px solid var(--yp-mat-thick-line);
+  border-radius: var(--yp-r-lg);
+  box-shadow: var(--yp-mat-thick-shadow);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  backdrop-filter: var(--yp-mat-thick-blur);
+  padding: 0;
+}
+:root .thumbnail-classic-header{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+  padding: 0 var(--yp-s-2) 0 var(--yp-s-4);
+  box-sizing: border-box;
+}
+:root .thumbnail-classic-title-group{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+:root .thumbnail-classic-badge{
+  color: var(--yp-text-1);
+  font-size: var(--yp-fs-lg);
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+:root .thumbnail-classic-res-text{
+  font-size: var(--yp-fs-md);
+  font-weight: 400;
+  color: var(--yp-text-2);
+  font-variant-numeric: tabular-nums;
+}
+:root .thumbnail-classic-actions{
+  display: flex;
+  align-items: center;
+  gap: 0;
+  flex-shrink: 0;
+}
+:root .thumbnail-classic-btn{
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--yp-text-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color var(--yp-dur-2) var(--yp-ease), color var(--yp-dur-2) var(--yp-ease);
+}
+:root .thumbnail-classic-btn svg{
+  width: 20px;
+  height: 20px;
+  display: block;
+}
+:root .thumbnail-classic-btn:focus-visible{
+  outline: var(--yp-focus-ring);
+  outline-offset: 2px;
+}
+:root .thumbnail-classic-btn:hover{
+  background: var(--yp-fill-2);
+  color: var(--yp-text-1);
+}
+:root .thumbnail-modal-img{
+  max-width: 820px;
+  width: 100%;
+  height: auto;
+  max-height: 65vh;
+  object-fit: contain;
+  margin: 0 auto;
+  padding: 0;
+  box-sizing: border-box;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  display: block;
+}

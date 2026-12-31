@@ -1,0 +1,146 @@
+/* thumbnail--vision $ Full-size thumbnail viewer, Vision */
+/* Vision variant only. StyleManager registers this bundle together with its
+ * base bundle while Vision is active, so the rules need no variant selector
+ * of their own. */
+:root .thumbnail-modal-overlay::backdrop{
+  background: var(--yp-scrim-soft);
+}
+
+/* ==== Bar: the name and the buttons on one glass ==== */
+:root .thumbnail-modal-wrapper{
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: 14px 0;
+  width: max-content;
+  min-width: min(420px,calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+}
+
+:root .thumbnail-modal-wrapper::before{
+  content: "";
+  grid-area: 1 / 1 / 2 / 3;
+  height: 60px;
+  border-radius: var(--yp-r-bar);
+  background: var(--yp-glass);
+  backdrop-filter: var(--yp-glass-blur);
+  box-shadow: var(--yp-rim),var(--yp-lift);
+}
+
+:root :is(.vision-top-pill,.thumbnail-modal-actions){
+  display: flex;
+  align-items: center;
+  z-index: 1;
+}
+
+:root .vision-top-pill{
+  grid-area: 1 / 1;
+  gap: 10px;
+  min-width: 0;
+  padding-inline: 24px 12px;
+  color: var(--yp-text-1);
+  white-space: nowrap;
+}
+
+:root .vision-top-pill-name{
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+}
+
+:root .vision-top-pill-size{
+  overflow: hidden;
+  color: var(--yp-text-2);
+  direction: ltr;
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+}
+
+:root .thumbnail-modal-actions{
+  grid-area: 1 / 2;
+  gap: 8px;
+  padding-inline: 0 10px;
+}
+
+:root .thumbnail-modal-action-btn{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--yp-fill-2);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+  color: var(--yp-text-1);
+  cursor: pointer;
+  transition: transform var(--yp-dur-2) var(--yp-ease),background-color var(--yp-dur-2) var(--yp-ease);
+}
+
+:root .thumbnail-modal-action-btn:hover{
+  background: var(--yp-fill-3);
+  color: var(--yp-text-1);
+  transform: none;
+}
+
+:root .thumbnail-modal-action-btn:active{
+  transform: scale(.94);
+}
+
+:root .thumbnail-modal-action-btn svg{
+  width: 18px;
+  height: 18px;
+}
+
+:root .thumbnail-modal-download{
+  background: var(--yp-ink);
+  box-shadow: var(--yp-ink-shadow);
+  color: var(--yp-text-on-ink);
+}
+
+:root .thumbnail-modal-download:hover{
+  background: color-mix(in srgb,var(--yp-ink) 88%,transparent);
+  color: var(--yp-text-on-ink);
+}
+
+/* ==== Picture ==== */
+:root .thumbnail-modal-content{
+  grid-area: 2 / 1 / 3 / 3;
+  justify-self: center;
+  max-width: none;
+  max-height: none;
+  padding: 12px;
+  border: none;
+  border-radius: var(--yp-r-window);
+  background: var(--yp-glass);
+  backdrop-filter: var(--yp-glass-blur);
+  box-shadow: var(--yp-rim),var(--yp-lift);
+}
+
+:root .thumbnail-modal-img{
+  max-width: min(800px,calc(100vw - 56px));
+  max-height: calc(100vh - 170px);
+  border-radius: 24px;
+  background: var(--yp-well);
+}
+
+@media(max-width:480px){
+  :root .vision-top-pill{
+    gap: 8px;
+    padding-inline: 20px 6px;
+  }
+
+  :root .vision-top-pill-name{
+    font-size: 15px;
+  }
+
+  :root .vision-top-pill-size{
+    font-size: 13px;
+  }
+
+  :root .thumbnail-modal-actions{
+    gap: 6px;
+  }
+}

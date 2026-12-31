@@ -1,0 +1,12 @@
+/* skeleton $ Placeholder behind thumbnails that are still loading */
+
+/* YouTube leaves a thumbnail empty until its image arrives. Only a state change
+   here; the shimmer lives in motion and needs the Animations switch. */
+yt-thumbnail-view-model:has(img):not(:has(.ytCoreImageLoaded)) {
+  background: #ffffff14;
+}
+
+ytd-ghost-grid-renderer .rich-thumbnail {
+  position: relative;
+  overflow: hidden;
+}

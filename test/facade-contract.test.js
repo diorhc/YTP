@@ -1,5 +1,5 @@
 /**
- * Facade contract tests — single source of truth for the canonical
+ * Facade contract tests — the canonical
  * window.* / unsafeWindow.* surface exposed by every module.
  *
  * Public browser API contract (kept directly in these runtime tests).
@@ -294,11 +294,9 @@ describe('Public facade contract', () => {
     ['YouTubePlusCleanupManager', ''],
     ['YouTubeUtils', ''],
     ['YouTubePlusConfig', ''],
-    ['YouTubePlusScrollManager', ''],
     ['YouTubePlusSettingsStore', ''],
     ['YouTubePlusDesignSystem', ''],
     ['YouTubeSafeDOM', ''],
-    ['YouTubeTrustedTypes', ''],
     ['YouTubePlusDOMCache', ''],
     ['YouTubePlusMutationCoordinator', ''],
     ['YouTubePlusEventDelegation', ''],
@@ -312,8 +310,6 @@ describe('Public facade contract', () => {
     ['YouTubePlusPopoverController', ''],
     ['YouTubePlusSpeedControl', ''],
     ['YouTubePlusScreenshot', ''],
-    ['YouTubePlusPerformance', ''],
-    ['YouTubePerformance', ''],
     ['YouTubePlusBasic', ''],
     ['YouTubePlus', ''],
     ['YouTubePlusDebug', ''],
@@ -327,14 +323,12 @@ describe('Public facade contract', () => {
     ['YouTubePlusAdBlocker', ''],
     ['YouTubePlusPip', ''],
     ['YouTubePlusTimecode', 'watch'],
-    ['YouTubePlusPlaylistSearch', ''],
     ['YouTubePlusThumbnail', ''],
     ['YouTubePlusShorts', ''],
     ['YouTubePlusStats', 'settings-modal-opened'],
     ['YouTubeStats', 'settings-modal-opened'],
     ['YouTubePlusComment', ''],
     ['YouTubePlusReport', ''],
-    ['YouTubePlusUpdate', ''],
     ['YouTubePlusEndscreen', ''],
     ['YouTubePlusPlayall', ''],
     ['YouTubePlusTimeLoop', ''],

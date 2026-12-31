@@ -1,0 +1,113 @@
+/* popups $ Glass material on YouTube's own menus, dialogs and toasts */
+
+/* The page and the live chat document both load this file. Solid keeps
+   YouTube's opaque surfaces, so every rule here is for Glass only. */
+html[data-yp-style="glass"] tp-yt-iron-dropdown :is(
+  ytd-menu-popup-renderer,
+  ytd-multi-page-menu-renderer,
+  yt-sheet-view-model,
+  ytmusic-menu-popup-renderer,
+  ytmusic-multi-page-menu-renderer
+),
+html[data-yp-style="glass"] yt-dropdown-menu tp-yt-paper-listbox.dropdown-content {
+  background: var(--yp-mat-bg);
+  backdrop-filter: var(--yp-mat-blur);
+  /* The rim is an inset shadow: YouTube resets `outline` on its menus. */
+  box-shadow: inset 0 0 0 1px var(--yp-mat-line), var(--yp-mat-shadow);
+}
+
+/* Fills YouTube paints on the inner layers would hide the material. */
+html[data-yp-style="glass"] tp-yt-iron-dropdown :is(
+  yt-contextual-sheet-layout,
+  ytd-simple-menu-header-renderer,
+  ytmusic-menu-popup-renderer #items
+) {
+  background: transparent;
+}
+
+/* Dialogs. The blur sits on a layer behind the content: on the dialog itself
+   it would become the containing block of the fixed menus opened inside. */
+html[data-yp-style="glass"] tp-yt-paper-dialog {
+  background: var(--yp-mat-thick-bg);
+  box-shadow: inset 0 0 0 1px var(--yp-mat-thick-line), var(--yp-mat-thick-shadow);
+}
+
+html[data-yp-style="glass"] tp-yt-paper-dialog::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  backdrop-filter: var(--yp-mat-thick-blur);
+  pointer-events: none;
+}
+
+html[data-yp-style="glass"] tp-yt-paper-dialog :is(
+  .ytSpecDialogLayoutHost,
+  ytd-flow-root-renderer,
+  ytd-flow-step-renderer,
+  ytmusic-add-to-playlist-renderer,
+  #content.ytd-engagement-panel-section-list-renderer,
+  #header.ytd-engagement-panel-title-header-renderer
+) {
+  background: transparent;
+}
+
+/* Comments and description beside a short. */
+html[data-yp-style="glass"] ytd-shorts #anchored-panel > ytd-engagement-panel-section-list-renderer {
+  background: var(--yp-mat-bg);
+  backdrop-filter: var(--yp-mat-blur);
+  box-shadow: inset 0 0 0 1px var(--yp-mat-line);
+}
+
+html[data-yp-style="glass"] ytd-shorts #anchored-panel :is(
+  #content.ytd-engagement-panel-section-list-renderer,
+  #header.ytd-engagement-panel-title-header-renderer
+) {
+  background: transparent;
+}
+
+html[data-yp-style="glass"] ytd-miniplayer .ytdMiniplayerComponentContent {
+  background: var(--yp-mat-bg);
+  backdrop-filter: var(--yp-mat-blur);
+}
+
+html[data-yp-style="glass"] ytd-miniplayer .ytdMiniplayerInfoBarHost {
+  background: transparent;
+}
+
+/* YouTube inverts toasts against the theme; on glass they follow it. */
+html[data-yp-style="glass"] :is(tp-yt-paper-toast, .snackbarViewModelHost) {
+  background: var(--yp-mat-bg);
+  backdrop-filter: var(--yp-mat-blur);
+  box-shadow: inset 0 0 0 1px var(--yp-mat-line), var(--yp-mat-shadow);
+  color: var(--yp-text-1);
+}
+
+html[data-yp-style="glass"] :is(tp-yt-paper-toast, .snackbarViewModelHost) :is(
+  #text,
+  #sub-text,
+  .snackbarViewModelTitle,
+  .snackbarViewModelSubtext,
+  .ytAttributedStringHost
+) {
+  color: var(--yp-text-1);
+}
+
+html[data-yp-style="glass"] :is(tp-yt-paper-toast, .snackbarViewModelHost) button {
+  color: var(--yp-info);
+}
+
+html[data-yp-style="glass"] tp-yt-paper-tooltip #tooltip.tp-yt-paper-tooltip {
+  background: var(--yp-mat-bg);
+  backdrop-filter: var(--yp-mat-thin-blur);
+  box-shadow: inset 0 0 0 1px var(--yp-mat-thin-line);
+  color: var(--yp-text-1);
+}
+
+/* YouTube's own offers in the corner of the page. */
+html[data-yp-style="glass"] yt-mealbar-promo-renderer {
+  background: var(--yp-mat-bg);
+  backdrop-filter: var(--yp-mat-blur);
+  box-shadow: inset 0 0 0 1px var(--yp-mat-line), var(--yp-mat-shadow);
+}

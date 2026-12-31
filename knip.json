@@ -1,4 +1,17 @@
 {
   "$schema": "https://unpkg.com/knip@latest/schema.json",
-  "project": ["src/**/*.js", "scripts/**/*.js", "test/**/*.js"]
+  "jest": true,
+  "entry": [
+    "test/jsdom-environment.js"
+  ],
+  "project": [
+    "scripts/**/*.js",
+    "test/**/*.js"
+  ],
+  "rules": {
+    "files": "error",
+    "dependencies": "error",
+    "unlisted": "error",
+    "exports": "error"
+  }
 }

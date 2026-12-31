@@ -1,0 +1,300 @@
+/* timecode--vision $ Timecode panel, Vision */
+/* Vision variant only. StyleManager registers this bundle together with its
+ * base bundle while Vision is active, so the rules need no variant selector
+ * of their own. */
+/* ==== One glass over the column ==== */
+:root #timecode-panel,
+:root #timecode-panel.auto-tracking{
+  /* The "Copied" button sets this as its background, under the usual text. */
+  --yp-success: #34c759;
+  top: 72px;
+  width: 360px;
+  max-width: calc(100vw - 40px);
+  max-height: min(70vh,640px);
+  border: none;
+  border-radius: var(--yp-r-panel);
+  background: var(--yp-glass);
+  backdrop-filter: var(--yp-glass-blur);
+  box-shadow: var(--yp-rim),var(--yp-lift-near);
+}
+
+:root[dark] #timecode-panel{
+  --yp-success: #1f7a35;
+}
+
+/* ==== Header ==== */
+:root #timecode-header{
+  flex: none;
+  gap: 8px;
+  height: 58px;
+  padding: 0;
+  padding-inline: 22px 10px;
+  border: none;
+  background: none;
+  box-sizing: border-box;
+}
+
+:root #timecode-title{
+  flex: 1;
+  min-width: 0;
+  gap: 10px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+}
+
+:root #timecode-tracking-indicator{
+  display: none;
+}
+
+:root #timecode-current-time{
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-well);
+  box-shadow: var(--yp-well-edge);
+  color: var(--yp-text-1);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+:root #timecode-current-time:empty{
+  display: none;
+}
+
+:root #timecode-header-controls{
+  gap: 8px;
+}
+
+:root :is(#timecode-reload,#timecode-close){
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--yp-fill-2);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+}
+
+:root :is(#timecode-reload,#timecode-close):hover{
+  background: var(--yp-fill-3);
+}
+
+:root #timecode-header-controls svg{
+  width: 18px;
+  height: 18px;
+}
+
+/* ==== Rows ==== */
+:root #timecode-list{
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  padding: 0 10px 10px;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to top,transparent,black 16px);
+}
+
+:root .timecode-item{
+  height: 44px;
+  margin: 0 0 4px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--yp-r-row);
+  box-sizing: border-box;
+}
+
+:root .timecode-item:last-child{
+  margin-bottom: 0;
+}
+
+:root .timecode-item:hover{
+  background: var(--yp-fill-2);
+  transform: none;
+}
+
+:root .timecode-item:is(.active,.editing){
+  background: var(--yp-tile-hover);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+}
+
+:root .timecode-item .timecode-time,
+:root .timecode-item.has-chapter .timecode-time{
+  min-width: 52px;
+  margin: 0;
+  margin-inline-end: 8px;
+  color: var(--yp-text-2);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+:root .timecode-item.active .timecode-time{
+  color: var(--yp-text-1);
+}
+
+:root .timecode-label{
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+:root .timecode-item.active .timecode-label{
+  font-weight: 600;
+}
+
+/* How far the chapter has played: on the lower edge and cut by the rounding,
+   like the thin Like ratio line. */
+@property --yp-cue-share{
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
+:root .timecode-progress{
+  --yp-cue-share: calc(var(--p,0) * 100%);
+  --yp-cue-from: to right;
+  display: none;
+  inset: 0;
+  width: auto;
+  height: auto;
+  border-radius: inherit;
+  background: linear-gradient(var(--yp-cue-from),var(--yp-ink) var(--yp-cue-share),var(--yp-fill-3) var(--yp-cue-share)) center bottom / calc(100% - 20px) 2px no-repeat;
+  opacity: 1;
+  pointer-events: none;
+  transform: none;
+  transition: --yp-cue-share var(--yp-dur-4) var(--yp-ease);
+}
+
+:root[dir="rtl"] .timecode-progress{
+  --yp-cue-from: to left;
+}
+
+:root .timecode-item.active .timecode-progress{
+  display: block;
+}
+
+:root .timecode-actions{
+  right: auto;
+  inset-inline-end: 8px;
+  gap: 6px;
+  padding: 0;
+  background: none;
+}
+/* The buttons take the end of the row; the name stops before them. */
+:root .timecode-item:is(:hover,:focus-within,.editing) .timecode-actions{
+  opacity: 1;
+}
+
+:root .timecode-item:is(:hover,:focus-within,.editing):has(.timecode-actions){
+  padding-inline-end: 78px;
+}
+
+:root .timecode-action{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--yp-fill-2);
+  color: var(--yp-text-1);
+}
+
+:root .timecode-action:is(.edit,.delete):hover{
+  background: var(--yp-fill-3);
+  color: var(--yp-text-1);
+}
+
+/* ==== Nothing yet ==== */
+:root #timecode-empty{
+  padding: 26px 24px 30px;
+  color: var(--yp-text-1);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+:root #timecode-empty .timecode-empty-hint{
+  margin-top: 6px;
+  color: var(--yp-text-2);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* ==== Form: takes the place of the buttons ==== */
+:root #timecode-form{
+  flex: none;
+  padding: 12px;
+  border: none;
+}
+
+:root #timecode-form.visible{
+  display: grid;
+  grid-template-columns: 96px minmax(0,1fr);
+  gap: 10px 8px;
+}
+
+:root #timecode-form.visible+#timecode-actions{
+  display: none;
+}
+
+:root #timecode-form input{
+  height: 40px;
+  margin: 0;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--yp-r-field);
+  background: var(--yp-well);
+  box-shadow: var(--yp-well-edge);
+  font-family: inherit;
+  font-size: 14px;
+  box-sizing: border-box;
+}
+
+:root #timecode-form-time{
+  font-variant-numeric: tabular-nums;
+}
+
+:root #timecode-form-buttons{
+  grid-column: 1 / -1;
+}
+
+/* ==== Buttons ==== */
+:root #timecode-actions{
+  flex: none;
+  padding: 12px;
+  border: none;
+  background: none;
+}
+
+:root :is(#timecode-actions,#timecode-form-buttons) button{
+  flex: 1 1 0;
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px;
+  overflow: hidden;
+  border-radius: var(--yp-r-pill);
+  background: var(--yp-fill-2);
+  box-shadow: inset 0 0 0 1px var(--yp-tile-line);
+  color: var(--yp-text-1);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root :is(#timecode-actions,#timecode-form-buttons) button:hover{
+  background: var(--yp-fill-3);
+}
+
+:root :is(#timecode-actions #timecode-track-toggle.active,#timecode-form-buttons #timecode-form-save){
+  background: var(--yp-ink);
+  box-shadow: var(--yp-ink-shadow);
+  color: var(--yp-text-on-ink);
+}
+
+:root :is(#timecode-actions #timecode-track-toggle.active,#timecode-form-buttons #timecode-form-save):hover{
+  background: color-mix(in srgb,var(--yp-ink) 88%,transparent);
+}

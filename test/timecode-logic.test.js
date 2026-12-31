@@ -31,6 +31,7 @@ describe('Timecode branches (real utils, manual panel wiring)', () => {
   const makeCtx = () => {
     const listeners = [];
     const scopeDisposers = [];
+    const hotkeyContext = globalThis.ytpMakeHotkeyContext();
     const scope = {
       own: jest.fn(),
       listen: (target, type, fn, opts) => {
@@ -51,8 +52,17 @@ describe('Timecode branches (real utils, manual panel wiring)', () => {
           target.addEventListener(type, fn, opts);
           return () => target.removeEventListener(type, fn, opts);
         },
+        onNavigate: (fn, opts) => {
+          const phase = opts?.phase || 'finish';
+          const handler = event => {
+            if (phase === 'all' || event?.detail?.phase === phase) fn(event?.detail);
+          };
+          window.addEventListener('yp-navigate', handler);
+          return () => window.removeEventListener('yp-navigate', handler);
+        },
         scope: () => scope,
         style: jest.fn(),
+        hotkey: hotkeyContext.hotkey,
         timeout: (fn, ms) => {
           const id = setTimeout(fn, ms);
           return () => clearTimeout(id);
@@ -85,6 +95,7 @@ describe('Timecode branches (real utils, manual panel wiring)', () => {
     require('../src/utils.js');
     require('../src/safe-dom.js');
     require('../src/settings-store.js');
+    require('../src/migrations.js');
     window.YouTubeUtils.NotificationManager = { show: jest.fn() };
     window.YouTubeUtils.confirmDialog = jest.fn(() => Promise.resolve(true));
     if (withoutRetryScheduler) delete window.YouTubeUtils.createRetryScheduler;
@@ -398,6 +409,67 @@ describe('Timecode branches (real utils, manual panel wiring)', () => {
       await flush();
       expect(panel.style.left).toBe('');
     });
+
+    test('the panel aligns to the tabview column width and right edge', () => {
+      const panel = api.createTimecodePanel();
+      const previousWidth = window.innerWidth;
+      try {
+        window.innerWidth = 1000;
+        const secondary = document.createElement('div');
+        secondary.id = 'secondary';
+        secondary.getBoundingClientRect = () => ({
+          left: 200,
+          top: 0,
+          width: 400,
+          height: 500,
+          right: 600,
+          bottom: 500,
+        });
+        document.body.appendChild(secondary);
+
+        hooks.alignPanelToSecondary(panel);
+        expect(panel.style.width).toBe('400px');
+        expect(panel.style.right).toBe('400px');
+        expect(panel.style.left).toBe('auto');
+        expect(panel.style.boxSizing).toBe('border-box');
+        secondary.remove();
+      } finally {
+        window.innerWidth = previousWidth;
+      }
+    });
+
+    test('alignment is skipped without a panel, on narrow viewports or with a tiny column', () => {
+      const panel = api.createTimecodePanel();
+      const previousWidth = window.innerWidth;
+      try {
+        expect(() => hooks.alignPanelToSecondary(null)).not.toThrow();
+
+        window.innerWidth = 500;
+        hooks.alignPanelToSecondary(panel);
+        expect(panel.style.width).toBe('');
+
+        window.innerWidth = 1200;
+        hooks.alignPanelToSecondary(panel);
+        expect(panel.style.width).toBe('');
+
+        const secondary = document.createElement('div');
+        secondary.id = 'secondary';
+        secondary.getBoundingClientRect = () => ({
+          left: 0,
+          top: 0,
+          width: 100,
+          height: 50,
+          right: 100,
+          bottom: 50,
+        });
+        document.body.appendChild(secondary);
+        hooks.alignPanelToSecondary(panel);
+        expect(panel.style.width).toBe('');
+        secondary.remove();
+      } finally {
+        window.innerWidth = previousWidth;
+      }
+    });
   });
 
   describe('timecode line extraction', () => {
@@ -429,6 +501,35 @@ describe('Timecode branches (real utils, manual panel wiring)', () => {
     test('a label that is only a bullet number collapses to empty', () => {
       const result = hooks.extractTimecodes('00:10 3.');
       expect(result).toEqual([{ time: 10, label: '', originalText: '00:10' }]);
+    });
+
+    test('the dash or colon between a time and its name is not part of the name', () => {
+      const text = [
+        '0:00 - Introduction',
+        '1:07 – Series preview',
+        '2:42 : What are neurons?',
+        '3:35-Layers',
+        '5:31 - 6:10 Why layers?',
+        '8:38 Edge - detection',
+      ].join('\n');
+      expect(hooks.extractTimecodes(text).map(tc => tc.label)).toEqual([
+        'Introduction',
+        'Series preview',
+        'What are neurons?',
+        'Layers',
+        'Why layers?',
+        'Edge - detection',
+      ]);
+    });
+
+    test('a list saved with the dash is shown without it, a minus stays', () => {
+      const panel = api.createTimecodePanel();
+      hooks.updateTimecodePanel([
+        { time: 0, label: '- Introduction' },
+        { time: 67, label: '-5 degrees outside' },
+      ]);
+      const names = [...panel.querySelectorAll('.timecode-label')].map(el => el.textContent);
+      expect(names).toEqual(['Introduction', '-5 degrees outside']);
     });
 
     test('a leading token that is not a valid time is skipped', () => {
@@ -647,6 +748,16 @@ describe('Timecode branches (real utils, manual panel wiring)', () => {
 
       const chapters = hooks.getYouTubeChapters();
       expect(chapters).toEqual([{ time: 150, label: 'Second', isChapter: true }]);
+    });
+
+    test("the hidden second copy of YouTube's title and time stays out of the label", () => {
+      const chapter = document.createElement('ytd-macro-markers-list-item-renderer');
+      chapter.innerHTML =
+        '<a><div id="details"><h3 class="macro-markers">Intro</h3>' +
+        '<h3 class="problem-walkthroughs" hidden>Intro</h3><div id="time">0:00</div></div></a>';
+      document.body.appendChild(chapter);
+
+      expect(hooks.getYouTubeChapters()).toEqual([{ time: 0, label: 'Intro', isChapter: true }]);
     });
 
     test('a chapter without any time element is skipped', () => {
@@ -1226,7 +1337,8 @@ describe('Timecode branches (real utils, manual panel wiring)', () => {
 
     test('a row without a label is stored with an empty one', () => {
       hooks.saveTimecodesToStorage([{ time: 10 }]);
-      expect(localStorage.getItem(`yt_tc_${VIDEO_ID}`)).toBe('[{"t":10,"l":""}]');
+      const stored = JSON.parse(localStorage.getItem('ytp_timecodes_v1') || '{}');
+      expect(stored.videos[VIDEO_ID].items).toEqual([{ t: 10, l: '' }]);
       expect(hooks.loadTimecodesFromStorage()).toEqual([
         { time: 10, label: '', isChapter: undefined, isUserAdded: undefined },
       ]);
@@ -1371,7 +1483,7 @@ describe('Timecode branches (real utils, manual panel wiring)', () => {
 
       const rows = items();
       expect(rows[0].classList.contains('active')).toBe(true);
-      expect(rows[0].querySelector('.timecode-progress').style.width).toBe('50%');
+      expect(rows[0].querySelector('.timecode-progress').style.getPropertyValue('--p')).toBe('0.5');
       expect(panel.querySelector('#timecode-current-time').textContent).toBe('0:20');
 
       // Playing past the last row leaves the highlight where it is.
@@ -1381,7 +1493,7 @@ describe('Timecode branches (real utils, manual panel wiring)', () => {
       // highlight moves to the last reached row.
       expect(rows[1].classList.contains('active')).toBe(true);
       expect(rows[0].classList.contains('active')).toBe(false);
-      expect(rows[0].querySelector('.timecode-progress').style.width).toBe('50%');
+      expect(rows[0].querySelector('.timecode-progress').style.getPropertyValue('--p')).toBe('0.5');
     });
 
     test('rows without a usable time are skipped', () => {
@@ -1638,9 +1750,10 @@ describe('Timecode branches (real utils, manual panel wiring)', () => {
       panel.classList.remove('hidden');
 
       const spy = jest.spyOn(window.YouTubeUtils, 'getVideoIdFromLocation');
-      // The navigation reaction reads the id twice (itself, then the saved
-      // rows); only the scheduled detection that follows fails.
+      // The navigation event carries the id, the reaction reads it, then the
+      // saved rows; only the scheduled detection that follows fails.
       spy
+        .mockImplementationOnce(() => 'vid4')
         .mockImplementationOnce(() => 'vid4')
         .mockImplementationOnce(() => 'vid4')
         .mockImplementation(() => {
@@ -1716,7 +1829,7 @@ describe('Timecode branches (real utils, manual panel wiring)', () => {
       hooks.start(ctx);
       api.createTimecodePanel();
 
-      expect(ctx.style).toHaveBeenCalledWith('timecode-panel-styles', '#timecode-panel{}');
+      expect(ctx.style).toHaveBeenCalledWith('timecode', '#timecode-panel{}');
     });
 
     test('styles are registered empty when no design system is present', () => {
@@ -1725,7 +1838,7 @@ describe('Timecode branches (real utils, manual panel wiring)', () => {
       hooks.start(ctx);
       api.createTimecodePanel();
 
-      expect(ctx.style).toHaveBeenCalledWith('timecode-panel-styles', '');
+      expect(ctx.style).toHaveBeenCalledWith('timecode', '');
     });
   });
 });

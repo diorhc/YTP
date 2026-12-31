@@ -1,19 +1,7 @@
-/**
- * Settings Modal: builds the YouTube+ settings dialog.
- *
- * Owns modal construction (sidebar, topbar, panel, listeners) and the
- * open/restore lifecycle (submenu states, active section restore).
- * The enhancer keeps thin delegators only.
- */
+/** Builds and opens the settings dialog and restores its last section. */
 (function () {
-  const logS = (/** @type {unknown} */ _err, /** @type {string|undefined} */ _label = undefined) =>
-    window.YouTubeUtils?.logSuppressed?.(_err, _label || 'SettingsModal');
-  /**
-   * Coerce any thrown value into a real Error instance.
-   * @param {unknown} e
-   * @returns {Error}
-   */
-  const ensureErrorObject_ = e => (e instanceof Error ? e : new Error(String(e)));
+  const logS = window.YouTubePlusMakeLogS('SettingsModal');
+  const escapeHTML = window.YouTubeSafeDOM.escapeHTML;
 
   /**
    * Factory: create a storage read/write pair with unified error handling.
@@ -25,24 +13,9 @@
    */
   function createLocalStorageFlag_(key) {
     return {
-      read: () => {
-        // Storage may be disabled or unreadable.
-        try {
-          return window.YouTubeUtils?.storage?.getItem(key) || '';
-        } catch (_e) {
-          logS(_e);
-          return '';
-        }
-      },
+      read: () => window.YouTubeUtils?.storage?.getItem(key) || '',
       write: value => {
-        try {
-          window.YouTubeUtils?.storage?.setItem(key, value);
-        } catch (_e) {
-          logS(_e);
-          window.YouTubePlusErrorBoundary?.logError?.(ensureErrorObject_(_e), {
-            module: 'SettingsModal',
-          });
-        }
+        window.YouTubeUtils?.storage?.setItem(key, value);
       },
     };
   }
@@ -127,8 +100,6 @@
         return `.enhanced-submenu[data-submenu="${key}"]`;
       case 'screenshot':
         return `.screenshot-submenu[data-submenu="${key}"]`;
-      case 'performance-mode':
-        return `.performance-mode-submenu[data-submenu="${key}"]`;
       default:
         // The toggle button carries the same data-submenu and precedes the
         // submenu in the DOM, so a bare attribute selector matches the button
@@ -152,7 +123,10 @@
     );
   };
 
-  const t = (/** @type {string} */ key) => window.YouTubeUtils?.t?.(key) || key;
+  const t = (
+    /** @type {string} */ key,
+    /** @type {Record<string, string | number> | undefined} */ params = undefined
+  ) => window.YouTubeUtils?.t?.(key, params) || key;
 
   /** Safe HTML assignment routed through the sanitizer. @param {HTMLElement} el @param {string} html */
   const setSafeHTML = (el, html) => {
@@ -183,7 +157,7 @@
   // ONE lifecycle session for the modal. Every close path (re-open,
   // Escape, close button, backdrop, external API) completes THIS
   // session, never a raw modal.remove() that bypasses the disposal.
-  /** @type {{ modal: HTMLElement, close: () => void, focusTimer: ReturnType<typeof setTimeout> | null, activationTimer: ReturnType<typeof setTimeout> | null, isDisposed: () => boolean } | null} */
+  /** @type {{ modal: HTMLElement, close: () => void, focusTimer: ReturnType<typeof setTimeout> | null, warmTimer: ReturnType<typeof setTimeout> | null, activationTimer: ReturnType<typeof setTimeout> | null, isDisposed: () => boolean } | null} */
   let activeModalSession = null;
 
   /**
@@ -199,113 +173,17 @@
     return true;
   }
 
-  /** Announce that the settings modal has left the DOM. */
+  /**
+   * Announce that the settings modal is closing. Subscribers run before the
+   * dialog subtree is released, so an owner can move a long-lived element out
+   * of the dialog (and keep its listeners) instead of losing it on removal.
+   */
   function dispatchModalClosedEvent_() {
     document.dispatchEvent(
       new CustomEvent('youtube-plus-settings-modal-closed', {
         bubbles: true,
       })
     );
-  }
-
-  /**
-   * Restore focus to the element that triggered the modal.
-   * @param {HTMLElement|null} element
-   */
-  function restoreFocusToElement_(element) {
-    if (element && typeof element.focus === 'function' && element.isConnected) {
-      element.focus();
-    }
-  }
-
-  /**
-   * Check if element belongs to the non-active variant surface (Classic vs Vision).
-   * @param {HTMLElement} el
-   * @returns {boolean}
-   */
-  function isCrossThemeElement_(el) {
-    const isClassic = document.documentElement.getAttribute('data-yp-variant') === 'classic';
-    const selector = isClassic
-      ? '.yp-settings-topbar, .yp-settings-side-actions, .yp-topbar-save'
-      : '.yp-settings-classic-sidebar-footer, .yp-settings-classic-close, .yp-classic-save';
-    return Boolean(el.closest(selector));
-  }
-
-  /**
-   * Check if element or any ancestor inside the modal is hidden via CSS computed style.
-   * @param {HTMLElement} el
-   * @param {HTMLElement} modal
-   * @returns {boolean}
-   */
-  function hasHiddenAncestor_(el, modal) {
-    if (!window.getComputedStyle) return false;
-    /** @type {HTMLElement | null} */
-    let cur = el;
-    while (cur && cur !== modal) {
-      const s = window.getComputedStyle(cur);
-      if (s && (s.display === 'none' || s.visibility === 'hidden')) {
-        return true;
-      }
-      cur = cur.parentElement;
-    }
-    return false;
-  }
-
-  /**
-   * Check whether an element is truly visible and focusable inside the modal.
-   * @param {HTMLElement} el
-   * @param {HTMLElement} modal
-   * @returns {boolean}
-   */
-  function isElementFocusableInModal_(el, modal) {
-    if (!(el instanceof HTMLElement) || el.tabIndex < 0) return false;
-    if (el.hasAttribute('disabled') || el.getAttribute('aria-hidden') === 'true') return false;
-    if (el.closest('.hidden, [hidden], [inert], [aria-hidden="true"]')) return false;
-    if (isCrossThemeElement_(el)) return false;
-    return !hasHiddenAncestor_(el, modal);
-  }
-
-  /**
-   * Return list of currently focusable, visible elements within modal.
-   * @param {HTMLElement} modal
-   * @returns {HTMLElement[]}
-   */
-  function getModalFocusableElements_(modal) {
-    if (!modal.isConnected) return [];
-    const selector =
-      'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-    const nodes = Array.from(modal.querySelectorAll(selector));
-    return /** @type {HTMLElement[]} */ (
-      nodes.filter(el => isElementFocusableInModal_(/** @type {HTMLElement} */ (el), modal))
-    );
-  }
-
-  /**
-   * Focus containment handler for Tab key inside the modal dialog.
-   * @param {KeyboardEvent} e
-   * @param {HTMLElement} modal
-   */
-  function handleModalFocusContainment_(e, modal) {
-    const focusable = getModalFocusableElements_(modal);
-    if (focusable.length === 0) {
-      e.preventDefault();
-      return;
-    }
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    const active = document.activeElement;
-
-    if (e.shiftKey) {
-      if (active === first || active === modal || !modal.contains(active)) {
-        e.preventDefault();
-        last.focus();
-      }
-    } else {
-      if (active === last || !modal.contains(active)) {
-        e.preventDefault();
-        first.focus();
-      }
-    }
   }
 
   /**
@@ -339,44 +217,65 @@
    * @param {HTMLElement|null} previousActiveElement
    * @param {(() => void)|null} [i18nRefreshHandler=null] Invoked once when
    *   translations become ready, so an already-open modal never keeps raw keys.
+   * @param {Array<() => void>|null} [extraDisposers=null] Surface handlers to
+   *   release with the modal (e.g. the section-rail hover highlight).
    * @returns {() => void} closeModal function
    */
-  function setupModalDismissal_(modal, previousActiveElement, i18nRefreshHandler = null) {
+  function setupModalDismissal_(
+    modal,
+    previousActiveElement,
+    i18nRefreshHandler = null,
+    extraDisposers = null
+  ) {
+    void previousActiveElement;
     let isClosed = false;
     /** @type {Array<symbol | (() => void)>} */
     const cleanupDisposers = [];
-    /** @type {{ modal: HTMLElement, close: () => void, focusTimer: ReturnType<typeof setTimeout> | null, activationTimer: ReturnType<typeof setTimeout> | null, isDisposed: () => boolean }} */
+    /** @type {{ modal: HTMLElement, close: () => void, focusTimer: ReturnType<typeof setTimeout> | null, warmTimer: ReturnType<typeof setTimeout> | null, activationTimer: ReturnType<typeof setTimeout> | null, isDisposed: () => boolean }} */
     const session = {
       modal,
       close: () => {},
       focusTimer: null,
+      warmTimer: null,
       activationTimer: null,
       isDisposed: () => isClosed,
     };
 
-    /** @param {Event} e */
-    const keydownHandler = e => {
-      if (!(e instanceof KeyboardEvent)) return;
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        closeModal();
-      } else if (e.key === 'Tab') {
-        handleModalFocusContainment_(e, modal);
-      }
+    // Fields save on change and blur. Leaving the field while the listeners
+    // still run saves an edit that Escape or a navigation would cut short.
+    const commitFocusedField = () => {
+      const field = document.activeElement;
+      if (field instanceof HTMLInputElement && modal.contains(field)) field.blur();
     };
 
     /** Idempotent single dispose for this modal instance. */
     const closeModal = () => {
       if (isClosed) return;
+      commitFocusedField();
       isClosed = true;
+      // The dialog may stay on screen for its exit animation. It is already
+      // torn down, so it takes no more input.
+      modal.inert = true;
       session.focusTimer = clearModalTimer_(session.focusTimer);
+      session.warmTimer = clearModalTimer_(session.warmTimer);
       session.activationTimer = clearModalTimer_(session.activationTimer);
-      cleanupModalDisposers_(cleanupDisposers, modal);
       if (activeModalSession === session) activeModalSession = null;
+      // Announce first: owners of long-lived children move them out of the
+      // dialog while their listeners are still registered. The subtree
+      // sweep that follows then only sees what is actually going away.
       dispatchModalClosedEvent_();
-      modal.remove();
-      restoreFocusToElement_(previousActiveElement);
+      cleanupModalDisposers_(cleanupDisposers, modal);
+      extraDisposers?.forEach(/** @param {() => void} fn */ fn => fn());
+      const dialog = /** @type {HTMLDialogElement} */ (modal);
+      const remove = () => {
+        if (dialog.open) dialog.close();
+        modal.remove();
+      };
+      // Animated only while the motion layer runs; with the feature off
+      // this removes in the same turn.
+      if (window.YouTubePlusMotion?.live?.())
+        void window.YouTubePlusMotion.exit(modal, 'modal', remove);
+      else remove();
     };
     session.close = closeModal;
     activeModalSession = session;
@@ -395,9 +294,21 @@
       }
     };
 
-    addDismissalListener(window, 'keydown', keydownHandler);
-    addDismissalListener(window, 'yt-navigate-start', closeModal);
-    addDismissalListener(window, 'popstate', closeModal);
+    // Escape, backdrop clicks, inertness and focus return are native <dialog>
+    // behaviour; only app-level dismissals are wired here.
+    // Escape leaves the way the close button does: only Chromium can keep a
+    // natively closed dialog on screen for its exit.
+    addDismissalListener(modal, 'cancel', event => {
+      commitFocusedField();
+      // A file input inside the dialog fires a bubbling `cancel` of its own.
+      if (event.target !== modal || !window.YouTubePlusMotion?.live?.()) return;
+      event.preventDefault();
+      closeModal();
+    });
+    // A native close still has to run the session teardown.
+    addDismissalListener(modal, 'close', () => closeModal());
+    // Any navigation phase dismisses the dialog; 'yp-navigate' covers both.
+    addDismissalListener(window, 'yp-navigate', () => closeModal());
     // While translations are still loading, re-render the modal once they
     // become ready so an already-open dialog never keeps raw keys. The
     // listener is detached when the modal closes.
@@ -595,8 +506,13 @@
       const currentlyHidden =
         computedDisplay === 'none' || submenuEl.hidden || submenuEl.classList.contains('is-hidden');
       const nextHidden = !currentlyHidden;
-      submenuEl.style.display = nextHidden ? 'none' : '';
-      submenuEl.classList.toggle('is-hidden', nextHidden);
+      const reveal = () => {
+        submenuEl.style.display = nextHidden ? 'none' : '';
+        submenuEl.classList.toggle('is-hidden', nextHidden);
+      };
+      const box = submenuEl.parentElement;
+      if (box && window.YouTubePlusMotion) window.YouTubePlusMotion.height(box, reveal);
+      else reveal();
       submenuToggleBtn.setAttribute('aria-expanded', nextHidden ? 'false' : 'true');
 
       // Persist submenu expanded state to modal UI-state store
@@ -608,6 +524,103 @@
       YouTubePlusLogger?.warn?.('SettingsModal', 'Submenu toggle error', e);
     }
     return true;
+  }
+
+  /**
+   * Mirror the music switch onto its submenu card. The main music toggle owns
+   * the submenu's enabled state, so the card follows only that key.
+   * @param {HTMLElement} target - Checkbox element
+   * @param {string} setting - Setting key
+   */
+  function syncMusicSubmenuVisibility_(target, setting) {
+    if (setting !== 'enableMusic') return;
+    const enabled = /** @type {HTMLInputElement} */ (target).checked;
+    const root = target.closest('.yp-settings-section') || target.closest('.yp-settings-panel');
+    if (!(root instanceof HTMLElement)) return;
+    const submenu = root.querySelector('.music-submenu[data-submenu="music"]');
+    if (submenu instanceof HTMLElement) submenu.style.display = enabled ? 'block' : 'none';
+    const toggleBtn = root.querySelector('.yp-submenu-toggle[data-submenu="music"]');
+    if (toggleBtn instanceof HTMLElement) {
+      if (enabled) {
+        toggleBtn.removeAttribute('disabled');
+        toggleBtn.style.display = 'inline-flex';
+      } else {
+        toggleBtn.setAttribute('disabled', '');
+        toggleBtn.style.display = 'none';
+      }
+      toggleBtn.setAttribute('aria-expanded', enabled ? 'true' : 'false');
+    }
+  }
+
+  /**
+   * Default the side-videos column count so enabling the toggle has an effect.
+   * @param {HTMLElement} modal
+   * @param {HTMLElement} target
+   * @param {string} setting
+   * @param {YouTubePlusModalHandlers} handlers
+   * @param {object} settings
+   */
+  function ensureSideVideosColumnsDefault_(modal, target, setting, handlers, settings) {
+    if (setting !== 'styles.sideVideosColumnsEnabled') return;
+    if (!(/** @type {HTMLInputElement} */ (target).checked)) return;
+    const current = Number(
+      /** @type {{styles?: {sideVideosColumns?: unknown}}} */ (settings)?.styles?.sideVideosColumns
+    );
+    if (Number.isFinite(current) && current > 0) return;
+    handlers.setSettingByPath(settings, 'styles.sideVideosColumns', 1);
+    const select = modal.querySelector(
+      '.style-side-videos-submenu select[data-setting="styles.sideVideosColumns"]'
+    );
+    if (select instanceof HTMLSelectElement) select.value = '1';
+  }
+
+  /**
+   * Window-level reactions to a theme choice: an appearance change reloads so
+   * YouTube re-renders natively; the variant switch remounts its player surface
+   * (design-system owns the attribute, so it refreshes on its own).
+   * @param {HTMLElement} target
+   * @param {SettingsModalContext} context
+   * @param {YouTubePlusModalHandlers} handlers
+   */
+  function handleThemeCardEffect_(target, context, handlers) {
+    const card = target.closest('[data-setting-card]');
+    if (!(card instanceof HTMLElement)) return;
+    if (card.dataset.settingCard === 'styles.themePreference') {
+      handlers.scheduleThemeReload?.(context);
+    }
+  }
+
+  /**
+   * Only the open section takes Tab; arrows, Home and End reach the others.
+   * @param {HTMLElement} modal
+   * @param {KeyboardEvent} e
+   */
+  function handleSectionListKeys_(modal, e) {
+    modal.querySelector('[data-yp-quiet-focus]')?.removeAttribute('data-yp-quiet-focus');
+    const current = e.target;
+    if (!(current instanceof HTMLElement && current.matches('.yp-settings-nav-item'))) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const items = Array.from(
+      current.parentElement?.querySelectorAll('.yp-settings-nav-item') ?? []
+    );
+    const index = items.indexOf(current);
+    const rtl = getComputedStyle(current).direction === 'rtl';
+    /** @type {Record<string, number>} */
+    const targets = {
+      ArrowDown: index + 1,
+      ArrowUp: index - 1,
+      ArrowRight: index + (rtl ? -1 : 1),
+      ArrowLeft: index + (rtl ? 1 : -1),
+      Home: 0,
+      End: items.length - 1,
+    };
+    if (!Object.hasOwn(targets, e.key)) return;
+    const next = items[(targets[e.key] + items.length) % items.length];
+    e.preventDefault();
+    if (next instanceof HTMLElement && next !== current) {
+      next.click();
+      next.focus();
+    }
   }
 
   /**
@@ -675,7 +688,8 @@
    *     modal: HTMLElement,
    *     handlers: Record<string, unknown>,
    *     context: SettingsModalContext,
-   *     translate: (key: string, params?: Record<string, string | number>) => string
+   *     translate: (key: string, params?: Record<string, string | number>) => string,
+   *     closeModal: () => void
    *   ) => void,
    *   addDownloadButton: (controls?: Element) => void,
    *   addSpeedControlButton: (controls?: Element) => void,
@@ -705,12 +719,19 @@
     }
 
     if (enhancer.handleThemeOptionsClick_(target, modal, handlers, context)) {
+      handleThemeCardEffect_(target, context, handlers);
       return;
     }
 
     // Close modal (backdrop or close button)
     if (target === modal || isModalCloseTarget_(target)) {
       closeModal();
+      return;
+    }
+
+    // Manual update check (About section)
+    if (target.closest('#ytp-check-update')) {
+      window.YouTubePlusUpdate?.check?.();
       return;
     }
 
@@ -731,7 +752,7 @@
     }
 
     // Handle different actions
-    enhancer.handleModalClickActions(target, modal, handlers, context, t);
+    enhancer.handleModalClickActions(target, modal, handlers, context, t, closeModal);
   }
 
   /**
@@ -753,6 +774,16 @@
       const parsedValue = rawValue !== '' && Number.isNaN(numericValue) ? rawValue : numericValue;
       handlers.setSettingByPath(enhancer.settings, setting, parsedValue);
       handlers.applySettingLive(setting, context);
+      enhancer.saveSettings();
+      // The download menu resolves its links when built (the YTDL version).
+      if (setting.startsWith('downloadSiteCustomization.')) {
+        window.YouTubePlusDownloadButton?.rebuildDownloadDropdown?.();
+      }
+      return;
+    }
+
+    // Classic has no Save button: a finished edit of a site field is saved here.
+    if (target.classList.contains('download-site-input')) {
       enhancer.saveSettings();
       return;
     }
@@ -778,10 +809,12 @@
     // YouTube Music settings - handle separately
     if (handlers.isMusicSetting?.(setting)) {
       handlers.handleMusicSettingToggle(target, setting);
+      syncMusicSubmenuVisibility_(target, setting);
       return;
     }
 
     // Simple settings
+    ensureSideVideosColumnsDefault_(modal, target, setting, handlers, enhancer.settings);
     handlers.handleSimpleSettingToggle(
       target,
       setting,
@@ -793,7 +826,33 @@
   }
 
   /**
-   * Free-editing pass for named text inputs; hotkey inputs are excluded.
+   * A key field holds one key, so a typed character replaces it: nothing has to
+   * be erased first.
+   * @param {Event} e
+   */
+  function replaceKeyOnType_(e) {
+    const { target, data, isComposing } = /** @type {InputEvent} */ (e);
+    if (!(target instanceof HTMLInputElement) || target.maxLength !== 1 || isComposing) return;
+    const key = data?.trim().slice(-1);
+    if (!key) return;
+    e.preventDefault();
+    target.value = key;
+    target.defaultValue = key;
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+    target.select();
+  }
+
+  /**
+   * A key field left empty shows the key that is still in force.
+   * @param {Event} e
+   */
+  function restoreEmptyKey_({ target }) {
+    if (!(target instanceof HTMLInputElement) || target.maxLength !== 1) return;
+    if (!target.value.trim()) target.value = target.defaultValue;
+  }
+
+  /**
+   * Text fields save as they are typed; an emptied key field waits for its key.
    * @param {SettingsModalEnhancer} enhancer
    * @param {YouTubePlusModalHandlers} handlers
    * @param {(key: string) => string} translator
@@ -805,6 +864,7 @@
       target.classList.contains('speed-hotkey-input') ||
       target.classList.contains('loop-hotkey-input')
     ) {
+      if (/** @type {HTMLInputElement} */ (target).value.trim()) commitHotkeyInput_(enhancer, e);
       return;
     }
 
@@ -817,30 +877,41 @@
   }
 
   /**
-   * Persist a normalized single-character hotkey when its input blurs.
+   * Persist a normalized single-character hotkey; an empty field gets the
+   * current key back.
    * @param {HTMLInputElement} input
    * @param {YoutubePlusSettings} settings
    * @param {'speedControlHotkeys'|'loopHotkeys'} group
    * @param {string} keyType
    * @param {Record<string, string>} fallbacks single-char fallback per key
    * @param {Record<string, string>} defaults per-group default map
-   * @returns {boolean} true when the key type was recognized and persisted
+   * @returns {boolean} true when the key changed and has to be saved
    */
   function commitHotkeyOnBlur_(input, settings, group, keyType, fallbacks, defaults) {
     if (!Object.hasOwn(fallbacks, keyType)) return false;
     const map = settings[group] || (settings[group] = { ...defaults });
-    const normalized = basicNormalizeSingleHotkey_(input.value, fallbacks[keyType]);
-    /** @type {Record<string, string>} */ (map)[keyType] = normalized;
+    const keys = /** @type {Record<string, string>} */ (map);
+    const normalized = basicNormalizeSingleHotkey_(
+      input.value,
+      keys[keyType] || fallbacks[keyType]
+    );
     input.value = normalized;
+    if (keys[keyType] === normalized) return false;
+    keys[keyType] = normalized;
+    // Warn when another function already handles this single key.
+    window.YouTubeUtils?.warnHotkeyConflict?.(
+      { key: normalized },
+      group === 'loopHotkeys' ? 'time-loop' : `speed-${keyType}`
+    );
     return true;
   }
 
   /**
-   * Blur event dispatch: normalize hotkey inputs when editing ends.
+   * Normalize and save a hotkey input, on every new key and when editing ends.
    * @param {SettingsModalEnhancer} enhancer
    * @param {Event} e
    */
-  function handleSettingsBlur_(enhancer, e) {
+  function commitHotkeyInput_(enhancer, e) {
     const target = /** @type {HTMLElement} */ (e.target);
 
     if (target.classList.contains('speed-hotkey-input')) {
@@ -934,12 +1005,15 @@
         if (navItem) {
           window.YouTubePlusModalHandlers.activateSettingsSection(
             /** @type {HTMLElement} */ (navItem),
-            modal
-          );
-          scheduleInitialSectionActivation_(
             modal,
-            savedSection,
-            /** @type {HTMLElement} */ (navItem).dataset?.label || ''
+            () =>
+              scheduleInitialSectionActivation_(
+                modal,
+                savedSection,
+                /** @type {HTMLElement} */ (navItem).dataset?.label || ''
+              ),
+            // The modal's own entrance is the motion here; no section wave on top.
+            { animate: false }
           );
         }
       }
@@ -949,58 +1023,94 @@
   }
 
   /**
+   * Vision lays tiles out in two columns. A tile left without a pair before a
+   * full-width row, or at the end, takes the whole row.
+   * @param {HTMLElement} modal
+   */
+  function widenLoneTiles_(modal) {
+    const fullRow =
+      '.yp-settings-item--with-submenu,.loop-hotkeys-row,.speed-hotkeys-row,[data-submenu],:not(.yp-settings-item)';
+    for (const grid of modal.querySelectorAll('.yp-settings-content .glass-card')) {
+      let run = 0;
+      for (const tile of grid.children) {
+        if (tile.matches(fullRow)) {
+          run = 0;
+          continue;
+        }
+        run += 1;
+        const next = tile.nextElementSibling;
+        const endsRun = !next || next.matches(fullRow);
+        tile.classList.toggle('yp-settings-item--wide', endsRun && run % 2 === 1);
+      }
+    }
+  }
+
+  /**
    * Build the settings modal DOM.
    * @param {SettingsModalEnhancer} enhancer
    * @param {HTMLElement|null} [previousActiveElement=null]
-   * @returns {HTMLElement}
+   * @returns {HTMLDialogElement}
    */
   function createSettingsModal(enhancer, previousActiveElement = null) {
-    const modal = document.createElement('div');
-    modal.className = 'yp-settings-modal';
-    modal.setAttribute('role', 'dialog');
-    modal.setAttribute('aria-modal', 'true');
+    const modal = /** @type {HTMLDialogElement} */ (document.createElement('dialog'));
+    modal.className = 'yp-settings-modal yp-modal-dialog';
     modal.setAttribute('aria-label', t('settingsTitle'));
 
     // Use helper functions from settings-helpers.js
-    const helpers = window.YouTubePlusSettingsHelpers;
     const handlers = window.YouTubePlusModalHandlers;
 
     // The shell is re-renderable: when the dictionary finishes loading while
     // the modal is already open, the same template renders with translations.
     const renderModalShell_ = () => {
       modal.setAttribute('aria-label', t('settingsTitle'));
+      // The dictionary can re-render the shell while the modal is open; only
+      // the first render should play the entry pattern.
       setSafeHTML(
         modal,
         `
         <div class="yp-settings-shell">
           <div class="yp-settings-sidebar">
-            <h2 class="yp-settings-classic-title">${t('settingsTitle')}</h2>
-            ${helpers.createSettingsSidebar(t)}
-            <div class="yp-settings-classic-sidebar-footer">
-              <button class="yp-button yp-button-primary yp-classic-save" id="yp-save-settings-classic">${t('saveChanges')}</button>
-            </div>
+            <h2 class="yp-settings-classic-title">${escapeHTML(t('settingsTitle'))}</h2>
+            ${window.YouTubePlusSettingsHelpers?.createSettingsSidebar?.(t) ?? ''}
           </div>
           <div class="yp-settings-column">
             <div class="yp-settings-topbar">
-              <h2 class="yp-settings-title">${t('settingsTitle')}</h2>
+              <h2 class="yp-settings-title">${escapeHTML(t('settingsTitle'))}</h2>
               <div class="yp-settings-active-label" id="yp-active-section-label"></div>
-              <button class="yp-button yp-button-primary yp-topbar-save" id="yp-save-settings">${t('saveChanges')}</button>
+              <button class="yp-button yp-button-primary yp-topbar-save" id="yp-save-settings">${escapeHTML(t('saveChanges'))}</button>
             </div>
-            <div class="yp-settings-panel">${helpers.createMainContent(enhancer.settings, t)}</div>
+            <div class="yp-settings-panel yp-mat">${window.YouTubePlusSettingsHelpers?.createMainContent?.(enhancer.settings, t) ?? ''}</div>
           </div>
-          <button class="yp-settings-classic-close" id="yp-close-settings-classic" aria-label="${t('closeButton')}">
+          <button class="yp-settings-classic-close" id="yp-close-settings-classic" aria-label="${escapeHTML(t('closeButton'))}">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"></path></svg>
           </button>
           <div class="yp-settings-side-actions">
-            <button class="yp-settings-close" id="yp-close-settings" aria-label="${t('closeButton')}">
+            <button class="yp-settings-close" id="yp-close-settings" aria-label="${escapeHTML(t('closeButton'))}">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path></svg>
             </button>
           </div>
         </div>
       `
       );
+      widenLoneTiles_(modal);
     };
     renderModalShell_();
+
+    /** One hover highlight over the section rail; recreated when the shell re-renders. */
+    /** @type {{ destroy: () => void } | null} */
+    let navHighlight = null;
+    const syncNavHighlight_ = () => {
+      navHighlight?.destroy();
+      navHighlight = null;
+      const sidebar = modal.querySelector('.yp-settings-sidebar');
+      if (sidebar) {
+        navHighlight =
+          window.YouTubePlusMotion?.highlight(sidebar, {
+            item: '.yp-settings-nav-item',
+            hover: true,
+          }) || null;
+      }
+    };
 
     // Keep the topbar active-section label in sync with the active nav item.
     const syncActiveSectionLabel_ = () => {
@@ -1028,6 +1138,7 @@
       syncActiveSectionLabel_();
       initModalDropdowns_(modal);
       createVotingUI_(getVotingContainer_());
+      syncNavHighlight_();
     };
 
     // Context for handlers
@@ -1044,7 +1155,8 @@
     const closeModal = setupModalDismissal_(
       modal,
       previousActiveElement,
-      refreshModalTranslations_
+      refreshModalTranslations_,
+      [() => navHighlight?.destroy()]
     );
 
     // Modal event delegation
@@ -1058,11 +1170,20 @@
     );
     cmRegister?.registerListener?.(
       modal,
+      // lint:custom:ignore local key: arrows move inside the section list
+      'keydown',
+      e => handleSectionListKeys_(modal, /** @type {KeyboardEvent} */ (e)),
+      undefined,
+      false
+    );
+    cmRegister?.registerListener?.(
+      modal,
       'change',
       e => handleSettingsChange_(enhancer, handlers, context, modal, e),
       undefined,
       false
     );
+    cmRegister?.registerListener?.(modal, 'beforeinput', replaceKeyOnType_, undefined, false);
     cmRegister?.registerListener?.(
       modal,
       'input',
@@ -1073,7 +1194,10 @@
     cmRegister?.registerListener?.(
       modal,
       'blur',
-      e => handleSettingsBlur_(enhancer, e),
+      e => {
+        restoreEmptyKey_(e);
+        commitHotkeyInput_(enhancer, e);
+      },
       true,
       false
     );
@@ -1101,6 +1225,7 @@
 
     restoreActiveNavSection_(modal);
     initModalDropdowns_(modal);
+    syncNavHighlight_();
 
     return modal;
   }
@@ -1137,10 +1262,13 @@
    * Set initial focus into modal for keyboard navigation & screen readers.
    * Returns the deferred focus timer id so the owning session can clear it
    * on dispose no stale focus timer after the modal is gone).
+   * Browsers call this focus visible even when the window was opened with the
+   * mouse; the mark keeps the Vision section list closed until a key is pressed.
    * @param {HTMLElement} modal
+   * @param {boolean} byKeyboard
    * @returns {ReturnType<typeof setTimeout>} timer id
    */
-  function focusInitialModalElement_(modal) {
+  function focusInitialModalElement_(modal, byKeyboard) {
     return setTimeout(() => {
       if (!modal.isConnected) return;
       if (activeModalSession?.modal !== modal) return;
@@ -1149,15 +1277,69 @@
         modal.querySelector('.yp-settings-close') ||
         modal.querySelector('button');
       if (initial instanceof HTMLElement) {
+        if (!byKeyboard) initial.dataset.ypQuietFocus = '';
         initial.focus();
       }
     }, 0);
   }
 
+  /** The entrance is over by then; a warm-up during it would cost it a frame. */
+  const WARM_DELAY_MS = 700;
+  /** A page that is never idle (a playing video) still gets its sections ready. */
+  const WARM_IDLE_TIMEOUT_MS = 500;
+
+  /**
+   * Lay out one hidden section at the width it is shown at. A section taller
+   * than the window shares its row with the scrollbar, which has a width only
+   * while the open section scrolls. The inset counts only while it is hidden.
+   * @param {HTMLElement} section
+   */
+  function layOutHiddenSection_(section) {
+    // Reading a box inside a skipped subtree makes the browser compute it.
+    const last = section.lastElementChild;
+    const bottom = last?.getBoundingClientRect().bottom ?? 0;
+    const stage = section.parentElement;
+    const scrollbar = stage ? stage.offsetWidth - stage.clientWidth : 0;
+    if (!(stage && scrollbar > 0)) return;
+    if (bottom - section.getBoundingClientRect().top <= stage.clientHeight) return;
+    const gutter = parseFloat(getComputedStyle(section).insetInlineEnd) || 0;
+    section.style.insetInlineEnd = `${gutter + scrollbar}px`;
+    last?.getBoundingClientRect();
+  }
+
+  /**
+   * Lay the hidden sections out while the page is idle, one per idle period, so
+   * the first visit to a tab costs no long frame. From here on a hidden section
+   * stays rendered (`content-visibility`), by class: Chrome's autofill lays out
+   * every rendered field, and would do so while the window is opening. A browser
+   * without `content-visibility` keeps them out with `display: none` and there
+   * is nothing to prepare.
+   * @param {NonNullable<typeof activeModalSession>} session
+   */
+  function warmHiddenSections_(session) {
+    if (typeof requestIdleCallback !== 'function') return;
+    const queue = [...session.modal.querySelectorAll('.yp-settings-section.hidden')];
+    const next = () => {
+      if (session.isDisposed()) return;
+      const section = queue.shift();
+      if (!section) return;
+      section.classList.add('yp-section-ready');
+      const rendered = section.classList.contains('hidden') && section.getClientRects().length;
+      if (rendered) layOutHiddenSection_(/** @type {HTMLElement} */ (section));
+      requestIdleCallback(next, { timeout: WARM_IDLE_TIMEOUT_MS });
+    };
+    session.warmTimer = setTimeout(() => {
+      // The section on screen is laid out already; it only has to stay so.
+      session.modal
+        .querySelector('.yp-settings-section:not(.hidden)')
+        ?.classList.add('yp-section-ready');
+      requestIdleCallback(next, { timeout: WARM_IDLE_TIMEOUT_MS });
+    }, WARM_DELAY_MS);
+  }
+
   /**
    * Dispose any existing modal before opening a new one. Completes the
-   * older lifecycle session when one is ours; falls back to a defensive
-   * release for foreign/legacy modals without a session.
+   * older session when it is ours, else releases the modal directly.
    * @param {SettingsModalEnhancer} enhancer
    * @returns {Element|null} the released element (or null)
    */
@@ -1165,8 +1347,7 @@
     const existingModal = enhancer.getElement('.yp-settings-modal', false);
     if (!existingModal) return null;
     if (closeActiveModal()) return existingModal;
-    // Foreign/legacy modal without one of our sessions: release it
-    // defensively, still announcing the closure exactly once.
+    // No session of ours: release it, still announcing the closure once.
     dispatchModalClosedEvent_();
     window.YouTubePlusCleanupManager?.disconnectSubtree?.(existingModal);
     existingModal.remove();
@@ -1174,23 +1355,48 @@
   }
 
   /**
-   * Open (or focus) the settings modal. @param {SettingsModalEnhancer} enhancer
+   * Drop dialogs still playing their exit animation. Their session is already
+   * disposed; left in place, the next open's modules would find the closing
+   * dialog first (`querySelector('.yp-settings-modal')`) and wire their rows
+   * into it after its cleanup ran.
    */
-  function openSettingsModal(enhancer) {
+  function removeClosingModals_() {
+    for (const closing of document.querySelectorAll('.yp-settings-modal')) {
+      window.YouTubePlusMotion?.stop?.(closing);
+      const dialog = /** @type {HTMLDialogElement} */ (closing);
+      if (dialog.open) dialog.close();
+      closing.remove();
+    }
+  }
+
+  /**
+   * Open (or focus) the settings modal. @param {SettingsModalEnhancer} enhancer
+   * @returns {HTMLElement} the modal element, so a caller can drive it (or
+   *   assert on it) without reaching into the DOM.
+   * @param {Event} [event] the click that opened it, when there was one
+   */
+  function openSettingsModal(enhancer, event) {
     enhancer.insertStyles();
-    window.YouTubePlusDesignSystem?.repairStyles?.();
     disposeExistingModal_(enhancer);
+    removeClosingModals_();
     const previousActiveElement =
       typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
+    // A pointer click counts clicks in `detail`. Without this check, focus a
+    // script set earlier (the resume prompt) passes for keyboard use.
+    const byPointer = event instanceof UIEvent && event.detail > 0;
+    const byKeyboard = !byPointer && Boolean(previousActiveElement?.matches(':focus-visible'));
     if (typeof enhancer.ensureNonCriticalStyles === 'function') {
       enhancer.ensureNonCriticalStyles();
     }
     const modal = createSettingsModal(enhancer, previousActiveElement);
     (document.body || document.documentElement).appendChild(modal);
+    modal.showModal();
+    window.YouTubePlusMotion?.enter(modal, 'modal');
     if (activeModalSession) {
-      activeModalSession.focusTimer = focusInitialModalElement_(modal);
+      activeModalSession.focusTimer = focusInitialModalElement_(modal, byKeyboard);
+      warmHiddenSections_(activeModalSession);
     }
     // Initialize voting system
     const votingContainer = getVotingContainer_();
@@ -1204,6 +1410,7 @@
         bubbles: true,
       })
     );
+    return modal;
   }
 
   const settingsModalAPI = {

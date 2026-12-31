@@ -158,6 +158,37 @@ describe('YouTubeDOMCache', () => {
     expect(result).toBe(el);
   });
 
+  test('100 mutation batches leave no session animation frames behind', () => {
+    const cm = window.YouTubePlusCleanupManager;
+    // The shared observer subscription is created on the first wait.
+    void cache.waitForElement('#never-appears', 5000);
+
+    /** @type {FrameRequestCallback[]} */
+    const queued = [];
+    let nextId = 0;
+    const origRaf = window.requestAnimationFrame;
+    window.requestAnimationFrame = cb => {
+      queued.push(cb);
+      nextId += 1;
+      return nextId;
+    };
+
+    try {
+      for (let i = 0; i < 100; i += 1) {
+        if (mutationCallback) mutationCallback([]);
+        // Release the pending frame before the next batch.
+        const cb = queued.shift();
+        if (cb) cb(0);
+        expect(cm.sessionAnimationFrames.size).toBe(0);
+      }
+      // 100 unique frame ids were scheduled and none stayed in the set.
+      expect(nextId).toBe(100);
+      expect(cm.sessionAnimationFrames.size).toBe(0);
+    } finally {
+      window.requestAnimationFrame = origRaf;
+    }
+  });
+
   test('getStats reports size and enabled state', () => {
     const el = document.createElement('div');
     el.id = 'sized';
@@ -332,48 +363,7 @@ describe('YouTubeDOMCache', () => {
   });
 });
 
-describe('load-order regression (real build order)', () => {
-  test('coordinator subscription attaches after coordinator loads, not only at construction', () => {
-    jest.resetModules();
-    delete window.YouTubePlusDOMCache;
-    delete window.YouTubeUtils;
-    delete window.YouTubePlusMutationCoordinator;
-    loadRealDeps();
-
-    // build.order.json: dom-cache.js (pos 6) loads BEFORE
-    // mutation-coordinator.js (pos 7). At construction the
-    // coordinator does not exist yet; the subscription must not
-    // be silently left null forever.
-    require('../src/dom-cache.js');
-    const cache = window.YouTubePlusDOMCache;
-    expect(cache.cleanupSubId).toBeNull();
-
-    window.YouTubePlusMutationCoordinator = {
-      subscribeRoot: (id, cb) => {
-        expect(id).toBe('dom-cache::cleanup');
-        expect(typeof cb).toBe('function');
-        return 'late-sub';
-      },
-      unsubscribe: jest.fn(),
-    };
-
-    const el = document.createElement('div');
-    el.id = 'late-order';
-    document.body.appendChild(el);
-
-    // A normal query self-heals the attachment.
-    expect(cache.querySelector('#late-order')).toBe(el);
-    expect(cache.cleanupSubId).toBe('late-sub');
-
-    // destroy() unsubscribes through the same lifecycle.
-    cache.destroy();
-    expect(window.YouTubePlusMutationCoordinator.unsubscribe).toHaveBeenCalledWith('late-sub');
-    expect(cache.cleanupSubId).toBeNull();
-
-    delete window.YouTubePlusDOMCache;
-    delete window.YouTubePlusMutationCoordinator;
-  });
-
+describe('waitForElement lifecycle', () => {
   test('waitForElement does not leak abort listener in CleanupManager', async () => {
     delete window.YouTubePlusDOMCache;
     delete window.YouTubePlusCleanupManager;
@@ -466,69 +456,8 @@ describe('load-order regression (real build order)', () => {
       expect(cache.cache.size).toBe(0);
     });
 
-    test('covers _isEntryFresh branches for null result, shadowing, and context changes', () => {
-      // 1. Cached null that now succeeds
-      const missingId = 'not-in-dom-yet';
-      const nullRes = cache.querySelector(`#${missingId}`);
-      expect(nullRes).toBeNull();
-      const cacheKey = `#${missingId}::${cache.getContextUid(document)}`;
-      const entry = cache.cache.get(cacheKey);
-      expect(entry).toBeDefined();
-
-      // Before inserting, _isEntryFresh is true
-      expect(cache._isEntryFresh(entry)).toBe(true);
-
-      // Insert element with that ID -> _isEntryFresh must become false (lookup now succeeds)
-      const newEl = document.createElement('div');
-      newEl.id = missingId;
-      document.body.appendChild(newEl);
-      expect(cache._isEntryFresh(entry)).toBe(false);
-
-      // 2. Element moved out of context
-      const containerA = document.createElement('div');
-      const containerB = document.createElement('div');
-      const child = document.createElement('span');
-      child.className = 'moving-child';
-      containerA.appendChild(child);
-      document.body.append(containerA, containerB);
-
-      cache.querySelector('.moving-child', containerA);
-      const entryChild = cache.cache.get(`.moving-child::${cache.getContextUid(containerA)}`);
-      expect(entryChild).toBeDefined();
-      expect(cache._isEntryFresh(entryChild)).toBe(true);
-
-      // Move child to containerB
-      containerB.appendChild(child);
-      expect(cache._isEntryFresh(entryChild)).toBe(false);
-
-      // 3. Shadowing: new earlier match in context
-      const list = document.createElement('ul');
-      const item2 = document.createElement('li');
-      item2.className = 'item';
-      item2.textContent = 'second';
-      list.appendChild(item2);
-      document.body.appendChild(list);
-
-      cache.querySelector('.item', list);
-      const entryItem = cache.cache.get(`.item::${cache.getContextUid(list)}`);
-      expect(entryItem).toBeDefined();
-      expect(cache._isEntryFresh(entryItem)).toBe(true);
-
-      // Prepend an earlier match
-      const item1 = document.createElement('li');
-      item1.className = 'item';
-      item1.textContent = 'first';
-      list.insertBefore(item1, item2);
-      // Now _isEntryFresh must be false because item2 is shadowed by item1
-      expect(cache._isEntryFresh(entryItem)).toBe(false);
-    });
-
-    test('covers HTML element isElementInDOM and queryFirst error handling', () => {
+    test('covers HTML element isElementInDOM', () => {
       expect(cache.isElementInDOM(document.documentElement)).toBe(true);
-
-      // Invalid selector syntax in _queryFirst triggers catch
-      const badEntry = { selector: ':::invalid:::', context: document, timestamp: Date.now() };
-      expect(cache._queryFirst(badEntry)).toBeNull();
     });
 
     test('covers _isInContext with custom context without contains method', () => {
@@ -540,25 +469,6 @@ describe('load-order regression (real build order)', () => {
       const otherRoot = {};
       expect(cache._isInContext(el, otherRoot)).toBe(false);
       expect(cache._isInContext(null, fakeRoot)).toBe(false);
-    });
-
-    test('covers mutationCallback triggering revalidate via requestIdleCallback/setTimeout', () => {
-      jest.useFakeTimers();
-      let cb = null;
-      window.YouTubePlusMutationCoordinator = {
-        subscribeRoot: (_id, callback) => {
-          cb = callback;
-          return 'mock-cleanup-sub';
-        },
-        unsubscribe: jest.fn(),
-      };
-      cache.cleanupSubId = null;
-      cache.startCleanup();
-      if (cb) {
-        cb([]);
-        jest.runAllTimers();
-      }
-      jest.useRealTimers();
     });
 
     test('covers YouTubeUtils.waitForElement, scoped context retry scheduling, and playlist polling', async () => {

@@ -17,7 +17,10 @@ describe('Channel Stats Overlay', () => {
     delete window.YouTubeStats;
     delete window.YouTubePlusStats;
     delete window.ytInitialData;
-    delete window.ytcfg;
+    window.ytcfg = { get: key => (key === 'INNERTUBE_API_KEY' ? 'test-key' : null) };
+    delete window.__ytp_history_wrapped;
+    require('../src/cleanup-manager.js');
+    require('../src/utils.js');
 
     mockLocation({
       href: 'https://www.youtube.com/@TestChannel',
@@ -25,11 +28,6 @@ describe('Channel Stats Overlay', () => {
       pathname: '/@TestChannel',
       search: '',
     });
-
-    const meta = document.createElement('meta');
-    meta.setAttribute('itemprop', 'channelId');
-    meta.content = 'UC1234567890123456789012';
-    document.head.appendChild(meta);
 
     mockCleanupManager = {
       registerListener: jest.fn((target, event, handler, options) => {
@@ -83,6 +81,8 @@ describe('Channel Stats Overlay', () => {
         $: (selector, root) => (root || document).querySelector(selector),
         $$: (selector, root) => Array.from((root || document).querySelectorAll(selector)),
         byId: id => document.getElementById(id),
+        buildInnerTubeUrl: (endpoint, { key }) =>
+          `https://www.youtube.com/youtubei/v1/${endpoint}?key=${key}`,
         t: key => key,
         debounce: fn => fn,
         createRetryScheduler: jest.fn(({ check }) => {
@@ -142,6 +142,7 @@ describe('Channel Stats Overlay', () => {
           }),
           setItem: jest.fn(),
         },
+        migrations: global.ytpMigrations,
         whenRelevant: jest.fn(config => {
           if (config.name === 'stats.channel') {
             config.onEnter();
@@ -163,6 +164,7 @@ describe('Channel Stats Overlay', () => {
       own: el => el,
       onDispose: jest.fn(),
       scope: () => makeCtx(),
+      onNavigate: globalThis.ytpOnNavigate,
       dispose: jest.fn(),
     });
     Object.defineProperty(window, 'YouTubePlusFeatureRegistry', {
@@ -202,12 +204,6 @@ describe('Channel Stats Overlay', () => {
       },
     });
 
-    Object.defineProperty(globalThis, 'GM_xmlhttpRequest', {
-      configurable: true,
-      writable: true,
-      value: undefined,
-    });
-
     require('../src/modal-handlers.js');
     Object.defineProperty(window, 'YouTubePlusDesignSystem', {
       configurable: true,
@@ -223,23 +219,20 @@ describe('Channel Stats Overlay', () => {
     Object.defineProperty(globalThis, 'fetch', {
       configurable: true,
       writable: true,
-      value: jest.fn(async url => {
-        if (String(url).includes('api.livecounts.io')) {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({ liveSubscriber: 1234, liveViews: 56789, liveVideos: 100 }),
-            text: async () =>
-              JSON.stringify({ liveSubscriber: 1234, liveViews: 56789, liveVideos: 100 }),
+      value: jest.fn(async (url, options) => {
+        let payload = { header: { continuationCommand: { token: 'about' } } };
+        if (String(url).includes('resolve_url')) {
+          payload = { endpoint: { browseEndpoint: { browseId: 'UC-resolved' } } };
+        } else if (JSON.parse(options.body).continuation) {
+          payload = {
+            aboutChannelViewModel: {
+              subscriberCountText: '1.23K subscribers',
+              viewCountText: '1,234,567 views',
+              videoCountText: '100 videos',
+            },
           };
         }
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({}),
-          text: async () =>
-            '<script>var ytInitialData = {"metadata":{"channelMetadataRenderer":{"externalId":"UC1234567890123456789012","title":"Test Channel"}}};</script>',
-        };
+        return { ok: true, status: 200, json: async () => payload };
       }),
     });
   }
@@ -285,7 +278,8 @@ describe('Channel Stats Overlay', () => {
 
   test('1. Initializes and creates overlay when banner is present', async () => {
     renderBanner();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
 
     expect(window.YouTubePlusStats.init).toBeDefined();
@@ -305,7 +299,8 @@ describe('Channel Stats Overlay', () => {
     window.YouTubeUtils.isChannelPage.mockReturnValue(false);
 
     renderBanner();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
 
     const overlay = document.querySelector('.channel-banner-overlay');
@@ -319,7 +314,8 @@ describe('Channel Stats Overlay', () => {
       return mockRetryScheduler;
     });
 
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
 
     // Banner missing, shouldn't have overlay
@@ -335,7 +331,8 @@ describe('Channel Stats Overlay', () => {
 
   test('4. Settings button click opens settings menu', async () => {
     renderBanner();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
 
     const settingsButton = document.querySelector('.settings-button');
@@ -345,11 +342,16 @@ describe('Channel Stats Overlay', () => {
 
     settingsButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(settingsMenu.classList.contains('show')).toBe(true);
+
+    // A second click on the toggle closes the menu.
+    settingsButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(settingsMenu.classList.contains('show')).toBe(false);
   });
 
   test('5. Settings button Keydown Enter opens settings menu', async () => {
     renderBanner();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
 
     const settingsButton = document.querySelector('.settings-button');
@@ -359,39 +361,44 @@ describe('Channel Stats Overlay', () => {
     expect(settingsMenu.classList.contains('show')).toBe(true);
   });
 
-  test('6. Escape key closes settings menu', async () => {
+  test('6. Native dismissal (Escape) closes the settings menu state', async () => {
     renderBanner();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
 
     const settingsButton = document.querySelector('.settings-button');
-    const settingsMenu = document.querySelector('.settings-menu');
+    const settingsMenu = /** @type {HTMLElement} */ (document.querySelector('.settings-menu'));
 
     settingsButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(settingsMenu.classList.contains('show')).toBe(true);
 
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    settingsMenu.hidePopover();
     expect(settingsMenu.classList.contains('show')).toBe(false);
   });
 
-  test('7. Click outside closes settings menu', async () => {
+  test('7. Native light dismissal closes the settings menu state', async () => {
     renderBanner();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
 
     const settingsButton = document.querySelector('.settings-button');
-    const settingsMenu = document.querySelector('.settings-menu');
+    const settingsMenu = /** @type {HTMLElement} */ (document.querySelector('.settings-menu'));
 
     settingsButton.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(settingsMenu.classList.contains('show')).toBe(true);
 
-    // Click outside
-    document.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    // A click outside a popover makes the platform close it; the shim emits
+    // the same `toggle` the browser does.
+    settingsMenu.hidePopover();
     expect(settingsMenu.classList.contains('show')).toBe(false);
   });
 
   test('8. Checkboxes update visibility and localStorage', async () => {
     renderBanner();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
 
     const checkbox = document.getElementById('show-subscribers');
@@ -405,7 +412,8 @@ describe('Channel Stats Overlay', () => {
 
   test('9. Font dropdown selection updates localStorage and styles', async () => {
     renderBanner();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
     await Promise.resolve(); // microtask for initFontDropdown
 
@@ -424,7 +432,8 @@ describe('Channel Stats Overlay', () => {
 
   test('10. Font size slider updates localStorage and styles', async () => {
     renderBanner();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
 
     const controlsSection = document.querySelector('.yp-stats-channel-menu > div:nth-child(2)');
@@ -443,7 +452,8 @@ describe('Channel Stats Overlay', () => {
 
   test('11. Interval slider updates interval and restarts visibility timer', async () => {
     renderBanner();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
 
     const controlsSection = document.querySelector('.yp-stats-channel-menu > div:nth-child(2)');
@@ -462,7 +472,8 @@ describe('Channel Stats Overlay', () => {
 
   test('12. Opacity slider updates overlay style and localStorage', async () => {
     renderBanner();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
 
     const controlsSection = document.querySelector('.yp-stats-channel-menu > div:nth-child(2)');
@@ -480,57 +491,9 @@ describe('Channel Stats Overlay', () => {
     expect(overlay.style.backgroundColor).toBe('rgba(0, 0, 0, 0.6)');
   });
 
-  test('13. fetchWithGM uses fetch fallback when GM_xmlhttpRequest is missing', async () => {
-    renderBanner();
-    require('../src/stats.js');
-    await Promise.resolve();
-
-    expect(globalThis.fetch).toHaveBeenCalled();
-  });
-
-  test('14. fetchWithGM uses GM_xmlhttpRequest when available', async () => {
-    const gmMock = jest.fn(opts =>
-      opts.onload({ status: 200, responseText: '{"liveSubscriber":111}' })
-    );
-    globalThis.GM_xmlhttpRequest = gmMock;
-
-    renderBanner();
-    require('../src/stats.js');
-    await Promise.resolve();
-
-    expect(gmMock).toHaveBeenCalled();
-  });
-
-  test('15. Channel ID resolves via meta tag', async () => {
-    const meta = document.querySelector('meta[itemprop="channelId"]');
-    meta.content = 'UCmeta1234567890123456';
-
-    renderBanner();
-    require('../src/stats.js');
-    await Promise.resolve();
-
-    expect(globalThis.fetch).toHaveBeenCalledWith(
-      expect.stringContaining('UCmeta1234567890123456'),
-      expect.any(Object)
-    );
-  });
-
-  test('16. Channel ID resolves via ytcfg', async () => {
-    document.querySelector('meta[itemprop="channelId"]')?.remove();
-    window.ytcfg = { get: jest.fn(() => 'UCytcfg12345678901234567') };
-
-    renderBanner();
-    require('../src/stats.js');
-    await Promise.resolve();
-
-    expect(globalThis.fetch).toHaveBeenCalledWith(
-      expect.stringContaining('UCytcfg12345678901234567'),
-      expect.any(Object)
-    );
-  });
-
   test('17. Navigation yt-navigate-finish to channel page adds overlay', async () => {
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
 
     renderBanner();
@@ -542,7 +505,8 @@ describe('Channel Stats Overlay', () => {
 
   test('18. Navigation yt-navigate-finish away removes overlay', async () => {
     renderBanner();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
     expect(document.querySelector('.channel-banner-overlay')).toBeTruthy();
 
@@ -553,28 +517,14 @@ describe('Channel Stats Overlay', () => {
     expect(document.querySelector('.channel-banner-overlay')).toBeFalsy();
   });
 
-  test('19. Navigation yp:nav-refresh rerenders overlay', async () => {
+  test('19. A navigation renders a removed overlay again', async () => {
     renderBanner();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
 
     document.querySelector('.channel-banner-overlay').remove();
-    window.dispatchEvent(new Event('yp:nav-refresh'));
-    await Promise.resolve();
-
-    expect(document.querySelector('.channel-banner-overlay')).toBeTruthy();
-  });
-
-  test('20. Extract subscriber count from DOM fallback', async () => {
-    const subCount = document.createElement('div');
-    subCount.id = 'subscriber-count';
-    subCount.textContent = '1.2M subscribers';
-    document.body.appendChild(subCount);
-
-    globalThis.fetch.mockResolvedValueOnce({ ok: false, status: 500 });
-
-    renderBanner();
-    require('../src/stats.js');
+    document.dispatchEvent(new Event('yt-navigate-finish'));
     await Promise.resolve();
 
     expect(document.querySelector('.channel-banner-overlay')).toBeTruthy();
@@ -584,7 +534,8 @@ describe('Channel Stats Overlay', () => {
     window.YouTubeUtils.isSettingsModalOpen = jest.fn(() => true);
     const cb = renderSettingsCheckbox();
     renderBanner();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
 
     expect(document.querySelector('.channel-banner-overlay')).toBeTruthy();
@@ -609,7 +560,8 @@ describe('Channel Stats Overlay', () => {
 
     const cb = renderSettingsCheckbox();
     renderBanner();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
 
     await new Promise(r => setTimeout(r, 200));
@@ -620,7 +572,8 @@ describe('Channel Stats Overlay', () => {
 
   test('23. Cleanup method removes overlays and clears timers', async () => {
     renderBanner();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
 
     expect(document.querySelector('.channel-banner-overlay')).toBeTruthy();
@@ -630,20 +583,23 @@ describe('Channel Stats Overlay', () => {
     expect(mockVisibilityInterval.stop).toHaveBeenCalled();
   });
 
-  test('24. Mobile responsiveness reduces padding and flex direction', async () => {
+  test('24. Mobile responsiveness keeps the counters in one row', async () => {
     window.innerWidth = 500;
     renderBanner();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
 
     const overlay = document.querySelector('.channel-banner-overlay');
-    expect(overlay.style.flexDirection).toBe('column');
-    expect(overlay.style.padding).toBe('10px');
+    expect(overlay.style.flexDirection).toBe('row');
+    expect(overlay.style.padding).toBe('6px');
+    expect(overlay.style.minHeight).toBe('0');
   });
 
   test('25. Overlay Accessibility properties', async () => {
     renderBanner();
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
 
     const overlay = document.querySelector('.channel-banner-overlay');
@@ -651,62 +607,21 @@ describe('Channel Stats Overlay', () => {
     expect(overlay.getAttribute('tabindex')).toBe('-1');
   });
 
-  test('26. Render digit groups inserts commas properly', async () => {
-    globalThis.GM_xmlhttpRequest = jest.fn(opts =>
-      opts.onload({
-        status: 200,
-        responseText: '{"liveSubscriber":1234567, "liveViews": 0, "liveVideos": 0}',
-      })
-    );
+  test('26. Exact counts are grouped by commas, each digit in its own cell', async () => {
     renderBanner();
-    require('../src/stats.js');
-    await Promise.resolve();
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
+    await new Promise(resolve => setTimeout(resolve, 0));
 
-    const overlay = document.querySelector('.channel-banner-overlay');
-    expect(overlay).toBeTruthy();
-  });
-
-  test('27. fetch error gracefully returns null and triggers fallback', async () => {
-    globalThis.fetch = jest.fn().mockRejectedValue(new Error('Network error'));
-    renderBanner();
-    require('../src/stats.js');
-    await Promise.resolve();
-
-    expect(document.querySelector('.channel-banner-overlay')).toBeTruthy();
-  });
-
-  test('28. Stats fetching retries on failure', async () => {
-    let attempts = 0;
-    globalThis.fetch = jest.fn(async () => {
-      attempts++;
-      if (attempts < 3) throw new Error('fail');
-      return { ok: true, status: 200, json: async () => ({ liveSubscriber: 1 }) };
-    });
-
-    renderBanner();
-    require('../src/stats.js');
-    await Promise.resolve();
-
-    expect(attempts).toBeGreaterThanOrEqual(1);
-  });
-
-  test('29. Caching avoids refetching stats', async () => {
-    const fetchSpy = jest.fn(async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ liveSubscriber: 1 }),
-    }));
-    globalThis.fetch = fetchSpy;
-
-    renderBanner();
-    require('../src/stats.js');
-    await Promise.resolve();
-
-    expect(fetchSpy.mock.calls.length).toBeLessThanOrEqual(5);
+    const views = document.querySelector('.views-number');
+    expect(views.textContent).toBe('1,234,567');
+    expect(views.querySelectorAll('.channel-stat-digit')).toHaveLength(7);
+    expect(views.querySelectorAll('.channel-stat-comma')).toHaveLength(2);
   });
 
   test('30. youtube-plus-settings-modal-opened event runs initChannelStats', async () => {
-    require('../src/stats.js');
+    require('../src/stats-video.js');
+    require('../src/stats-channel.js');
     await Promise.resolve();
 
     document.dispatchEvent(new Event('youtube-plus-settings-modal-opened'));
