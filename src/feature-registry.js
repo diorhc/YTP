@@ -211,7 +211,7 @@
      * @returns {boolean} true when the menu opened downward
      */
     positionDropdown(anchorEl, dropdown, options = {}) {
-      if (typeof window === 'undefined' || !(anchorEl instanceof Element)) return false;
+      if (!(anchorEl instanceof Element)) return false;
       if (!(dropdown instanceof HTMLElement)) return false;
       const gap = typeof options.gap === 'number' ? options.gap : 8;
       const rect = anchorEl.getBoundingClientRect();
@@ -377,7 +377,6 @@
       const shortsPlayer = window.YouTubeUtils?.getShortsPlayer?.();
       if (shortsPlayer) return shortsPlayer;
       if (playerEl && playerEl instanceof HTMLElement) return playerEl;
-      if (typeof document === 'undefined') return null;
       return /** @type {HTMLElement|null} */ (
         document.getElementById('movie_player') ||
           document.querySelector('#movie_player, .html5-video-player')
@@ -389,7 +388,6 @@
      * @returns {HTMLElement|null}
      */
     getDock() {
-      if (typeof document === 'undefined') return null;
       return /** @type {HTMLElement|null} */ (document.querySelector('.vision-top-center-dock'));
     },
 
@@ -401,7 +399,6 @@
      * @returns {HTMLElement|null}
      */
     mount(playerEl, ctx) {
-      if (typeof document === 'undefined') return null;
       if (isClassicTheme()) {
         this.unmount();
         return null;
@@ -535,7 +532,6 @@
      * rules' job (`.ytp-autohide .vision-top-center-dock`).
      */
     ensureVisible() {
-      if (typeof document === 'undefined') return;
       if (isClassicTheme()) {
         this.unmount();
         return;
@@ -1513,48 +1509,46 @@
     },
   };
 
-  if (typeof window !== 'undefined') {
-    if (window._ytpVisionDockHostSettingsKey) {
-      window.YouTubePlusCleanupManager?.unregisterListener?.(window._ytpVisionDockHostSettingsKey);
-    }
-    window._ytpVisionDockHostSettingsKey = window.YouTubePlusCleanupManager?.registerListener?.(
-      window,
-      'youtube-plus-settings-updated',
-      () => {
-        if (isClassicTheme()) {
-          VisionDockHost.unmount();
-          return;
-        }
-        const player = VisionDockHost.getPlayer();
-        const dock = VisionDockHost.getDock();
-        if (!(player && dock)) return;
-        for (const id of descriptors.keys()) {
-          VisionDockHost.renderFeature(id, player, dock);
-        }
-      },
-      undefined,
-      true
-    );
-
-    // The player is rebuilt on load and SPA transitions, dropping the dock.
-    // Re-insert it on the player lifecycle events instead of polling a timer.
-    const onPlayerLifecycle = () => VisionDockHost.ensureVisible();
-    window.YouTubePlusCleanupManager?.registerListener?.(
-      document,
-      'yt-player-updated',
-      onPlayerLifecycle,
-      undefined,
-      'session'
-    );
-    U?.onNavigate?.(onPlayerLifecycle, { phase: 'finish', scope: 'session' });
-    window.YouTubePlusCleanupManager?.registerListener?.(
-      document,
-      'loadedmetadata',
-      onPlayerLifecycle,
-      true,
-      'session'
-    );
+  if (window._ytpVisionDockHostSettingsKey) {
+    window.YouTubePlusCleanupManager?.unregisterListener?.(window._ytpVisionDockHostSettingsKey);
   }
+  window._ytpVisionDockHostSettingsKey = window.YouTubePlusCleanupManager?.registerListener?.(
+    window,
+    'youtube-plus-settings-updated',
+    () => {
+      if (isClassicTheme()) {
+        VisionDockHost.unmount();
+        return;
+      }
+      const player = VisionDockHost.getPlayer();
+      const dock = VisionDockHost.getDock();
+      if (!(player && dock)) return;
+      for (const id of descriptors.keys()) {
+        VisionDockHost.renderFeature(id, player, dock);
+      }
+    },
+    undefined,
+    true
+  );
+
+  // The player is rebuilt on load and SPA transitions, dropping the dock.
+  // Re-insert it on the player lifecycle events instead of polling a timer.
+  const onPlayerLifecycle = () => VisionDockHost.ensureVisible();
+  window.YouTubePlusCleanupManager?.registerListener?.(
+    document,
+    'yt-player-updated',
+    onPlayerLifecycle,
+    undefined,
+    'session'
+  );
+  U?.onNavigate?.(onPlayerLifecycle, { phase: 'finish', scope: 'session' });
+  window.YouTubePlusCleanupManager?.registerListener?.(
+    document,
+    'loadedmetadata',
+    onPlayerLifecycle,
+    true,
+    'session'
+  );
 
   window.YouTubePlusFeatureRegistry = /** @type {YouTubePlusFeatureRegistry} */ (FeatureRegistry);
   window.YouTubePlusSettingsHost = SettingsHost;

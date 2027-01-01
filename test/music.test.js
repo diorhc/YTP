@@ -77,6 +77,7 @@ describe('Music Module', () => {
           active: true,
         })),
         logSuppressed: jest.fn(),
+        exposeTestHooks: global.ytpExposeTestHooks,
         whenRelevant: jest.fn(opts => {
           if (typeof opts.onEnter === 'function') opts.onEnter();
           return { active: true, check: jest.fn(), dispose: jest.fn() };
@@ -113,7 +114,6 @@ describe('Music Module', () => {
   beforeEach(() => {
     jest.resetModules();
     delete window.YouTubePlusMusic;
-    delete window.YouTubeMusic;
     setupMusicDeps();
   });
 
@@ -127,7 +127,6 @@ describe('Music Module', () => {
     require('../src/music.js');
 
     expect(window.YouTubePlusMusic).toBeDefined();
-    expect(window.YouTubeMusic).toBe(window.YouTubePlusMusic);
     expect(typeof window.YouTubePlusMusic.applySettingsChanges).toBe('function');
   });
 

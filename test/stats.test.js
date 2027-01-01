@@ -49,6 +49,7 @@ describe('Stats Module (real API)', () => {
         SETTINGS_KEY: 'youtube_plus_settings',
         createWithErrorBoundary: jest.fn(() => fn => fn),
         logSuppressed: jest.fn(),
+        exposeTestHooks: global.ytpExposeTestHooks,
         registerListenerSafe: (target, event, handler, options) => {
           const cm = window.YouTubeUtils?.cleanupManager;
           if (cm && typeof cm.registerListener === 'function') {

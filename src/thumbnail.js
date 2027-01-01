@@ -609,8 +609,8 @@
 
     const classicDownloadBtn = document.createElement('button');
     classicDownloadBtn.className = 'thumbnail-classic-btn thumbnail-classic-download-btn';
-    classicDownloadBtn.setAttribute('data-yp-tip', t('download') || 'Download');
-    classicDownloadBtn.setAttribute('aria-label', t('download') || 'Download');
+    classicDownloadBtn.setAttribute('data-yp-tip', t('download'));
+    classicDownloadBtn.setAttribute('aria-label', t('download'));
     window.YouTubeUtils.renderTemplateClone(
       classicDownloadBtn,
       `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`
@@ -619,8 +619,8 @@
 
     const classicOpenBtn = document.createElement('button');
     classicOpenBtn.className = 'thumbnail-classic-btn thumbnail-classic-open-btn';
-    classicOpenBtn.setAttribute('data-yp-tip', t('clickToOpen') || 'Open in new tab');
-    classicOpenBtn.setAttribute('aria-label', t('clickToOpen') || 'Open in new tab');
+    classicOpenBtn.setAttribute('data-yp-tip', t('clickToOpen'));
+    classicOpenBtn.setAttribute('aria-label', t('clickToOpen'));
     window.YouTubeUtils.renderTemplateClone(classicOpenBtn, OPEN_ICON);
     modalScope?.listen(classicOpenBtn, 'click', (/** @type {Event} */ e) => {
       e.preventDefault();
@@ -630,8 +630,8 @@
 
     const classicCloseBtn = document.createElement('button');
     classicCloseBtn.className = 'thumbnail-classic-btn thumbnail-classic-close-btn';
-    classicCloseBtn.setAttribute('data-yp-tip', t('closeButton') || t('close') || 'Close');
-    classicCloseBtn.setAttribute('aria-label', t('closeButton') || t('close') || 'Close');
+    classicCloseBtn.setAttribute('data-yp-tip', t('closeButton') || t('close'));
+    classicCloseBtn.setAttribute('aria-label', t('closeButton') || t('close'));
     window.YouTubeUtils.renderTemplateClone(
       classicCloseBtn,
       `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>`
@@ -872,8 +872,8 @@
     button.className = 'ytp-button yp-thumbnail-button';
     button.id = 'thumbnailPreview-player-button';
     button.dataset.videoId = videoId;
-    button.setAttribute('data-yp-tip', t('showThumbnailPreview') || 'Show Thumbnail');
-    button.setAttribute('aria-label', t('showThumbnailPreview') || 'Show Thumbnail');
+    button.setAttribute('data-yp-tip', t('showThumbnailPreview'));
+    button.setAttribute('aria-label', t('showThumbnailPreview'));
 
     const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');

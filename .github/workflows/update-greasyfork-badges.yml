@@ -1,42 +1,69 @@
-name: Update GreasyFork Badges
+name: Update README
 
 on:
   schedule:
     # Daily at 00:00 UTC
     - cron: '0 0 * * *'
+  watch:
+    # Somebody starred the repository
+    types: [started]
   workflow_dispatch:
 
-concurrency:
-  group: update-badges
-  cancel-in-progress: true
+permissions:
+  contents: read
 
 jobs:
-  update-badges:
+  badges:
+    if: github.event_name != 'watch'
     runs-on: ubuntu-latest
+    concurrency:
+      group: update-badges
+      cancel-in-progress: true
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: '24'
       - name: Update GreasyFork badges
         run: node scripts/update-greasyfork-badges.js
-      - name: Check for changes
-        id: git-check
-        run: |
-          if git diff --quiet README.md; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
       - name: Commit and push if changed
-        if: steps.git-check.outputs.changed == 'true'
         run: |
+          if git diff --quiet README.md; then exit 0; fi
           git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
           git add README.md
-          git commit -m "chore: auto-update badges [skip ci]"
+          git commit -m "Update README badges"
           git push
+
+  stars:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: update-stars
+      cancel-in-progress: true
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+      - name: Draw the stargazers picture
+        env:
+          # GitHub lists stargazers only to admins and collaborators. STARS_TOKEN is an optional
+          # secret for the case when the built-in token is refused.
+          GH_TOKEN: ${{ secrets.STARS_TOKEN || secrets.GITHUB_TOKEN }}
+        run: node scripts/update-stars.js "$RUNNER_TEMP/stars"
+      # The "assets" branch always holds one commit, so old pictures do not pile up in the history.
+      - name: Publish to the assets branch if changed
+        run: |
+          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          export GIT_INDEX_FILE="$RUNNER_TEMP/stars-index"
+          git --work-tree="$RUNNER_TEMP/stars" add --force --all .
+          tree=$(git write-tree)
+          if git fetch --quiet --depth=1 origin assets && [ "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$tree" ]; then
+            exit 0
+          fi
+          git push --force origin "$(git commit-tree "$tree" -m 'Update stars'):refs/heads/assets"

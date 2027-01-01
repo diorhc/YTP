@@ -10,7 +10,7 @@
     <img alt="downloads" src="https://img.shields.io/badge/downloads-10261-blue?style=flat-square" height="25" />
   </a>&nbsp;&nbsp;
   <a href="https://greasyfork.org/scripts/537017-youtube">
-    <img alt="version" src="https://img.shields.io/badge/version-3.1.0-blue?style=flat-square" height="25" />
+    <img alt="version" src="https://img.shields.io/badge/version-3.1.1-blue?style=flat-square" height="25" />
   </a>&nbsp;&nbsp;
   <a href="https://github.com/diorhc/YTP/releases/latest/download/youtube.user.js">
     <img alt="Release" src="https://img.shields.io/badge/Release-Install-brightgreen?style=flat-square" height="25" />
@@ -85,7 +85,10 @@ Feature suggestions go to
 the settings modal.
 
 <div align="center">
-    <img src=".github/assets/stars.webp" height="500" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/diorhc/YTP/assets/stars-dark.svg" />
+    <img src="https://raw.githubusercontent.com/diorhc/YTP/assets/stars-light.svg" width="800" alt="People who starred YouTube+ on GitHub" />
+  </picture>
 </div>
 
 <div align="center">

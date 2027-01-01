@@ -102,7 +102,7 @@ describe('real bundle boots and registers the Zoom feature', () => {
     // The Zoom facade must exist right after boot (module-scope registration).
     const zoom = window.YouTubePlusZoom;
     expect(zoom).toBeDefined();
-    expect(zoom.DESCRIPTOR).toBeDefined();
+    expect(window.YouTubePlusFeatureRegistry.get('zoom')).toBeDefined();
 
     // Route transition: pushState + yt-navigate-finish must reach the
     // dispatcher and keep the watch-route detection in sync.

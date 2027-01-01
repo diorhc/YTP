@@ -55,17 +55,15 @@
    */
 
   function isDevMode() {
-    if (typeof window !== 'undefined') {
-      if (window.__ytpDevMode) return true;
-      const store = window.YouTubePlusSettingsStore;
-      if (store && typeof store.get === 'function') {
-        if (store.get('debugMode')) return true;
-      } else {
-        const parsed = /** @type {LoggerSettings | null} */ (
-          window.YouTubeUtils?.storage?.get('youtube_plus_settings')
-        );
-        if (parsed && typeof parsed === 'object' && parsed.debugMode) return true;
-      }
+    if (window.__ytpDevMode) return true;
+    const store = window.YouTubePlusSettingsStore;
+    if (store && typeof store.get === 'function') {
+      if (store.get('debugMode')) return true;
+    } else {
+      const parsed = /** @type {LoggerSettings | null} */ (
+        window.YouTubeUtils?.storage?.get('youtube_plus_settings')
+      );
+      if (parsed && typeof parsed === 'object' && parsed.debugMode) return true;
     }
     return false;
   }
@@ -381,10 +379,8 @@
     enumerable: true,
   });
 
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusLogger = logger;
-    // YouTubePlusErrorBoundary is owned exclusively by error-boundary.js,
-    // which evaluates earlier (build order 1 vs 2); logger only reads the
-    // boundary via getBoundary() and never writes the facade.
-  }
+  window.YouTubePlusLogger = logger;
+  // YouTubePlusErrorBoundary is owned exclusively by error-boundary.js,
+  // which evaluates earlier (build order 1 vs 2); logger only reads the
+  // boundary via getBoundary() and never writes the facade.
 })();

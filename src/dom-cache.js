@@ -399,7 +399,7 @@
                 callback();
               } catch (e) {
                 logS(e);
-                if (typeof window !== 'undefined' && U?.logError) {
+                if (U?.logError) {
                   U.logError('DOMCache', 'Observer callback error', e);
                 }
               }
@@ -471,7 +471,7 @@
     if (signal) {
       cm?.registerListener?.(signal, 'abort', () => stop(), { once: true }, false);
     }
-    if (typeof window !== 'undefined' && U?.cleanupManager?.registerInterval) {
+    if (U?.cleanupManager?.registerInterval) {
       U.cleanupManager.registerInterval(id);
     }
   }
@@ -562,7 +562,6 @@
    */
   function isPlaylistRootPage() {
     return (
-      typeof window !== 'undefined' &&
       window.location &&
       typeof window.location.pathname === 'string' &&
       window.location.pathname === '/playlist'
@@ -607,8 +606,7 @@
    */
   function resolveRetryFactory() {
     if (typeof U?.createRetryScheduler === 'function') return U.createRetryScheduler;
-    const coordinator =
-      typeof window !== 'undefined' ? window.YouTubePlusMutationCoordinator : null;
+    const coordinator = window.YouTubePlusMutationCoordinator;
     if (coordinator && typeof coordinator.createRetryScheduler === 'function') {
       return opts => coordinator.createRetryScheduler(opts);
     }
@@ -680,37 +678,34 @@
   const globalCache = new DOMCache();
 
   // Export to global namespace.
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusDOMCache = globalCache;
-    /**
-     * @type {(selector: string, timeout?: number, signal?: AbortSignal) => Promise<Element | null>}
-     */
-    const waitForElementGlobal = (selector, timeout, signal) =>
-      waitForElementImpl(selector, timeout, document, signal);
-    window.waitForElement = waitForElementGlobal;
+  window.YouTubePlusDOMCache = globalCache;
+  /**
+   * @type {(selector: string, timeout?: number, signal?: AbortSignal) => Promise<Element | null>}
+   */
+  const waitForElementGlobal = (selector, timeout, signal) =>
+    waitForElementImpl(selector, timeout, document, signal);
+  window.waitForElement = waitForElementGlobal;
 
-    // Also add to YouTubeUtils for the legacy adapter surface.
-    if (U) {
-      U.domCache = globalCache;
-      Object.defineProperty(U, 'waitForElement', {
-        configurable: false,
-        enumerable: true,
-        get() {
-          return (
-            /** @type {string} */ selector,
-            /** @type {number} */ timeout,
-            /** @type {AbortSignal} */ signal
-          ) => waitForElementImpl(selector, timeout, document, signal);
-        },
-        set() {},
-      });
-    }
+  // Also add to YouTubeUtils for the legacy adapter surface.
+  if (U) {
+    Object.defineProperty(U, 'waitForElement', {
+      configurable: false,
+      enumerable: true,
+      get() {
+        return (
+          /** @type {string} */ selector,
+          /** @type {number} */ timeout,
+          /** @type {AbortSignal} */ signal
+        ) => waitForElementImpl(selector, timeout, document, signal);
+      },
+      set() {},
+    });
   }
 
   // Invalidate the cache on navigation. The 'start' phase aggressively drops
   // stale "not found" entries so new-page lookups are fresh; 'finish' clears
   // the rest. Both phases come from the single navigation source in utils.js.
-  if (typeof window !== 'undefined' && window.YouTubePlusCleanupManager) {
+  if (window.YouTubePlusCleanupManager) {
     window.YouTubeUtils?.onNavigate?.(
       () => {
         globalCache.clearNull();
@@ -735,7 +730,7 @@
 
   // Cleanup on unload so the MutationCoordinator subscription
   // does not leak across hot-reload boundaries.
-  if (typeof window !== 'undefined' && window.YouTubePlusCleanupManager) {
+  if (window.YouTubePlusCleanupManager) {
     window.YouTubePlusCleanupManager?.registerListener?.(
       window,
       'pagehide',

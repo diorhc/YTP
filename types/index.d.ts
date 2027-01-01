@@ -360,7 +360,6 @@ declare global {
     };
 
     // ----- Caching / querying -----
-    domCache?: YouTubeDOMCache;
     scopedCache?: unknown;
     selectors?: unknown;
     batchQuery?: (...args: unknown[]) => unknown;
@@ -847,14 +846,8 @@ declare global {
     addButton: (enhancer: unknown, controls?: unknown) => void;
     removeClassicButton?: () => void;
     registerHotkey: (enhancer: unknown) => void;
-    DESCRIPTOR?: YouTubePlusScreenshotFeatureDescriptor;
     loadSettings?: () => void;
     saveSettings?: () => void;
-    getSettings?: () => {
-      storageKey: string;
-      shortcut: { key: string; shiftKey: boolean; altKey: boolean; ctrlKey: boolean };
-    };
-    attachSettingsHandlers?: (container?: Element | null) => void;
     /** Test-only surface: the internal capture step, not part of the facade root. */
     testHooks?: {
       capture: (enhancer: unknown) => boolean;
@@ -872,10 +865,8 @@ declare global {
   interface YouTubePlusSpeedControl {
     addButton: (enhancer: unknown, controls?: unknown) => void;
     removeClassicButton?: () => void;
-    changeSpeed: (enhancer: unknown, speed: number | string, opts?: { silentIndicator?: boolean }) => void;
     applyCurrentSpeed: (enhancer: unknown) => void;
     setupVideoObserver: (enhancer: unknown) => void;
-    showSpeedIndicator: (enhancer: unknown, speed: number) => void;
     adjustSpeedByStep: (
       enhancer: unknown,
       direction: number,
@@ -886,9 +877,6 @@ declare global {
     /** The Speed Control module owns the speed state;
      * restore reads storage once per boot and returns the owned value. */
     restore: () => number;
-    /** Set the owned speed value without persisting. */
-    setSpeed: (n: number) => number;
-    DESCRIPTOR?: YouTubePlusFeatureDescriptor;
   }
 
   interface YouTubePlusZoom {
@@ -982,7 +970,6 @@ declare global {
     openStatsModal?: (type: string, videoId: string, anchor?: Element | null) => void;
     initVideoStats?: () => void;
     ensureShortsStatsButton?: () => void;
-    getPageVideoStats?: () => Record<string, unknown> | null;
     [key: string]: unknown;
   }
 
@@ -1274,11 +1261,9 @@ declare global {
       frameA?: string | null;
       frameB?: string | null;
     };
-    captureCurrentFrame?: () => string | null;
     updateLoopProgressBar?: () => void;
     addClassicLoopButton?: (controls: HTMLElement) => void;
     removeClassicLoopButton?: () => void;
-    refreshVisibility?: (enabled: boolean) => void;
     DESCRIPTOR?: YouTubePlusFeatureDescriptor;
     [key: string]: unknown;
   }
@@ -1290,13 +1275,6 @@ declare global {
   }
 
   interface YouTubePlusTimeResume {
-    createOverlay: (
-      seconds: number,
-      onResume: () => void,
-      onRestart: () => void,
-      videoId?: string,
-      scope?: YouTubePlusFeatureContext
-    ) => void;
     initResume?: () => void;
     [key: string]: unknown;
   }
@@ -1710,6 +1688,7 @@ declare global {
       ids: () => string[];
     };
     getStyle: (id: string) => string;
+    getMotionSource: () => string;
     isStylesReady: () => boolean;
     resolveTheme: () => 'dark' | 'light';
     syncTheme: () => void;
@@ -2100,11 +2079,8 @@ declare global {
     YouTubePlusEventDelegation: YouTubePlusEventDelegation | undefined;
     YouTubePlusDOMCache: YouTubeDOMCache;
     YouTubePlusMutationCoordinator: YouTubePlusMutationCoordinatorAPI | undefined;
-    YouTubePlusMusic: {
-      saveSettings?(settings: Record<string, unknown>): void;
-      applySettingsChanges?(): void;
-      [key: string]: unknown;
-    };
+    /** Test-only surface of music.js. */
+    YouTubePlusMusic?: { applySettingsChanges(): void };
     YouTubePlusStats: YouTubePlusStats;
     YouTubePlusZoom: YouTubePlusZoom;
     YouTubePlusPip: YouTubePlusPip;
@@ -2131,7 +2107,6 @@ declare global {
       };
       refreshVisibility?(enabled: boolean): void;
       removeClassicButtons?(): void;
-      injectStyles?(): void;
       DESCRIPTOR?: YouTubePlusFeatureDescriptor;
       rebuildDownloadDropdown?(): void;
     };
@@ -2165,11 +2140,6 @@ declare global {
     // Legacy aliases (same object, kept for backward compat)
     YouTubeErrorBoundary: YouTubeErrorBoundary;
     YouTubeDOMCache: YouTubeDOMCache;
-    YouTubeMusic: {
-      saveSettings?(settings: Record<string, unknown>): void;
-      applySettingsChanges?(): void;
-      [key: string]: unknown;
-    };
     AdBlocker: YouTubePlusAdBlocker;
 
     // Backward-compat bridges and short aliases with real consumers in src
@@ -2190,8 +2160,9 @@ declare global {
       policy?: ReturnType<typeof trustedTypes.createPolicy> | null;
     };
     YouTubePlusTrustedTypes: typeof YouTubeTrustedTypes;
-    YouTubePlusI18nLoader: {
-      loadTranslations: (lang?: string) => Promise<Record<string, string>>;
+    /** Test-only surface of i18n.js. */
+    YouTubePlusI18nLoader?: {
+      loadTranslations: (lang: string) => Promise<Record<string, string>>;
     };
     ID3Writer: new (buffer?: ArrayBuffer) => {
       setFrame: (

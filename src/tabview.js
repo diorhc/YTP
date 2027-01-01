@@ -9,17 +9,14 @@
  * @param {{ enabled?: boolean }} [opts]
  */
 function _ytpTabviewCore(communicationKey, opts = {}) {
-  if (typeof window !== 'undefined' && window.__ytpMainExecDone__) {
+  if (window.__ytpMainExecDone__) {
     return;
   }
-  if (typeof window !== 'undefined') {
-    window.__ytpMainExecDone__ = true;
-  }
+  window.__ytpMainExecDone__ = true;
 
   const createExecLogger = () => {
-    const isDev =
-      typeof window !== 'undefined' && Boolean(window.__ytpDebug__ || window.__ytpDevMode);
-    return typeof window !== 'undefined' && window.YouTubePlusLogger?.createLogger
+    const isDev = Boolean(window.__ytpDebug__ || window.__ytpDevMode);
+    return window.YouTubePlusLogger?.createLogger
       ? window.YouTubePlusLogger.createLogger('Tabview')
       : {
           error: console.error,
@@ -30,7 +27,7 @@ function _ytpTabviewCore(communicationKey, opts = {}) {
         };
   };
   const _ll = /** @type {ExecLogger} */ (createExecLogger());
-  const _cm = typeof window !== 'undefined' ? window.YouTubePlusCleanupManager : null;
+  const _cm = window.YouTubePlusCleanupManager;
   /**
    * Safe observer registration helper that delegates to _cm if available,
    * or returns the raw observer instance if _cm is not present.
@@ -73,10 +70,9 @@ function _ytpTabviewCore(communicationKey, opts = {}) {
     }
     return null;
   };
-  /** @type {YouTubeSafeDOM | null} */ const _safeDOM =
-    (typeof window !== 'undefined' && window.YouTubeSafeDOM) || null;
+  /** @type {YouTubeSafeDOM | null} */ const _safeDOM = window.YouTubeSafeDOM || null;
   /** @type {YouTubePlusMutationCoordinatorAPI | null} */ const _mc =
-    (typeof window !== 'undefined' && window.YouTubePlusMutationCoordinator) || null;
+    window.YouTubePlusMutationCoordinator || null;
   // The injected page realm has no utils factory; degrade to a no-op rather
   // than failing the script.
   const logNoop = () => {

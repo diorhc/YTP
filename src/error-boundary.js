@@ -334,7 +334,5 @@
     config: errorBoundaryConfig,
   };
 
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusErrorBoundary = /** @type {YouTubeErrorBoundary} */ (errorBoundary);
-  }
+  window.YouTubePlusErrorBoundary = /** @type {YouTubeErrorBoundary} */ (errorBoundary);
 })();

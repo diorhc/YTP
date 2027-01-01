@@ -89,8 +89,6 @@
     return _registerListener(target, type, handler, options, 'session');
   };
 
-  if (typeof window === 'undefined') return;
-
   const isSettingsModalOpen = () => Boolean(U?.isSettingsModalOpen?.());
 
   const tf = (/** @type {string} */ key, /** @type {string} */ fallback) => {

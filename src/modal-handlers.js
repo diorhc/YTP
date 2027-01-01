@@ -813,255 +813,253 @@
     ).join('');
 
   // Export handlers
-  if (typeof window !== 'undefined') {
-    /**
-     * Dispatches generic settings-modal click actions (sidebar nav, save,
-     * external downloader save/reset). Extracted from Basic's enhancer object.
-     * @param {HTMLElement} target - Click target
-     * @param {HTMLElement} modal - Modal element
-     * @param {YouTubePlusModalHandlers & YouTubePlusModalDownloadHandlers} handlers - Modal handlers facade (core + download members)
-     * @param {SettingsModalContext} context - Settings + disposition callbacks
-     * @param {(key: string, params?: Record<string, string | number>) => string} translate - Translation function
-     * @param {() => void} [closeModal] - Completes the modal session; the single
-     *   owner of the close event and DOM removal.
-     */
-    function handleModalClickActions(target, modal, handlers, context, translate, closeModal) {
-      const saveSettings = context.saveSettingsBound || context.saveSettings;
-      const showNotification = context.showNotificationBound || context.showNotification;
+  /**
+   * Dispatches generic settings-modal click actions (sidebar nav, save,
+   * external downloader save/reset). Extracted from Basic's enhancer object.
+   * @param {HTMLElement} target - Click target
+   * @param {HTMLElement} modal - Modal element
+   * @param {YouTubePlusModalHandlers & YouTubePlusModalDownloadHandlers} handlers - Modal handlers facade (core + download members)
+   * @param {SettingsModalContext} context - Settings + disposition callbacks
+   * @param {(key: string, params?: Record<string, string | number>) => string} translate - Translation function
+   * @param {() => void} [closeModal] - Completes the modal session; the single
+   *   owner of the close event and DOM removal.
+   */
+  function handleModalClickActions(target, modal, handlers, context, translate, closeModal) {
+    const saveSettings = context.saveSettingsBound || context.saveSettings;
+    const showNotification = context.showNotificationBound || context.showNotification;
 
-      // Sidebar navigation
-      const navItem = /** @type {HTMLElement | null} */ (
-        target.classList?.contains('yp-settings-nav-item')
-          ? target
-          : target.closest?.('.yp-settings-nav-item')
+    // Sidebar navigation
+    const navItem = /** @type {HTMLElement | null} */ (
+      target.classList?.contains('yp-settings-nav-item')
+        ? target
+        : target.closest?.('.yp-settings-nav-item')
+    );
+    if (navItem) {
+      handlers.handleSidebarNavigation(navItem, modal);
+      return;
+    }
+
+    // Save button
+    if (
+      target.id === 'yp-save-settings' ||
+      target.id === 'yp-save-settings-icon' ||
+      target.closest('#yp-save-settings')
+    ) {
+      saveSettings?.();
+      // The session owns the close event and the DOM removal; closing here
+      // directly would orphan the session's listeners and drop the event.
+      closeModal?.();
+      showNotification?.(translate('settingsSaved'));
+      return;
+    }
+
+    // External downloader save
+    if (target.id === 'download-externalDownloader-save') {
+      handlers.handleExternalDownloaderSave(
+        target,
+        context.settings,
+        // The downstream contract hard-calls the binding callbacks; the cast
+        // only documents that, and the runtime passes the value through.
+        /** @type {() => void} */ (saveSettings),
+        /** @type {() => void} */ (showNotification),
+        translate
       );
-      if (navItem) {
-        handlers.handleSidebarNavigation(navItem, modal);
-        return;
-      }
-
-      // Save button
-      if (
-        target.id === 'yp-save-settings' ||
-        target.id === 'yp-save-settings-icon' ||
-        target.closest('#yp-save-settings')
-      ) {
-        saveSettings?.();
-        // The session owns the close event and the DOM removal; closing here
-        // directly would orphan the session's listeners and drop the event.
-        closeModal?.();
-        showNotification?.(translate('settingsSaved'));
-        return;
-      }
-
-      // External downloader save
-      if (target.id === 'download-externalDownloader-save') {
-        handlers.handleExternalDownloaderSave(
-          target,
-          context.settings,
-          // The downstream contract hard-calls the binding callbacks; the cast
-          // only documents that, and the runtime passes the value through.
-          /** @type {() => void} */ (saveSettings),
-          /** @type {() => void} */ (showNotification),
-          translate
-        );
-        return;
-      }
-
-      // External downloader reset
-      if (target.id === 'download-externalDownloader-reset') {
-        handlers.handleExternalDownloaderReset(
-          modal,
-          context.settings,
-          /** @type {() => void} */ (saveSettings),
-          /** @type {() => void} */ (showNotification),
-          translate
-        );
-      }
+      return;
     }
 
-    /** Toggle the active/aria-checked state over matched element nodes. */
-    function setActiveAriaState_(
-      /** @type {NodeListOf<HTMLElement>} */ nodes,
-      /** @type {(node: HTMLElement) => boolean} */ isMatch
-    ) {
-      const pillOf = (/** @type {Element | undefined} */ node) =>
-        node?.querySelector(':scope > .yp-tab-pill');
-      const list = Array.from(nodes);
-      const lastPill = pillOf(list.find(node => node.classList.contains('active')));
-      nodes.forEach(node => {
-        const isActive = isMatch(node);
-        node.classList.toggle('active', isActive);
-        node.setAttribute('aria-checked', isActive ? 'true' : 'false');
-      });
-      window.YouTubePlusMotion?.slidePill(lastPill, pillOf(list.find(isMatch)));
-    }
-
-    /** Sync the style-button row against a retained material style. */
-    /** A short press-and-settle on the option that just became active. */
-    function popThemeChoice_(/** @type {Element | null} */ choice) {
-      window.YouTubePlusMotion?.play(choice, [{ scale: 0.94 }, { scale: 1 }], { easing: 'pop' });
-    }
-
-    function syncThemeStyleButtons_(
-      /** @type {HTMLElement} */ modal,
-      /** @type {string|undefined} */ layout,
-      /** @type {string|undefined} */ style
-    ) {
-      setActiveAriaState_(
-        modal.querySelectorAll('.yp-theme-style-btn'),
-        btn => btn.dataset.layout === layout && btn.dataset.style === style
+    // External downloader reset
+    if (target.id === 'download-externalDownloader-reset') {
+      handlers.handleExternalDownloaderReset(
+        modal,
+        context.settings,
+        /** @type {() => void} */ (saveSettings),
+        /** @type {() => void} */ (showNotification),
+        translate
       );
     }
-
-    /**
-     * Mark the layout card and style-button pair matching the choice active.
-     * @param {HTMLElement} modal
-     * @param {string|undefined} layout
-     * @param {string|undefined} style
-     */
-    function activateThemeSelection_(modal, layout, style) {
-      setActiveAriaState_(
-        modal.querySelectorAll('.yp-theme-card'),
-        card => card.dataset.value === layout
-      );
-      syncThemeStyleButtons_(modal, layout, style);
-      popThemeChoice_(modal.querySelector('.yp-theme-card.active'));
-    }
-
-    /** Reflect the chosen preference button highlight inside its bar. */
-    function activateThemePrefButton_(
-      /** @type {Element} */ group,
-      /** @type {HTMLElement} */ chosen
-    ) {
-      setActiveAriaState_(group.querySelectorAll('.yp-theme-pref-btn'), btn => btn === chosen);
-    }
-
-    /** Reflect the chosen variant card plus the style row of the retained style. */
-    function activateThemeVariantCards_(
-      /** @type {Element} */ grid,
-      /** @type {HTMLElement} */ modal,
-      /** @type {HTMLElement} */ chosen,
-      /** @type {string|undefined} */ layout,
-      /** @type {string|undefined} */ style
-    ) {
-      setActiveAriaState_(grid.querySelectorAll('.yp-theme-card'), card => card === chosen);
-      syncThemeStyleButtons_(modal, layout, style);
-    }
-
-    /**
-     * Apply a material style-button choice: write both settings, sync the
-     * card/style visuals, live-apply and save.
-     */
-    function handleThemeStyleButton_(
-      /** @type {HTMLElement} */ styleBtn,
-      /** @type {HTMLElement} */ modal,
-      /** @type {YouTubePlusModalHandlers} */ handlers,
-      /** @type {SettingsModalContext} */ context,
-      /** @type {(() => void) | undefined} */ saveSettings
-    ) {
-      const settings = context.settings;
-      const layout = styleBtn.dataset.layout;
-      const style = styleBtn.dataset.style;
-      if (layout && style) {
-        handlers.setSettingByPath(settings, 'styles.themeVariant', layout);
-        handlers.setSettingByPath(settings, 'styles.themeStyle', style);
-        activateThemeSelection_(modal, layout, style);
-        handlers.applySettingLive('styles.themeVariant', context);
-        saveSettings?.();
-      }
-    }
-
-    /**
-     * Apply a settings-card choice (preference or variant): write the
-     * setting, sync its control group, live-apply and save.
-     */
-    function handleThemeOptionCard_(
-      /** @type {HTMLElement} */ themeOption,
-      /** @type {HTMLElement} */ modal,
-      /** @type {YouTubePlusModalHandlers} */ handlers,
-      /** @type {SettingsModalContext} */ context,
-      /** @type {(() => void) | undefined} */ saveSettings
-    ) {
-      const settings = context.settings;
-      const setting = themeOption.dataset.settingCard;
-      const value = themeOption.dataset.value;
-      if (setting && typeof value === 'string') {
-        // A layout opens in its own material: Classic is solid, Vision is glass.
-        // Choosing the active card again keeps the material the user picked.
-        if (setting === 'styles.themeVariant' && settings?.styles?.themeVariant !== value) {
-          handlers.setSettingByPath(
-            settings,
-            'styles.themeStyle',
-            value === 'classic' ? 'solid' : 'glass'
-          );
-        }
-        handlers.setSettingByPath(settings, setting, value);
-        // A card and a preference button sit in different groups; sync whichever
-        // one the clicked card belongs to.
-        const group = themeOption.closest('.yp-theme-pref-bar');
-        if (group) {
-          activateThemePrefButton_(group, themeOption);
-        }
-        const grid = themeOption.closest('.yp-theme-grid');
-        if (grid) {
-          activateThemeVariantCards_(
-            grid,
-            modal,
-            themeOption,
-            value,
-            settings?.styles?.themeStyle || 'glass'
-          );
-        }
-        handlers.applySettingLive(setting, context);
-        saveSettings?.();
-      }
-    }
-
-    /**
-     * Handles clicks on theme cards, appearance toggles, and material style buttons.
-     * Extracted from Basic's enhancer object.
-     * @param {HTMLElement} target - Click target
-     * @param {HTMLElement} modal - Modal element
-     * @param {YouTubePlusModalHandlers} handlers - Modal handlers facade
-     * @param {SettingsModalContext} context - Context object (carries settings + saveSettings)
-     * @returns {boolean} true if handled
-     */
-    function handleThemeOptionsClick(target, modal, handlers, context) {
-      const saveSettings = context.saveSettingsBound || context.saveSettings;
-      const styleBtn = target.closest('.yp-theme-style-btn[data-layout][data-style]');
-      if (styleBtn instanceof HTMLElement) {
-        handleThemeStyleButton_(styleBtn, modal, handlers, context, saveSettings);
-        return true;
-      }
-
-      const themeOption = target.closest(
-        '.yp-theme-card[data-setting-card][data-value],.yp-theme-pref-btn[data-setting-card][data-value]'
-      );
-      if (themeOption instanceof HTMLElement) {
-        handleThemeOptionCard_(themeOption, modal, handlers, context, saveSettings);
-        return true;
-      }
-      return false;
-    }
-
-    window.YouTubePlusModalHandlers = /** @type {YouTubePlusModalHandlers} */ ({
-      setSettingByPath,
-      safelySaveSettings,
-      handleSimpleSettingToggle,
-      activateSettingsSection,
-      handleSidebarNavigation,
-      applySettingLive,
-      scheduleThemeReload,
-      handleMusicSettingToggle,
-      isMusicSetting,
-      initGlassDropdown,
-      handleModalClickActions,
-      handleThemeOptionsClick,
-      resolveModifierComboValue,
-      formatModifierComboLabel,
-      buildModifierComboOptionItems,
-      buildModifierComboDropdownItems,
-    });
   }
+
+  /** Toggle the active/aria-checked state over matched element nodes. */
+  function setActiveAriaState_(
+    /** @type {NodeListOf<HTMLElement>} */ nodes,
+    /** @type {(node: HTMLElement) => boolean} */ isMatch
+  ) {
+    const pillOf = (/** @type {Element | undefined} */ node) =>
+      node?.querySelector(':scope > .yp-tab-pill');
+    const list = Array.from(nodes);
+    const lastPill = pillOf(list.find(node => node.classList.contains('active')));
+    nodes.forEach(node => {
+      const isActive = isMatch(node);
+      node.classList.toggle('active', isActive);
+      node.setAttribute('aria-checked', isActive ? 'true' : 'false');
+    });
+    window.YouTubePlusMotion?.slidePill(lastPill, pillOf(list.find(isMatch)));
+  }
+
+  /** Sync the style-button row against a retained material style. */
+  /** A short press-and-settle on the option that just became active. */
+  function popThemeChoice_(/** @type {Element | null} */ choice) {
+    window.YouTubePlusMotion?.play(choice, [{ scale: 0.94 }, { scale: 1 }], { easing: 'pop' });
+  }
+
+  function syncThemeStyleButtons_(
+    /** @type {HTMLElement} */ modal,
+    /** @type {string|undefined} */ layout,
+    /** @type {string|undefined} */ style
+  ) {
+    setActiveAriaState_(
+      modal.querySelectorAll('.yp-theme-style-btn'),
+      btn => btn.dataset.layout === layout && btn.dataset.style === style
+    );
+  }
+
+  /**
+   * Mark the layout card and style-button pair matching the choice active.
+   * @param {HTMLElement} modal
+   * @param {string|undefined} layout
+   * @param {string|undefined} style
+   */
+  function activateThemeSelection_(modal, layout, style) {
+    setActiveAriaState_(
+      modal.querySelectorAll('.yp-theme-card'),
+      card => card.dataset.value === layout
+    );
+    syncThemeStyleButtons_(modal, layout, style);
+    popThemeChoice_(modal.querySelector('.yp-theme-card.active'));
+  }
+
+  /** Reflect the chosen preference button highlight inside its bar. */
+  function activateThemePrefButton_(
+    /** @type {Element} */ group,
+    /** @type {HTMLElement} */ chosen
+  ) {
+    setActiveAriaState_(group.querySelectorAll('.yp-theme-pref-btn'), btn => btn === chosen);
+  }
+
+  /** Reflect the chosen variant card plus the style row of the retained style. */
+  function activateThemeVariantCards_(
+    /** @type {Element} */ grid,
+    /** @type {HTMLElement} */ modal,
+    /** @type {HTMLElement} */ chosen,
+    /** @type {string|undefined} */ layout,
+    /** @type {string|undefined} */ style
+  ) {
+    setActiveAriaState_(grid.querySelectorAll('.yp-theme-card'), card => card === chosen);
+    syncThemeStyleButtons_(modal, layout, style);
+  }
+
+  /**
+   * Apply a material style-button choice: write both settings, sync the
+   * card/style visuals, live-apply and save.
+   */
+  function handleThemeStyleButton_(
+    /** @type {HTMLElement} */ styleBtn,
+    /** @type {HTMLElement} */ modal,
+    /** @type {YouTubePlusModalHandlers} */ handlers,
+    /** @type {SettingsModalContext} */ context,
+    /** @type {(() => void) | undefined} */ saveSettings
+  ) {
+    const settings = context.settings;
+    const layout = styleBtn.dataset.layout;
+    const style = styleBtn.dataset.style;
+    if (layout && style) {
+      handlers.setSettingByPath(settings, 'styles.themeVariant', layout);
+      handlers.setSettingByPath(settings, 'styles.themeStyle', style);
+      activateThemeSelection_(modal, layout, style);
+      handlers.applySettingLive('styles.themeVariant', context);
+      saveSettings?.();
+    }
+  }
+
+  /**
+   * Apply a settings-card choice (preference or variant): write the
+   * setting, sync its control group, live-apply and save.
+   */
+  function handleThemeOptionCard_(
+    /** @type {HTMLElement} */ themeOption,
+    /** @type {HTMLElement} */ modal,
+    /** @type {YouTubePlusModalHandlers} */ handlers,
+    /** @type {SettingsModalContext} */ context,
+    /** @type {(() => void) | undefined} */ saveSettings
+  ) {
+    const settings = context.settings;
+    const setting = themeOption.dataset.settingCard;
+    const value = themeOption.dataset.value;
+    if (setting && typeof value === 'string') {
+      // A layout opens in its own material: Classic is solid, Vision is glass.
+      // Choosing the active card again keeps the material the user picked.
+      if (setting === 'styles.themeVariant' && settings?.styles?.themeVariant !== value) {
+        handlers.setSettingByPath(
+          settings,
+          'styles.themeStyle',
+          value === 'classic' ? 'solid' : 'glass'
+        );
+      }
+      handlers.setSettingByPath(settings, setting, value);
+      // A card and a preference button sit in different groups; sync whichever
+      // one the clicked card belongs to.
+      const group = themeOption.closest('.yp-theme-pref-bar');
+      if (group) {
+        activateThemePrefButton_(group, themeOption);
+      }
+      const grid = themeOption.closest('.yp-theme-grid');
+      if (grid) {
+        activateThemeVariantCards_(
+          grid,
+          modal,
+          themeOption,
+          value,
+          settings?.styles?.themeStyle || 'glass'
+        );
+      }
+      handlers.applySettingLive(setting, context);
+      saveSettings?.();
+    }
+  }
+
+  /**
+   * Handles clicks on theme cards, appearance toggles, and material style buttons.
+   * Extracted from Basic's enhancer object.
+   * @param {HTMLElement} target - Click target
+   * @param {HTMLElement} modal - Modal element
+   * @param {YouTubePlusModalHandlers} handlers - Modal handlers facade
+   * @param {SettingsModalContext} context - Context object (carries settings + saveSettings)
+   * @returns {boolean} true if handled
+   */
+  function handleThemeOptionsClick(target, modal, handlers, context) {
+    const saveSettings = context.saveSettingsBound || context.saveSettings;
+    const styleBtn = target.closest('.yp-theme-style-btn[data-layout][data-style]');
+    if (styleBtn instanceof HTMLElement) {
+      handleThemeStyleButton_(styleBtn, modal, handlers, context, saveSettings);
+      return true;
+    }
+
+    const themeOption = target.closest(
+      '.yp-theme-card[data-setting-card][data-value],.yp-theme-pref-btn[data-setting-card][data-value]'
+    );
+    if (themeOption instanceof HTMLElement) {
+      handleThemeOptionCard_(themeOption, modal, handlers, context, saveSettings);
+      return true;
+    }
+    return false;
+  }
+
+  window.YouTubePlusModalHandlers = /** @type {YouTubePlusModalHandlers} */ ({
+    setSettingByPath,
+    safelySaveSettings,
+    handleSimpleSettingToggle,
+    activateSettingsSection,
+    handleSidebarNavigation,
+    applySettingLive,
+    scheduleThemeReload,
+    handleMusicSettingToggle,
+    isMusicSetting,
+    initGlassDropdown,
+    handleModalClickActions,
+    handleThemeOptionsClick,
+    resolveModifierComboValue,
+    formatModifierComboLabel,
+    buildModifierComboOptionItems,
+    buildModifierComboDropdownItems,
+  });
 })();

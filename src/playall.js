@@ -289,8 +289,7 @@
   const gmInfo =
     (typeof globalThis !== 'undefined' &&
       /** @type {{ GM_info?: { script?: { version?: string } } }} */ (globalThis).GM_info) ||
-    (typeof window !== 'undefined' &&
-      /** @type {{ GM_info?: { script?: { version?: string } } }} */ (window).GM_info) ||
+    /** @type {{ GM_info?: { script?: { version?: string } } }} */ (window).GM_info ||
     null;
 
   const scriptVersion = gmInfo?.script?.version ?? null;
@@ -1737,9 +1736,7 @@
 
   // Feature facade
   const YouTubePlusPlayall = {};
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusPlayall = YouTubePlusPlayall;
-  }
+  window.YouTubePlusPlayall = YouTubePlusPlayall;
 
   // Test-only surface: internal entry points and state accessors live here,
   // not on the facade root.

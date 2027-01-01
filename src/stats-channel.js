@@ -1455,12 +1455,10 @@
       if (!(/** @type {PageTransitionEvent} */ (event).persisted)) cleanup();
     });
 
-    if (typeof window !== 'undefined') {
-      window.YouTubePlusStats = Object.assign(window.YouTubePlusStats || {}, {
-        init,
-        cleanup,
-      });
-    }
+    window.YouTubePlusStats = Object.assign(window.YouTubePlusStats || {}, {
+      init,
+      cleanup,
+    });
 
     // Route-scoped overlay: styles, observers, navigation listeners and the
     // live-counter interval are acquired through the feature context, so

@@ -5,7 +5,7 @@
 
 (function () {
   const logS = window.YouTubePlusMakeLogS('MutationCoordinator');
-  if (typeof window === 'undefined' || window.YouTubePlusMutationCoordinator) return;
+  if (window.YouTubePlusMutationCoordinator) return;
   const mcLogger = window.YouTubeUtils?.logger || null;
 
   // Internal types
@@ -827,7 +827,7 @@
   // being left and resumes when the new page is ready, so it never processes
   // mutations on the dying DOM. Both phases come from the single navigation
   // source in utils.js.
-  if (typeof window !== 'undefined' && window.YouTubePlusCleanupManager) {
+  if (window.YouTubePlusCleanupManager) {
     window.YouTubePlusCleanupManager?.registerListener?.(
       window,
       'pagehide',
@@ -842,7 +842,5 @@
     window.YouTubeUtils?.onNavigate?.(resume, { phase: 'finish', scope: 'session' });
   }
 
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusMutationCoordinator = api;
-  }
+  window.YouTubePlusMutationCoordinator = api;
 })();

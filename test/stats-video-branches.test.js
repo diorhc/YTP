@@ -141,6 +141,7 @@ function setupDeps() {
       isShortsRoute: canonUtils.isShortsRoute,
       logError: jest.fn(),
       logSuppressed: jest.fn(),
+      exposeTestHooks: global.ytpExposeTestHooks,
       debounce: fn => fn,
       logger: { debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
       $: (sel, ctx = document) => (ctx || document).querySelector(sel),

@@ -539,24 +539,14 @@ async function processTabviewCoreSource(mode) {
 }
 
 /**
- * The core text as a JavaScript expression. The chunked form keeps every
- * physical line short, because GreasyFork flags a long line containing
- * "function" as minified, and Terser folds a concatenation back into one line.
+ * The core text as a JavaScript expression. A template literal keeps the line
+ * breaks of the text, so the published bundle has no long line (GreasyFork
+ * flags one containing "function" as minified) and needs few escapes.
  * @param {string} source
- * @param {boolean} chunked
  * @returns {string}
  */
-function tabviewCoreExpression(source, chunked) {
-  if (!chunked) return JSON.stringify(source);
-  const CHUNK = 2000;
-  // Cut after a newline only, so no word of the core is split in the bundle.
-  const chunks = [''];
-  for (const line of source.split(/(?<=\n)/)) {
-    const last = chunks.length - 1;
-    if (chunks[last] && chunks[last].length + line.length > CHUNK) chunks.push(line);
-    else chunks[last] += line;
-  }
-  return `\n${chunks.map(chunk => `  ${JSON.stringify(chunk)}`).join(' +\n')}`;
+function tabviewCoreExpression(source) {
+  return `\`${source.replace(/[`\\]|\$\{/g, '\\$&')}\``;
 }
 
 /**
@@ -564,22 +554,16 @@ function tabviewCoreExpression(source, chunked) {
  * never compiled or rewritten by the sandbox pipeline, and the result is
  * re-validated because Terser never saw it.
  * @param {string} code
- * @param {string | { chunked?: boolean }} [coreSource]
- * @param {{ chunked?: boolean }} [options]
+ * @param {string} [source]
  * @returns {string}
  */
-function injectTabviewCoreText(code, coreSource, options = {}) {
-  const source =
-    typeof coreSource === 'string' ? coreSource : tabviewCoreSource.readTabviewCoreSource();
-  const opts = typeof coreSource === 'object' && coreSource !== null ? coreSource : options;
+function injectTabviewCoreText(code, source = tabviewCoreSource.readTabviewCoreSource()) {
   if (!code.includes(TABVIEW_CORE_PLACEHOLDER)) {
     throw new Error(
       '[Build Error] the tabview core placeholder is missing from the bundle; the core would ship as a dangling call.'
     );
   }
-  const injected = code
-    .split(TABVIEW_CORE_PLACEHOLDER)
-    .join(tabviewCoreExpression(source, opts.chunked !== false));
+  const injected = code.split(TABVIEW_CORE_PLACEHOLDER).join(tabviewCoreExpression(source));
   assertTabviewCoreInjectedOnce(injected);
   try {
     new vm.Script(injected, { filename: 'tabview-core-injection' });
@@ -1278,10 +1262,17 @@ async function optimizeOrMinify(code, outPath) {
 }
 
 /**
- * Replace leading indentation (Terser's 2 spaces per level) with tabs so the
- * beautified readable bundle stays inside GreasyFork's size band. A line that
- * begins inside a template literal is string content and is left untouched; the
- * AST is used to find those ranges.
+ * Indentation levels every module line carries: the host gate function, its
+ * `try` block and the module's own IIFE.
+ */
+const WRAPPER_INDENT = 3;
+
+/**
+ * Replace leading indentation (Terser's 2 spaces per level) with tabs, without
+ * the levels of the module wrapper, so the beautified readable bundle stays
+ * inside GreasyFork's size band. A line that begins inside a template literal
+ * is string content and is left untouched; the AST is used to find those
+ * ranges.
  * @param {string} code
  * @returns {string}
  */
@@ -1336,7 +1327,9 @@ function reindentWithTabs(code) {
     const lineStart = offset;
     offset += line.length + 1;
     out.push(
-      inTemplate(lineStart) ? line : line.replace(/^(?: {2})+/, m => '\t'.repeat(m.length / 2))
+      inTemplate(lineStart)
+        ? line
+        : line.replace(/^(?: {2})+/, m => '\t'.repeat(Math.max(0, m.length / 2 - WRAPPER_INDENT)))
     );
   }
   return out.join('\n');
@@ -1360,7 +1353,7 @@ async function performReadableRelease(code, outPath) {
   if (verbose) globalThis.console.log('Running readable release build (compress, no mangle)');
 
   const debugPath = outPath.replace(/\.js$/, '.unoptimized.js');
-  fs.writeFileSync(debugPath, injectTabviewCoreText(code, { chunked: false }), 'utf8');
+  fs.writeFileSync(debugPath, injectTabviewCoreText(code), 'utf8');
   globalThis.console.log(`✓ Wrote unoptimized code to ${path.basename(debugPath)} for debugging`);
 
   try {
@@ -1420,12 +1413,10 @@ async function performReadableRelease(code, outPath) {
 
     // Tabs instead of Terser's 2-space indent shrink the published readable
     // bundle without touching template-literal content. The page-realm core is
-    // injected afterwards, as short concatenated literals, because Terser would
-    // fold it back into a single line GreasyFork flags as minified.
+    // injected afterwards, because Terser would fold it into a single line
+    // GreasyFork flags as minified.
     const readableCore = await processTabviewCoreSource('readable');
-    const output = injectTabviewCoreText(reindentWithTabs(result.code), readableCore, {
-      chunked: true,
-    });
+    const output = injectTabviewCoreText(reindentWithTabs(result.code), readableCore);
     fs.writeFileSync(outPath, output, 'utf8');
 
     const originalSize = Buffer.byteLength(code, 'utf8');
@@ -1633,7 +1624,7 @@ async function performTerserMinification(code, outPath) {
   if (minifySourceMap) {
     // A source-mapped dev build keeps the core inside Terser's input so the map
     // stays consistent; the release builds inject it afterwards instead.
-    finalCode = injectTabviewCoreText(finalCode, minCore, { chunked: false });
+    finalCode = injectTabviewCoreText(finalCode, minCore);
   }
 
   if (minifySourceMap && minified.map) {
@@ -1642,7 +1633,7 @@ async function performTerserMinification(code, outPath) {
     finalCode = `${finalCode}\n//# sourceMappingURL=${path.basename(mapPath)}\n`;
     if (verbose) globalThis.console.log(`✓ Source map written: ${mapPath}`);
   } else {
-    finalCode = injectTabviewCoreText(finalCode, minCore, { chunked: false });
+    finalCode = injectTabviewCoreText(finalCode, minCore);
   }
 
   fs.writeFileSync(outPath, finalCode, 'utf8');
@@ -1718,8 +1709,7 @@ async function buildOnceCustom(outPath) {
   }
 
   startPerfTimer('writeFile');
-  const codeToWrite =
-    !minify && !readableRelease ? injectTabviewCoreText(code, { chunked: false }) : code;
+  const codeToWrite = !minify && !readableRelease ? injectTabviewCoreText(code) : code;
   if (dryRun) {
     globalThis.console.log(
       `  ✓ Dry-run: would write ${outPath} (${(Buffer.byteLength(codeToWrite, 'utf8') / 1024).toFixed(2)}KB)`

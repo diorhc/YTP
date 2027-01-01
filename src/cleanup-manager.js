@@ -680,36 +680,34 @@
     };
   })();
 
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusCleanupManager = /** @type {CleanupManager} */ (cleanupManager);
-    // Mirror onto YouTubeUtils only when the facade already exists (utils.js
-    // has loaded first). utils.js owns creating YouTubeUtils, so this stays a
-    // guarded mirror: an unconditional assignment would no-op when utils.js
-    // loads later and would break callers that read `YouTubeUtils.cleanupManager`.
-    if (window.YouTubeUtils && !window.YouTubeUtils.cleanupManager) {
-      window.YouTubeUtils.cleanupManager = /** @type {CleanupManager} */ (cleanupManager);
-    }
-
-    const startHandler = () => {
-      cleanupManager.notifyNavigateStart();
-    };
-    const finishHandler = () => {
-      cleanupManager.notifyNavigateFinish();
-    };
-    // Follow the single navigation source (utils.js) rather than YouTube's raw
-    // lifecycle events, which only that module subscribes to.
-    cleanupManager.registerListener(
-      window,
-      'yp-navigate',
-      /** @type {EventListener} */ (
-        event => {
-          const phase = /** @type {CustomEvent} */ (event).detail?.phase;
-          if (phase === 'start') startHandler();
-          else if (phase === 'finish') finishHandler();
-        }
-      ),
-      { passive: true },
-      true
-    );
+  window.YouTubePlusCleanupManager = /** @type {CleanupManager} */ (cleanupManager);
+  // Mirror onto YouTubeUtils only when the facade already exists (utils.js
+  // has loaded first). utils.js owns creating YouTubeUtils, so this stays a
+  // guarded mirror: an unconditional assignment would no-op when utils.js
+  // loads later and would break callers that read `YouTubeUtils.cleanupManager`.
+  if (window.YouTubeUtils && !window.YouTubeUtils.cleanupManager) {
+    window.YouTubeUtils.cleanupManager = /** @type {CleanupManager} */ (cleanupManager);
   }
+
+  const startHandler = () => {
+    cleanupManager.notifyNavigateStart();
+  };
+  const finishHandler = () => {
+    cleanupManager.notifyNavigateFinish();
+  };
+  // Follow the single navigation source (utils.js) rather than YouTube's raw
+  // lifecycle events, which only that module subscribes to.
+  cleanupManager.registerListener(
+    window,
+    'yp-navigate',
+    /** @type {EventListener} */ (
+      event => {
+        const phase = /** @type {CustomEvent} */ (event).detail?.phase;
+        if (phase === 'start') startHandler();
+        else if (phase === 'finish') finishHandler();
+      }
+    ),
+    { passive: true },
+    true
+  );
 })();

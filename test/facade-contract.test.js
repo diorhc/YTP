@@ -250,7 +250,7 @@ describe('Public facade contract', () => {
     }
 
     captureFacades(savedFacades);
-    for (const k of ['YouTubeStats', 'YouTubeMusic', 'YouTubePlusStyleResources']) {
+    for (const k of ['YouTubeStats', 'YouTubePlusStyleResources']) {
       if (window[k] !== undefined) savedFacades[k] = window[k];
     }
   });
@@ -301,7 +301,6 @@ describe('Public facade contract', () => {
     ['YouTubePlusMutationCoordinator', ''],
     ['YouTubePlusEventDelegation', ''],
     ['YouTubePlusI18n', ''],
-    ['YouTubePlusI18nLoader', ''],
     ['YouTubePlusSettingsHelpers', ''],
     ['YouTubePlusFeatureRegistry', ''],
     ['YouTubePlusVisionDockHost', ''],

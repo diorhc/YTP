@@ -71,6 +71,125 @@ describe('Classic loop surface removal', () => {
   });
 });
 
+describe('Loop setting', () => {
+  const LOOP_KEY = 'ytp_loop_v1';
+  const store = () => window.YouTubePlusSettingsStore;
+  const loop = () => window.YouTubePlusTimeLoop;
+  const savedLoop = () => JSON.parse(store().readGmKey(LOOP_KEY));
+
+  /** @param {{ enabled?: boolean, variant?: string }} [options] */
+  const load = ({ enabled = true, variant = 'classic' } = {}) => {
+    loadCore();
+    store().set('styles.themeVariant', variant);
+    store().set('enableLoop', enabled);
+    window.YouTubeUtils.NotificationManager = { show: jest.fn(), remove: jest.fn() };
+    require('../src/time.js');
+  };
+
+  const addVideo = () => {
+    const video = document.createElement('video');
+    document.querySelector('#movie_player').appendChild(video);
+    return video;
+  };
+
+  beforeEach(() => {
+    jest.resetModules();
+    delete window.__ytpTimeInitDone__;
+    document.head.innerHTML = '';
+    localStorage.clear();
+    watchPage();
+  });
+
+  afterEach(() => {
+    window.YouTubePlusFeatureRegistry?.FeatureLifecycle?._reset?.();
+  });
+
+  test('off at load, the Classic button is not added', () => {
+    load({ enabled: false });
+    const controls = mountControls();
+
+    loop().addClassicLoopButton(controls);
+
+    expect(controls.querySelector('.yp-loop-button')).toBeNull();
+    expect(document.getElementById('yp-classic-loop-dropdown')).toBeNull();
+  });
+
+  test('the Classic button follows the setting without a reload', () => {
+    load();
+    const controls = mountControls();
+    loop().addClassicLoopButton(controls);
+    expect(controls.querySelectorAll('.yp-loop-button')).toHaveLength(1);
+
+    store().set('enableLoop', false);
+    expect(controls.querySelector('.yp-loop-button')).toBeNull();
+    expect(document.getElementById('yp-classic-loop-dropdown')).toBeNull();
+
+    store().set('enableLoop', true);
+    expect(controls.querySelectorAll('.yp-loop-button')).toHaveLength(1);
+    controls.querySelector('.yp-loop-button').click();
+    expect(loop().getLoopState().enabled).toBe(true);
+  });
+
+  test('turning the setting on leaves the first mount to the page setup', () => {
+    load({ enabled: false });
+    const controls = mountControls();
+
+    store().set('enableLoop', true);
+
+    expect(controls.querySelector('.yp-loop-button')).toBeNull();
+  });
+
+  test.each(['classic', 'vision'])('turning it off ends a running loop in %s', variant => {
+    load({ variant });
+    const video = addVideo();
+    loop().toggleLoop();
+    expect(video.loop).toBe(true);
+
+    store().set('enableLoop', false);
+
+    expect(video.loop).toBe(false);
+    expect(loop().getLoopState().enabled).toBe(false);
+    expect(savedLoop().enabled).toBe(false);
+
+    store().set('enableLoop', true);
+    expect(video.loop).toBe(false);
+  });
+
+  test('turning it off stops an A-B loop and keeps its points', () => {
+    load();
+    const video = addVideo();
+    video.currentTime = 10;
+    loop().setLoopPoint('A');
+    video.currentTime = 20;
+    loop().setLoopPoint('B');
+    loop().toggleLoop();
+    video.currentTime = 25;
+    video.dispatchEvent(new Event('timeupdate'));
+    expect(video.currentTime).toBe(10);
+
+    store().set('enableLoop', false);
+
+    video.currentTime = 25;
+    video.dispatchEvent(new Event('timeupdate'));
+    expect(video.currentTime).toBe(25);
+    expect(loop().getLoopState()).toMatchObject({
+      enabled: false,
+      pointA: 10,
+      pointB: 20,
+    });
+  });
+
+  test("turning it off leaves the browser's own repeat alone", () => {
+    load();
+    const video = addVideo();
+    video.loop = true;
+
+    store().set('enableLoop', false);
+
+    expect(video.loop).toBe(true);
+  });
+});
+
 describe('Classic speed button removal', () => {
   beforeEach(() => {
     jest.resetModules();

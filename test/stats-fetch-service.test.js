@@ -48,6 +48,7 @@ function installStatsGlobals() {
     writable: true,
     value: {
       logSuppressed: jest.fn(),
+      exposeTestHooks: global.ytpExposeTestHooks,
       setSafeHTML: (el, html) => {
         if (el) el.innerHTML = html;
       },

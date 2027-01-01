@@ -81,7 +81,6 @@ function setupDeps(hasBlob) {
 afterEach(() => {
   delete globalThis.GM_addValueChangeListener;
   delete window.YouTubePlusMusic;
-  delete window.YouTubeMusic;
   delete window.YouTubePlusSettingsStore;
   delete window.YouTubePlusCleanupManager;
 });

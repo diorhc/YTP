@@ -53,7 +53,7 @@ const basicHasSettingsButton_ = () => {
   if (cache && typeof cache.querySelector === 'function') {
     return !!cache.querySelector(BASIC_SETTINGS_BUTTON_SEL_, document, true);
   }
-  return typeof document !== 'undefined' && !!document.querySelector(BASIC_SETTINGS_BUTTON_SEL_);
+  return !!document.querySelector(BASIC_SETTINGS_BUTTON_SEL_);
 };
 
 const createActiveNotificationsStore_ = () => {
@@ -71,27 +71,23 @@ const createActiveNotificationsStore_ = () => {
       return el ? ws.has(el) : false;
     },
     get size() {
-      const container =
-        typeof document !== 'undefined' ? document.getElementById(BASIC_NOTIF_CONTAINER_ID_) : null;
+      const container = document.getElementById(BASIC_NOTIF_CONTAINER_ID_);
       return container ? container.children.length : 0;
     },
     forEach(/** @type {(item: Element) => void} */ fn) {
-      const container =
-        typeof document !== 'undefined' ? document.getElementById(BASIC_NOTIF_CONTAINER_ID_) : null;
+      const container = document.getElementById(BASIC_NOTIF_CONTAINER_ID_);
       if (container) {
         Array.from(container.children).forEach(fn);
       }
     },
     clear() {
-      const container =
-        typeof document !== 'undefined' ? document.getElementById(BASIC_NOTIF_CONTAINER_ID_) : null;
+      const container = document.getElementById(BASIC_NOTIF_CONTAINER_ID_);
       if (container) {
         container.replaceChildren();
       }
     },
     [Symbol.iterator]() {
-      const container =
-        typeof document !== 'undefined' ? document.getElementById(BASIC_NOTIF_CONTAINER_ID_) : null;
+      const container = document.getElementById(BASIC_NOTIF_CONTAINER_ID_);
       const children = container ? Array.from(container.children) : [];
       return children[Symbol.iterator]();
     },
@@ -189,7 +185,7 @@ const NotificationManager = {
     const _notifContainerId = BASIC_NOTIF_CONTAINER_ID_;
     let _notifContainer =
       window.YouTubePlusDOMCache?.getElementById?.(_notifContainerId) ||
-      (typeof document !== 'undefined' ? document.getElementById(_notifContainerId) : null);
+      document.getElementById(_notifContainerId);
     if (!_notifContainer) {
       _notifContainer = document.createElement('div');
       _notifContainer.id = _notifContainerId;
@@ -290,76 +286,70 @@ window.YouTubePlusCleanupManager?.registerListener?.(
 // so they were removed (Stage 10 console-noise fix).
 
 // Make available globally
-if (typeof window !== 'undefined') {
-  // utils.js (build order) owns the facade; only NotificationManager lives
-  // here, and it is only added when the facade does not already carry one.
-  const existing = window.YouTubeUtils;
-  if (existing.NotificationManager === undefined) {
-    existing.NotificationManager = NotificationManager;
+// utils.js (build order) owns the facade; only NotificationManager lives
+// here, and it is only added when the facade does not already carry one.
+const coreUtils = window.YouTubeUtils;
+if (coreUtils.NotificationManager === undefined) {
+  coreUtils.NotificationManager = NotificationManager;
+}
+
+// The running version comes from the userscript metadata, never a
+// hardcoded literal (literals drifted out of sync here before).
+const basicScriptVersion = coreUtils.getScriptVersion?.() ?? 'dev';
+
+// Add initialization health check (non-intrusive)
+coreUtils.logger?.debug?.(`[YouTube+ v${basicScriptVersion}] Core utilities merged`);
+
+window.YouTubePlusDebug = {
+  version: basicScriptVersion,
+  clearAll: () => {
+    coreUtils.cleanupManager.cleanup();
+    window.YouTubePlusDOMCache?.invalidate?.();
+    coreUtils.StyleManager.clear();
+    NotificationManager.clearAll();
+    coreUtils.logger?.debug?.('[YouTube+] All resources cleared');
+  },
+  stats: () => ({
+    observers: coreUtils.cleanupManager.observers.size,
+    listeners: coreUtils.cleanupManager.listeners.size,
+    intervals: coreUtils.cleanupManager.intervals.size,
+    timeouts: coreUtils.cleanupManager.timeouts.size,
+    animationFrames: coreUtils.cleanupManager.animationFrames.size,
+    styles: coreUtils.StyleManager.styles.size,
+    notifications: NotificationManager.activeNotifications.size,
+  }),
+};
+// Page-context (unsafeWindow) exposure is opt-in: the Debug surface is the
+// only thing allowed past the sandbox boundary, and only when the user
+// enables the debug-surface setting (default off).
+const debugSurfaceEnabled = window.YouTubePlusSettingsStore?.get?.('enableDebugSurface') === true;
+if (debugSurfaceEnabled && typeof unsafeWindow !== 'undefined') {
+  unsafeWindow.YouTubePlusDebug = window.YouTubePlusDebug;
+}
+
+// Startup notification, once per session. sessionStorage throws in sandboxed
+// frames, and that must not stop the boot.
+let firstStart = true;
+try {
+  if (typeof sessionStorage !== 'undefined') {
+    firstStart = !sessionStorage.getItem('youtube_plus_started');
+    if (firstStart) sessionStorage.setItem('youtube_plus_started', 'true');
   }
-
-  // Local alias for downstream code in this file
-  const YouTubeUtils = window.YouTubeUtils;
-
-  // The running version comes from the userscript metadata, never a
-  // hardcoded literal (literals drifted out of sync here before).
-  const basicScriptVersion = YouTubeUtils?.getScriptVersion?.() ?? 'dev';
-
-  // Add initialization health check (non-intrusive)
-  window.YouTubeUtils &&
-    YouTubeUtils.logger?.debug?.(`[YouTube+ v${basicScriptVersion}] Core utilities merged`);
-
-  window.YouTubePlusDebug = {
-    version: basicScriptVersion,
-    clearAll: () => {
-      YouTubeUtils.cleanupManager.cleanup();
-      window.YouTubePlusDOMCache?.invalidate?.();
-      YouTubeUtils.StyleManager.clear();
-      NotificationManager.clearAll();
-      window.YouTubeUtils && YouTubeUtils.logger?.debug?.('[YouTube+] All resources cleared');
-    },
-    stats: () => ({
-      observers: YouTubeUtils.cleanupManager.observers.size,
-      listeners: YouTubeUtils.cleanupManager.listeners.size,
-      intervals: YouTubeUtils.cleanupManager.intervals.size,
-      timeouts: YouTubeUtils.cleanupManager.timeouts.size,
-      animationFrames: YouTubeUtils.cleanupManager.animationFrames.size,
-      styles: YouTubeUtils.StyleManager.styles.size,
-      notifications: NotificationManager.activeNotifications.size,
-    }),
-  };
-  // Page-context (unsafeWindow) exposure is opt-in: the Debug surface is the
-  // only thing allowed past the sandbox boundary, and only when the user
-  // enables the debug-surface setting (default off).
-  const debugSurfaceEnabled = window.YouTubePlusSettingsStore?.get?.('enableDebugSurface') === true;
-  if (debugSurfaceEnabled && typeof unsafeWindow !== 'undefined') {
-    unsafeWindow.YouTubePlusDebug = window.YouTubePlusDebug;
-  }
-
-  // Startup notification, once per session. sessionStorage throws in sandboxed
-  // frames, and that must not stop the boot.
-  let firstStart = true;
-  try {
-    if (typeof sessionStorage !== 'undefined') {
-      firstStart = !sessionStorage.getItem('youtube_plus_started');
-      if (firstStart) sessionStorage.setItem('youtube_plus_started', 'true');
+} catch (_e) {
+  logS(_e);
+  // sessionStorage unavailable (sandboxed page): assume first start.
+  firstStart = true;
+}
+if (firstStart) {
+  window.YouTubePlusCleanupManager?.timeout?.(() => {
+    if (coreUtils.NotificationManager) {
+      coreUtils.NotificationManager.show(`YouTube+ v${basicScriptVersion} loaded`, {
+        type: 'success',
+        duration: 2000,
+        position: 'bottom-right',
+      });
     }
-  } catch (_e) {
-    logS(_e);
-    // sessionStorage unavailable (sandboxed page): assume first start.
-    firstStart = true;
-  }
-  if (firstStart) {
-    window.YouTubePlusCleanupManager?.timeout?.(() => {
-      if (YouTubeUtils.NotificationManager) {
-        YouTubeUtils.NotificationManager.show(`YouTube+ v${basicScriptVersion} loaded`, {
-          type: 'success',
-          duration: 2000,
-          position: 'bottom-right',
-        });
-      }
-    }, 1000);
-  }
+  }, 1000);
 }
 // YouTube enhancements module
 (function () {
@@ -391,7 +381,7 @@ if (typeof window !== 'undefined') {
     // Settings
     /** @type {YoutubePlusSettings} */
     settings: (function () {
-      const store = typeof window !== 'undefined' ? window.YouTubePlusSettingsStore : null;
+      const store = window.YouTubePlusSettingsStore;
       if (store && typeof store.load === 'function') {
         return store.load();
       }
@@ -430,9 +420,7 @@ if (typeof window !== 'undefined') {
       const cache = window.YouTubePlusDOMCache;
       return cache && typeof cache.querySelector === 'function'
         ? cache.querySelector(selector, document, !useCache)
-        : typeof document !== 'undefined'
-          ? document.querySelector(selector)
-          : null;
+        : document.querySelector(selector);
     },
 
     loadSettings() {
@@ -672,7 +660,7 @@ if (typeof window !== 'undefined') {
 
     /** Build the download-button manager for this enhancer. */
     createDownloadManagerForThis_() {
-      if (typeof window !== 'undefined' && window.YouTubePlusDownloadButton) {
+      if (window.YouTubePlusDownloadButton) {
         return window.YouTubePlusDownloadButton.createDownloadButtonManager({
           settings: this.settings,
           t,
@@ -923,9 +911,7 @@ if (typeof window !== 'undefined') {
       const cache = window.YouTubePlusDOMCache;
       return cache && typeof cache.waitForElement === 'function'
         ? cache.waitForElement(selector, timeout)
-        : Promise.resolve(
-            typeof document !== 'undefined' ? document.querySelector(selector) : null
-          );
+        : Promise.resolve(document.querySelector(selector));
     },
 
     addCustomButtons() {
@@ -1087,7 +1073,7 @@ if (typeof window !== 'undefined') {
       const domCache = window.YouTubePlusDOMCache;
       const existing =
         domCache?.querySelector?.('.yp-settings-modal', document, true) ||
-        (typeof document !== 'undefined' ? document.querySelector('.yp-settings-modal') : null);
+        document.querySelector('.yp-settings-modal');
       if (existing) {
         // A modal without a session of ours is released directly.
         document.dispatchEvent(
@@ -1118,7 +1104,6 @@ if (typeof window !== 'undefined') {
   // Prevent duplicate listeners when the userscript is injected twice.
   /** @type {boolean} */
   const basicInitGuard = (() => {
-    if (typeof window === 'undefined') return true;
     if (window.__ytpBasicInitDone__) return false;
     window.__ytpBasicInitDone__ = true;
     return true;
@@ -1157,142 +1142,134 @@ if (typeof window !== 'undefined') {
    * @returns {string}
    */
   const resolveTabviewCoreSource = () =>
-    typeof window !== 'undefined' && typeof window.__YTP_TABVIEW_CORE_SOURCE__ === 'string'
+    typeof window.__YTP_TABVIEW_CORE_SOURCE__ === 'string'
       ? window.__YTP_TABVIEW_CORE_SOURCE__
       : '';
 
   const logS = window.YouTubePlusMakeLogS('Main');
-  if (typeof window !== 'undefined' && window.__ytpMainBootDone__) {
+  if (window.__ytpMainBootDone__) {
     return;
   }
-  if (typeof window !== 'undefined') {
-    window.__ytpMainBootDone__ = true;
-    // Sandbox-side tabview API
-    // Feature modules must go through this surface instead of poking tabview
-    // DOM internals. Reads are answered straight from the DOM (attributes are
-    // shared between realms); writes are forwarded to the page context over the
-    // command bridge, which applies them under the core's lock protocol.
-    /** @type {Map<string, Set<(...args: unknown[]) => void>>} */
-    const tabviewSubscribers = new Map();
-    let tabviewBridgeAttached = false;
+  window.__ytpMainBootDone__ = true;
+  // Sandbox-side tabview API
+  // Feature modules must go through this surface instead of poking tabview
+  // DOM internals. Reads are answered straight from the DOM (attributes are
+  // shared between realms); writes are forwarded to the page context over the
+  // command bridge, which applies them under the core's lock protocol.
+  /** @type {Map<string, Set<(...args: unknown[]) => void>>} */
+  const tabviewSubscribers = new Map();
+  let tabviewBridgeAttached = false;
 
-    const sendTabviewCmd = (/** @type {string} */ cmd, /** @type {unknown} */ args = undefined) => {
-      try {
-        document.dispatchEvent(
-          new CustomEvent(`yp-tabview-cmd::${communicationKey}`, {
-            detail: { cmd, args },
-          })
-        );
-        return true;
-      } catch (_e) {
-        logS(_e);
-        return false;
-      }
-    };
-
-    const attachTabviewBridge = () => {
-      if (tabviewBridgeAttached) return;
-      tabviewBridgeAttached = true;
-      window.YouTubePlusCleanupManager?.registerListener?.(
-        document,
-        `yp-tabview-evt::${communicationKey}`,
-        (/** @type {Event} */ ev) => {
-          const detail = /** @type {CustomEvent<{ evt?: string; detail?: unknown }>} */ (ev).detail;
-          const evt = detail?.evt;
-          const set = evt ? tabviewSubscribers.get(evt) : null;
-          if (!set) return;
-          for (const cb of set) {
-            try {
-              cb(detail.detail);
-            } catch (_e) {
-              logS(_e);
-            }
-          }
-        },
-        undefined,
-        true
+  const sendTabviewCmd = (/** @type {string} */ cmd, /** @type {unknown} */ args = undefined) => {
+    try {
+      document.dispatchEvent(
+        new CustomEvent(`yp-tabview-cmd::${communicationKey}`, {
+          detail: { cmd, args },
+        })
       );
+      return true;
+    } catch (_e) {
+      logS(_e);
+      return false;
+    }
+  };
+
+  const attachTabviewBridge = () => {
+    if (tabviewBridgeAttached) return;
+    tabviewBridgeAttached = true;
+    window.YouTubePlusCleanupManager?.registerListener?.(
+      document,
+      `yp-tabview-evt::${communicationKey}`,
+      (/** @type {Event} */ ev) => {
+        const detail = /** @type {CustomEvent<{ evt?: string; detail?: unknown }>} */ (ev).detail;
+        const evt = detail?.evt;
+        const set = evt ? tabviewSubscribers.get(evt) : null;
+        if (!set) return;
+        for (const cb of set) {
+          try {
+            cb(detail.detail);
+          } catch (_e) {
+            logS(_e);
+          }
+        }
+      },
+      undefined,
+      true
+    );
+  };
+
+  const onTabviewEvent = (
+    /** @type {string} */ evt,
+    /** @type {(detail: unknown) => void} */ cb
+  ) => {
+    if (typeof cb !== 'function') return () => {};
+    attachTabviewBridge();
+    if (!tabviewSubscribers.has(evt)) tabviewSubscribers.set(evt, new Set());
+    tabviewSubscribers.get(evt)?.add(cb);
+    return () => {
+      tabviewSubscribers.get(evt)?.delete(cb);
     };
+  };
 
-    const onTabviewEvent = (
-      /** @type {string} */ evt,
-      /** @type {(detail: unknown) => void} */ cb
-    ) => {
-      if (typeof cb !== 'function') return () => {};
-      attachTabviewBridge();
-      if (!tabviewSubscribers.has(evt)) tabviewSubscribers.set(evt, new Set());
-      tabviewSubscribers.get(evt)?.add(cb);
-      return () => {
-        tabviewSubscribers.get(evt)?.delete(cb);
-      };
-    };
+  window.YouTubePlusMain = {
+    /** Expand the live chat frame (page-context Polymer path). */
+    expandLiveChat: () => sendTabviewCmd('expandChat'),
 
-    window.YouTubePlusMain = {
-      /** Expand the live chat frame (page-context Polymer path). */
-      expandLiveChat: () => sendTabviewCmd('expandChat'),
+    /** Open the playlist, or the engagement panel this page last showed. */
+    openSide: kind => sendTabviewCmd('openSide', { kind }),
 
-      /** Open the playlist, or the engagement panel this page last showed. */
-      openSide: kind => sendTabviewCmd('openSide', { kind }),
-
-      /**
-       * Render the comments tab once so YouTube loads it, then restore the
-       * prior tab. Runs under the core's keep-comments-scroller lock; callers
-       * must not set that attribute themselves.
-       */
-      preloadComments: () => sendTabviewCmd('preloadComments'),
-    };
-
-    // @test-only:start
     /**
-     * Remaining tabview surface, reached by tests and the command bridge only.
-     * build.js drops this region from both release bundles.
+     * Render the comments tab once so YouTube loads it, then restore the
+     * prior tab. Runs under the core's keep-comments-scroller lock; callers
+     * must not set that attribute themselves.
      */
-    window.YouTubeUtils?.exposeTestHooks?.('YouTubePlusMain', {
-      communicationKey: () => communicationKey,
-      isEnabled: () => window.YouTubeUtils?.loadFeatureEnabled?.('enableTabview') !== false,
+    preloadComments: () => sendTabviewCmd('preloadComments'),
+  };
 
-      /** True once the tabview overlay has been mounted for this page. */
-      isReady: () =>
-        typeof document !== 'undefined' &&
-        !!document.documentElement?.hasAttribute?.('tabview-loaded'),
+  // @test-only:start
+  /**
+   * Remaining tabview surface, reached by tests and the command bridge only.
+   * build.js drops this region from both release bundles.
+   */
+  window.YouTubeUtils?.exposeTestHooks?.('YouTubePlusMain', {
+    communicationKey: () => communicationKey,
+    isEnabled: () => window.YouTubeUtils?.loadFeatureEnabled?.('enableTabview') !== false,
 
-      /** Currently selected tab, e.g. '#tab-comments', or null. */
-      getActiveTab: () =>
-        document.querySelector('ytd-watch-flexy')?.getAttribute('tyt-tab') || null,
+    /** True once the tabview overlay has been mounted for this page. */
+    isReady: () => !!document.documentElement?.hasAttribute?.('tabview-loaded'),
 
-      /** The tab ids this build ships. */
-      getTabs: () => ['#tab-info', '#tab-comments', '#tab-videos'],
+    /** Currently selected tab, e.g. '#tab-comments', or null. */
+    getActiveTab: () => document.querySelector('ytd-watch-flexy')?.getAttribute('tyt-tab') || null,
 
-      /** Select a tab. @param {string} tab e.g. '#tab-comments' */
-      switchToTab: (/** @type {string} */ tab) => sendTabviewCmd('switchTab', { tab }),
+    /** The tab ids this build ships. */
+    getTabs: () => ['#tab-info', '#tab-comments', '#tab-videos'],
 
-      /** Release the keep-comments-scroller lock taken by preloadComments(). */
-      releaseCommentsScroller: () => sendTabviewCmd('releaseCommentsScroller'),
+    /** Select a tab. @param {string} tab e.g. '#tab-comments' */
+    switchToTab: (/** @type {string} */ tab) => sendTabviewCmd('switchTab', { tab }),
 
-      collapseLiveChat: () => sendTabviewCmd('collapseChat'),
+    /** Release the keep-comments-scroller lock taken by preloadComments(). */
+    releaseCommentsScroller: () => sendTabviewCmd('releaseCommentsScroller'),
 
-      /**
-       * Subscribe to tab switches. Replaces observing class mutations on
-       * .tab-content-cld and intercepting .tab-btn clicks.
-       * @param {(detail: { tab: string | null }) => void} cb
-       * @returns {() => void} unsubscribe
-       */
-      onTabChange: cb => onTabviewEvent('tabchange', /** @type {(detail: unknown) => void} */ (cb)),
+    collapseLiveChat: () => sendTabviewCmd('collapseChat'),
 
-      /**
-       * Fires once the page-context core has installed its command bridge.
-       * @param {(detail: { tabs: string[] }) => void} cb
-       * @returns {() => void} unsubscribe
-       */
-      onReady: cb => onTabviewEvent('ready', /** @type {(detail: unknown) => void} */ (cb)),
-    });
-    // @test-only:end
-  }
+    /**
+     * Subscribe to tab switches. Replaces observing class mutations on
+     * .tab-content-cld and intercepting .tab-btn clicks.
+     * @param {(detail: { tab: string | null }) => void} cb
+     * @returns {() => void} unsubscribe
+     */
+    onTabChange: cb => onTabviewEvent('tabchange', /** @type {(detail: unknown) => void} */ (cb)),
 
-  const _ds =
-    typeof window !== 'undefined' && window.YouTubePlusDesignSystem
-      ? window.YouTubePlusDesignSystem
-      : null;
+    /**
+     * Fires once the page-context core has installed its command bridge.
+     * @param {(detail: { tabs: string[] }) => void} cb
+     * @returns {() => void} unsubscribe
+     */
+    onReady: cb => onTabviewEvent('ready', /** @type {(detail: unknown) => void} */ (cb)),
+  });
+  // @test-only:end
+
+  const _ds = window.YouTubePlusDesignSystem ? window.YouTubePlusDesignSystem : null;
 
   const communicationKey = `ck-${Date.now()}-${Math.floor(Math.random() * 314159265359 + 314159265359).toString(36)}`;
 
@@ -1317,7 +1294,8 @@ if (typeof window !== 'undefined') {
   const sourceURL = 'debug://tabview-youtube/tabview.execution.js';
   const tabviewEnabledOnLoad = window.YouTubeUtils?.loadFeatureEnabled?.('enableTabview') !== false;
   /**
-   * The injected page-realm script: the build-inlined core wrapped as a call.
+   * The injected page-realm script: the motion engine, then the build-inlined
+   * core wrapped as a call.
    * An empty core text yields an empty string so the caller skips injection.
    * @param {boolean} enabled
    * @returns {string}
@@ -1325,9 +1303,9 @@ if (typeof window !== 'undefined') {
   const buildCoreScriptText = (/** @type {boolean} */ enabled) => {
     const core = resolveTabviewCoreSource();
     if (!core) return '';
-    // The text is the motion engine followed by the core declaration. An IIFE
-    // keeps both functions off the page's global object.
-    return `(() => {\n${core}\nreturn _ytpTabviewCore(${JSON.stringify(communicationKey)}, ${JSON.stringify(
+    const motion = window.YouTubePlusDesignSystem?.getMotionSource?.() ?? '';
+    // An IIFE keeps the core function off the page's global object.
+    return `(() => {\n${motion}\n${core}\nreturn _ytpTabviewCore(${JSON.stringify(communicationKey)}, ${JSON.stringify(
       { enabled }
     )});\n})();${'\n\n'}//# sourceURL=${sourceURL}${'\n'}`;
   };

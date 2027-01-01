@@ -198,13 +198,13 @@
   const closestDock = (/** @type {Element|null} */ el) =>
     el && typeof el.closest === 'function' ? el.closest('.vision-top-center-dock') : null;
 
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusZoom = Object.assign(window.YouTubePlusZoom || {}, {
-      DESCRIPTOR,
-      closestDock,
-    });
-    window.YouTubePlusFeatureRegistry?.register?.(DESCRIPTOR);
-  }
+  window.YouTubePlusZoom = Object.assign(window.YouTubePlusZoom || {}, {
+    closestDock,
+  });
+  // @test-only:start
+  U?.exposeTestHooks?.('YouTubePlusZoom', { DESCRIPTOR });
+  // @test-only:end
+  window.YouTubePlusFeatureRegistry?.register?.(DESCRIPTOR);
 
   // Zoom runs as a lifecycle feature (FeatureLifecycle in feature-registry.js).
   // `zoomCtx` exists only while the setting is on and owns the zoom CSS; each
@@ -400,7 +400,7 @@
         return;
       }
       // console output for live debugging (only when debug mode is active)
-      if ((typeof window !== 'undefined' && window.YTP_DEBUG) || window.YouTubePlusConfig?.debug) {
+      if (window.YTP_DEBUG || window.YouTubePlusConfig?.debug) {
         zoomLogger?.warn?.('Zoom', 'Zoom restore', entry);
       }
     }
@@ -486,8 +486,8 @@
         zoomBtn.type = 'button';
         zoomBtn.className = 'ytp-button yp-zoom-button';
         zoomBtn.id = 'yp-zoom-button';
-        zoomBtn.setAttribute('data-yp-tip', U.t('zoom') || 'Zoom');
-        zoomBtn.setAttribute('aria-label', U.t('zoom') || 'Zoom');
+        zoomBtn.setAttribute('data-yp-tip', U.t('zoom'));
+        zoomBtn.setAttribute('aria-label', U.t('zoom'));
         U.renderTemplateClone(zoomBtn, ZOOM_ICON_SVG);
         controls.insertBefore(zoomBtn, controls.firstChild);
       }
@@ -1509,7 +1509,6 @@
     onZoomStop = () => setFeatureEnabled(false);
 
     const publicAPI = {
-      DESCRIPTOR,
       createZoomUI,
       clearZoomUI,
       canRenderZoomUI,

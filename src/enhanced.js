@@ -1538,15 +1538,13 @@ if (!window.YouTubePlusEnhanced) {
     }
   };
 
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusEnhanced = window.YouTubePlusEnhanced || {};
-    window.YouTubePlusEnhanced.getVideoIdForDislike = getVideoIdForDislike;
-    window.YouTubePlusEnhanced.formatCompactNumber = formatCompactNumber;
-    window.YouTubePlusEnhanced.isDislikeButtonReady = isDislikeButtonReady_;
-    window.YouTubePlusEnhanced.isDislikeAlreadyRendered = isDislikeAlreadyRendered_;
-    window.YouTubePlusEnhanced.getDislikeButton = getDislikeButton;
-    window.YouTubePlusEnhanced.setDislikeDisplay = setDislikeDisplay;
-  }
+  window.YouTubePlusEnhanced = window.YouTubePlusEnhanced || {};
+  window.YouTubePlusEnhanced.getVideoIdForDislike = getVideoIdForDislike;
+  window.YouTubePlusEnhanced.formatCompactNumber = formatCompactNumber;
+  window.YouTubePlusEnhanced.isDislikeButtonReady = isDislikeButtonReady_;
+  window.YouTubePlusEnhanced.isDislikeAlreadyRendered = isDislikeAlreadyRendered_;
+  window.YouTubePlusEnhanced.getDislikeButton = getDislikeButton;
+  window.YouTubePlusEnhanced.setDislikeDisplay = setDislikeDisplay;
 
   /**
    * Observes DOM changes to detect tab switches

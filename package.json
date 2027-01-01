@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "youtubeplus",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "Userscript that adds tabs, downloads, statistics and player tools to YouTube",
   "private": true,
   "author": "diorhc",

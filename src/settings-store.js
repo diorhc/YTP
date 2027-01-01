@@ -329,8 +329,7 @@
     screenshot: { enableScreenshot: true },
   });
 
-  const storeLogger =
-    (typeof window !== 'undefined' && window.YouTubeUtils && window.YouTubeUtils.logger) || null;
+  const storeLogger = window.YouTubeUtils?.logger || null;
   const safeLogWarn = (
     /** @type {string} */ label,
     /** @type {string} */ msg,
@@ -1529,7 +1528,7 @@
     _notifyChangedPaths(prev, next);
     if (_mainBackend.kind === 'gm') syncThemeCache(next);
 
-    if (!options.skipEvent && typeof window !== 'undefined') {
+    if (!options.skipEvent) {
       dispatchSettingsUpdated(cloneJSON(next), changedKeys(prev, next));
     }
 
@@ -1613,47 +1612,42 @@
     applyRemoteBlob(newValue);
   }
 
-  if (typeof window !== 'undefined') {
-    unregisterWindowListener(window._ytpSettingsStoreStorageKey);
-    unregisterWindowListener(window._ytpSettingsStoreUpdateKey);
-    window._ytpSettingsStoreStorageKey = registerWindowListener(
-      'storage',
-      (/** @type {StorageEvent} */ event) => {
-        // GM storage is authoritative once the blob exists; the blob change
-        // listener owns cross-context sync in that mode.
-        if (_mainBackend.kind === 'gm') return;
-        const key = event?.key;
-        // A null key means storage was cleared wholesale; treat it like a
-        // change to the main key.
-        if (key != null && key !== STORAGE_KEYS.main) return;
-        const raw = readRaw(STORAGE_KEYS.main);
-        const parsed = safeJSONParse(raw, null);
-        _commit(/** @type {Record<string, unknown> | null | undefined} */ (parsed), {
-          fromStorage: true,
-        });
-      }
-    );
-    window._ytpSettingsStoreUpdateKey = registerWindowListener(
-      'youtube-plus-settings-updated',
-      () => {
-        // A coalesced boot commit has not reached storage yet; re-reading now
-        // would drop the pending migrations. A directly persisted commit is
-        // safe to re-read, which keeps raw readers in step.
-        if (_selfDispatch && !_selfEventPersisted) return;
-        _cache = null;
-      }
-    );
-    if (typeof GM_addValueChangeListener === 'function' && !window._ytpSettingsStoreGmListenerId) {
-      // Registered once per page; the handle is kept so a re-evaluation does
-      // not attach a second listener.
-      try {
-        window._ytpSettingsStoreGmListenerId = GM_addValueChangeListener(
-          GM_BLOB_KEY,
-          onGmBlobChange
-        );
-      } catch (_e) {
-        logS(_e);
-      }
+  unregisterWindowListener(window._ytpSettingsStoreStorageKey);
+  unregisterWindowListener(window._ytpSettingsStoreUpdateKey);
+  window._ytpSettingsStoreStorageKey = registerWindowListener(
+    'storage',
+    (/** @type {StorageEvent} */ event) => {
+      // GM storage is authoritative once the blob exists; the blob change
+      // listener owns cross-context sync in that mode.
+      if (_mainBackend.kind === 'gm') return;
+      const key = event?.key;
+      // A null key means storage was cleared wholesale; treat it like a
+      // change to the main key.
+      if (key != null && key !== STORAGE_KEYS.main) return;
+      const raw = readRaw(STORAGE_KEYS.main);
+      const parsed = safeJSONParse(raw, null);
+      _commit(/** @type {Record<string, unknown> | null | undefined} */ (parsed), {
+        fromStorage: true,
+      });
+    }
+  );
+  window._ytpSettingsStoreUpdateKey = registerWindowListener(
+    'youtube-plus-settings-updated',
+    () => {
+      // A coalesced boot commit has not reached storage yet; re-reading now
+      // would drop the pending migrations. A directly persisted commit is
+      // safe to re-read, which keeps raw readers in step.
+      if (_selfDispatch && !_selfEventPersisted) return;
+      _cache = null;
+    }
+  );
+  if (typeof GM_addValueChangeListener === 'function' && !window._ytpSettingsStoreGmListenerId) {
+    // Registered once per page; the handle is kept so a re-evaluation does
+    // not attach a second listener.
+    try {
+      window._ytpSettingsStoreGmListenerId = GM_addValueChangeListener(GM_BLOB_KEY, onGmBlobChange);
+    } catch (_e) {
+      logS(_e);
     }
   }
 
@@ -1857,9 +1851,7 @@
     writeRaw(STORAGE_KEYS.music, serialized);
     writeRawGM(STORAGE_KEYS.music, serialized);
     notifySubscribers('music', cloneJSON(merged));
-    if (typeof window !== 'undefined') {
-      dispatchSettingsUpdated({ music: cloneJSON(merged) }, ['music']);
-    }
+    dispatchSettingsUpdated({ music: cloneJSON(merged) }, ['music']);
     return true;
   }
 
@@ -2012,9 +2004,7 @@
     }
     removeRaw(STORAGE_KEYS.main);
     _cache = null;
-    if (typeof window !== 'undefined') {
-      dispatchSettingsUpdated(cloneJSON(DEFAULTS), Object.keys(DEFAULTS));
-    }
+    dispatchSettingsUpdated(cloneJSON(DEFAULTS), Object.keys(DEFAULTS));
   }
 
   /** Internal helpers exposed for testing and advanced callers. */
@@ -2114,9 +2104,7 @@
   });
 
   // Export the settings store.
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusSettingsStore = /** @type {YouTubePlusSettingsStore} */ (SettingsStore);
-  }
+  window.YouTubePlusSettingsStore = /** @type {YouTubePlusSettingsStore} */ (SettingsStore);
 
   // Load once at boot so stored-shape migrations (renamed keys, legacy
   // flags) are written back before modules that read the raw key run. The

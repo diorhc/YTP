@@ -2,7 +2,6 @@
 //
 // @ts-check
 (function () {
-  if (typeof window === 'undefined') return;
   if (window.YouTubePlusEventDelegation) return;
 
   const edLogger = window.YouTubeUtils?.logger || null;

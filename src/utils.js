@@ -4,8 +4,6 @@
 
 // @ts-check
 (function () {
-  if (typeof window === 'undefined') return;
-
   // User configuration: YouTubePlusConfig
   // Provides a stable, frozen config object that users can override by
   // setting window.YouTubePlusConfig before the script loads. Read by
@@ -338,9 +336,7 @@
   // YouTubePlus* naming aliases: backward-compat bridges
   // New code should use the YouTubePlus* names; the short names are kept as
   // aliases so existing consumers keep working during the migration.
-  if (typeof window !== 'undefined') {
-    if (!window.YouTubePlusUtils) window.YouTubePlusUtils = window.YouTubeUtils;
-  }
+  if (!window.YouTubePlusUtils) window.YouTubePlusUtils = window.YouTubeUtils;
 
   // Log and error routing: owner logger.js
   // All log calls go through YouTubePlusLogger. utils.js does not own
@@ -376,7 +372,7 @@
           : error,
       timestamp: new Date().toISOString(),
       userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
-      url: typeof window !== 'undefined' ? window.location.href : 'unknown',
+      url: window.location.href,
     };
     emitCoreLog('error', module, message, error);
     emitCoreLog('warn', module, 'Error details', errorDetails);
@@ -723,7 +719,6 @@
   // emitted through YouTubePlusLogger.
   const createLogger = () => {
     const isDebugEnabled = (() => {
-      if (typeof window === 'undefined') return false;
       const cfg = window.YouTubePlusConfig;
       if (cfg?.debug) return true;
       if (typeof window.YTP_DEBUG !== 'undefined') {
@@ -1165,7 +1160,7 @@
     listen(window, 'yt-navigate-finish', () => onFinish('navigate'));
     listen(document, 'yt-page-data-updated', () => onFinish('navigate'));
     listen(window, 'popstate', () => scheduleFinishFallback('popstate'));
-    if (typeof window !== 'undefined' && 'navigation' in window && window.navigation) {
+    if ('navigation' in window && window.navigation) {
       listen(/** @type {EventTarget} */ (window.navigation), 'navigatesuccess', () =>
         scheduleFinishFallback('navigate')
       );

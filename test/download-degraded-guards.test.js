@@ -1,9 +1,10 @@
 /**
  * Unit tests for the download module's degraded-environment guards: the GM
- * transport callback contract, the queue manager panel without translations
- * or SafeHTML, subtitle sources that must never reach the transport and the
+ * transport callback contract, the queue manager panel without SafeHTML, subtitle sources that must never reach the transport and the
  * XML scanners that run when the DOM parser is unavailable.
  */
+
+const english = require('../locales/en.json');
 
 describe('Download degraded-environment guards', () => {
   const createLogger = () => ({
@@ -261,14 +262,14 @@ describe('Download degraded-environment guards', () => {
     });
   });
 
-  describe('queue manager panel without translations or SafeHTML', () => {
-    /** Emulate an engine with no translations and no SafeHTML helper. */
+  describe('queue manager panel without SafeHTML', () => {
+    /** English labels, and an engine with no SafeHTML helper. */
     const stripEnvironment = utils => {
-      utils.t = jest.fn(() => '');
+      utils.t = jest.fn(key => english[key] ?? key);
       delete utils.setSafeHTML;
     };
 
-    test('the panel falls back to built-in English labels and accessible names', async () => {
+    test('the panel carries its labels and accessible names', async () => {
       serveConversion();
       const api = installModule(stripEnvironment);
 
@@ -285,7 +286,7 @@ describe('Download degraded-environment guards', () => {
       expect(closeBtn?.textContent).toBe('');
       expect(document.querySelector('.badge-video')?.textContent).toBe('VIDEO');
       expect(document.querySelector('.yp-download-manager-item-info')?.textContent).toContain(
-        'Completed'
+        'Download completed'
       );
 
       // A finished item loses its cancel button (no SafeHTML to draw the
@@ -297,7 +298,7 @@ describe('Download degraded-environment guards', () => {
 
       historyBtn?.click();
       expect(document.querySelector('.yp-download-manager-history-title')?.textContent).toBe(
-        'Recent downloads'
+        'History'
       );
       expect(document.querySelector('.yp-download-manager-history-empty')).toBeNull();
       expect(

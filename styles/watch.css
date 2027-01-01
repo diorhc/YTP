@@ -173,7 +173,7 @@ ytd-shorts dislike-button-view-model .yt-spec-button-shape-next__button-text-con
 }
 
 /* The share of likes on the like/dislike pair: a fill, as in the voting panel,
-   or a thin line inside its lower edge. The share is a registered property, so
+   or a thin line on its lower edge. The share is a registered property, so
    a vote moves the border smoothly. */
 @property --yp-like-share {
   syntax: "<percentage>";
@@ -200,10 +200,9 @@ ytd-shorts dislike-button-view-model .yt-spec-button-shape-next__button-text-con
   --yp-like-fill-text: var(--yp-text-1);
 }
 
+/* The line is cut by the button's own rounding. It starts where the rounding
+   leaves it visible, so a small share still shows. */
 [data-yp-like-share="line"]::before {
-  inset: auto 16px 3px;
-  height: 3px;
-  border-radius: 2px;
-  background: linear-gradient(to right, var(--yp-success) var(--yp-like-share), var(--yp-danger) var(--yp-like-share));
+  background: linear-gradient(to right, var(--yp-success) var(--yp-like-share), var(--yp-danger) var(--yp-like-share)) center bottom / calc(100% - 20px) 2px no-repeat;
   opacity: 1;
 }

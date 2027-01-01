@@ -700,7 +700,7 @@
    * @param {Array<{ key: string, label: string }>} options the first one is chosen
    */
   function createSourceDropdown(options) {
-    const name = t('source') || 'Source';
+    const name = t('source');
     const dropdown = createEl('div', {
       attrs: { class: 'glass-dropdown yp-download-source-dropdown', 'aria-label': name },
     });
@@ -4831,7 +4831,7 @@
       attrs: {
         class: 'yp-download-manager yp-mat',
         role: 'region',
-        'aria-label': t('downloadManagerTitle') || 'Downloads',
+        'aria-label': t('downloadManagerTitle'),
         popover: 'manual',
       },
     });
@@ -4846,7 +4846,7 @@
 
     const title = createEl('h4', {
       attrs: { class: 'yp-download-manager-title' },
-      text: t('downloadManagerTitle') || 'Downloads',
+      text: t('downloadManagerTitle'),
     });
 
     const counter = createEl('span', {
@@ -4861,8 +4861,8 @@
       attrs: {
         type: 'button',
         class: 'yp-download-manager-history-btn',
-        'aria-label': t('downloadHistory') || 'History',
-        'data-yp-tip': t('downloadHistory') || 'History',
+        'aria-label': t('downloadHistory'),
+        'data-yp-tip': t('downloadHistory'),
       },
     });
     if (_setSafeHTML) {
@@ -4880,8 +4880,8 @@
       attrs: {
         type: 'button',
         class: 'yp-download-manager-close',
-        'aria-label': t('close') || 'Close',
-        'data-yp-tip': t('close') || 'Close',
+        'aria-label': t('close'),
+        'data-yp-tip': t('close'),
       },
     });
     if (_setSafeHTML) {
@@ -4954,7 +4954,7 @@
 
     const title = createEl('div', {
       attrs: { class: 'yp-download-manager-history-title' },
-      text: t('downloadHistory') || 'Recent downloads',
+      text: t('downloadHistory'),
     });
     historyPanel.appendChild(title);
 
@@ -4966,7 +4966,7 @@
     if (history.length === 0) {
       const empty = createEl('div', {
         attrs: { class: 'yp-download-manager-history-empty' },
-        text: t('downloadHistoryEmpty') || 'No recent downloads',
+        text: t('downloadHistoryEmpty'),
       });
       list.appendChild(empty);
     } else {
@@ -5106,7 +5106,7 @@
     }
 
     persistDownloadHistory(download, 'cancelled');
-    updateDownloadItem(downloadId, 'cancelled', t('downloadCancelled') || 'Cancelled', null, null);
+    updateDownloadItem(downloadId, 'cancelled', t('downloadCancelled'), null, null);
     scheduleRemoveItem(downloadId, 1000);
   }
 
@@ -5143,8 +5143,8 @@
       attrs: {
         type: 'button',
         class: 'yp-download-manager-item-cancel',
-        'aria-label': t('cancel') || 'Cancel',
-        'data-yp-tip': t('cancel') || 'Cancel',
+        'aria-label': t('cancel'),
+        'data-yp-tip': t('cancel'),
       },
     });
     if (_setSafeHTML) {
@@ -5169,7 +5169,7 @@
       attrs: {
         class: `yp-download-manager-item-badge ${format === 'video' ? 'badge-video' : 'badge-audio'}`,
       },
-      text: format === 'video' ? t('videoBadge') || 'VIDEO' : t('audioBadge') || 'AUDIO',
+      text: format === 'video' ? t('videoBadge') : t('audioBadge'),
     });
 
     const qualityBadge = createEl('span', {
@@ -5203,7 +5203,7 @@
 
     const info = createEl('div', {
       attrs: { class: 'yp-download-manager-item-info' },
-      text: `${t('starting') || 'Starting...'} • 0 B/s`,
+      text: `${t('starting')} • 0 B/s`,
     });
 
     item.appendChild(header);
@@ -5309,9 +5309,7 @@
       ? `${formatBytes(loaded)} / ${formatBytes(total)}`
       : formatBytes(loaded);
     const speedText = computeSpeed(loaded);
-    const detail = hasTotal
-      ? `${Math.round((loaded / total) * 100)}%`
-      : t('downloading') || 'Downloading';
+    const detail = hasTotal ? `${Math.round((loaded / total) * 100)}%` : t('downloading');
 
     updateDownloadItem(downloadId, 'downloading', detail, sizeText, speedText);
   }
@@ -5328,7 +5326,7 @@
     ).length;
 
     if (activeCount >= MAX_QUEUE_ITEMS) {
-      getNotificationManager()?.show?.(t('downloadQueueFull') || 'Download queue is full', {
+      getNotificationManager()?.show?.(t('downloadQueueFull'), {
         duration: NOTIFY_DURATION.MEDIUM,
         type: 'warning',
       });
@@ -5435,7 +5433,7 @@
         logger.warn(`Download source "${src}" failed, trying next fallback:`, fnMsg);
       }
     }
-    throw lastSourceError || new Error(t('downloadFailed') || 'Download failed');
+    throw lastSourceError || new Error(t('downloadFailed'));
   }
 
   /**
@@ -5447,22 +5445,10 @@
     logS(err);
     const msg = err instanceof Error ? err.message : String(err);
     if (msg.toLowerCase().includes('cancel')) {
-      updateDownloadItem(
-        downloadId,
-        'cancelled',
-        t('downloadCancelled') || 'Cancelled',
-        null,
-        null
-      );
+      updateDownloadItem(downloadId, 'cancelled', t('downloadCancelled'), null, null);
       scheduleRemoveItem(downloadId, 1000);
     } else {
-      updateDownloadItem(
-        downloadId,
-        'error',
-        `${t('downloadFailed') || 'Failed'} ${msg}`,
-        null,
-        null
-      );
+      updateDownloadItem(downloadId, 'error', `${t('downloadFailed')} ${msg}`, null, null);
     }
     if (options.onComplete) options.onComplete();
   }
@@ -5497,21 +5483,9 @@
     const wrappedOptions = createWrappedDownloadOptions(options, downloadId);
 
     try {
-      updateDownloadItem(
-        downloadId,
-        'initializing',
-        t('startingDownload') || 'Starting download...',
-        null,
-        null
-      );
+      updateDownloadItem(downloadId, 'initializing', t('startingDownload'), null, null);
       await executeDownloadWithFallbackSources(wrappedOptions);
-      updateDownloadItem(
-        downloadId,
-        'completed',
-        t('downloadCompleted') || 'Completed',
-        null,
-        null
-      );
+      updateDownloadItem(downloadId, 'completed', t('downloadCompleted'), null, null);
       if (options.onComplete) options.onComplete();
     } catch (err) {
       logS(err);
@@ -6443,21 +6417,13 @@
       const interval = 200;
       let waited = 0;
 
-      if (
-        typeof window !== 'undefined' &&
-        typeof window.YouTubePlusDownload === 'object' &&
-        window.YouTubePlusDownload !== null
-      ) {
+      if (typeof window.YouTubePlusDownload === 'object' && window.YouTubePlusDownload !== null) {
         return resolve(window.YouTubePlusDownload);
       }
 
       const id = createVisibilityAwareInterval(() => {
         waited += interval;
-        if (
-          typeof window !== 'undefined' &&
-          typeof window.YouTubePlusDownload === 'object' &&
-          window.YouTubePlusDownload !== null
-        ) {
+        if (typeof window.YouTubePlusDownload === 'object' && window.YouTubePlusDownload !== null) {
           id.stop();
           return resolve(window.YouTubePlusDownload);
         }
@@ -7340,51 +7306,51 @@
   }
 
   // Export public API
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusDownload = {
-      // UI: open modal for user selection
-      openModal,
-    };
+  window.YouTubePlusDownload = {
+    // UI: open modal for user selection
+    openModal,
+  };
 
-    // @test-only:start
-    /** Internal entry points reached by tests only; stripped from the release. */
-    U?.exposeTestHooks?.('YouTubePlusDownload', {
-      downloadVideo,
-      downloadViaCobalt,
-      downloadViaDirectStream,
-      enqueueDownload,
-      getSubtitles,
-      downloadSubtitle,
-      DownloadConfig,
-      init,
-      isHttpUrl,
-      isHttpsUrl,
-      _installPotHooksOnce,
-      gmXmlHttpRequest,
-      downloadBlobFromUrl,
-      getCaptionTrackToElicit,
-    });
-    // @test-only:end
+  // @test-only:start
+  /** Internal entry points reached by tests only; stripped from the release. */
+  U?.exposeTestHooks?.('YouTubePlusDownload', {
+    downloadVideo,
+    downloadViaCobalt,
+    downloadViaDirectStream,
+    enqueueDownload,
+    getSubtitles,
+    downloadSubtitle,
+    DownloadConfig,
+    init,
+    isHttpUrl,
+    isHttpsUrl,
+    _installPotHooksOnce,
+    gmXmlHttpRequest,
+    downloadBlobFromUrl,
+    getCaptionTrackToElicit,
+  });
+  // @test-only:end
 
-    // Export button manager for basic.js
-    window.YouTubePlusDownloadButton = {
-      createDownloadButtonManager:
-        /** @type {(config: Record<string, unknown>) => { refreshDownloadButton(): void; addDownloadButton(): void; [key: string]: unknown }} */ (
-          /** @type {unknown} */ (createDownloadButtonManager)
-        ),
-      refreshVisibility: refreshDownloadVisibility,
-      removeClassicButtons,
-      injectStyles: injectDownloadStyles,
-      // Replace the shared menu from the stored settings. A classic button
-      // manager widens this hook to rebuild its button as well; the Vision
-      // dock has no classic button and uses this one.
-      rebuildDownloadDropdown: () => {
-        if (!(downloadCtx && downloadDropdownEl)) return;
-        disposeDownloadDropdown();
-        ensureDownloadDropdown();
-      },
-    };
-  }
+  // Export button manager for basic.js
+  window.YouTubePlusDownloadButton = {
+    createDownloadButtonManager:
+      /** @type {(config: Record<string, unknown>) => { refreshDownloadButton(): void; addDownloadButton(): void; [key: string]: unknown }} */ (
+        /** @type {unknown} */ (createDownloadButtonManager)
+      ),
+    refreshVisibility: refreshDownloadVisibility,
+    removeClassicButtons,
+    // Replace the shared menu from the stored settings. A classic button
+    // manager widens this hook to rebuild its button as well; the Vision
+    // dock has no classic button and uses this one.
+    rebuildDownloadDropdown: () => {
+      if (!(downloadCtx && downloadDropdownEl)) return;
+      disposeDownloadDropdown();
+      ensureDownloadDropdown();
+    },
+  };
+  // @test-only:start
+  U?.exposeTestHooks?.('YouTubePlusDownloadButton', { injectStyles: injectDownloadStyles });
+  // @test-only:end
 
   // FeatureRegistry descriptor: download (Vision dock surface)
   // Hover/click flow through download.js's own document-level delegation
@@ -7438,13 +7404,11 @@
     },
   };
 
-  if (typeof window !== 'undefined') {
-    if (window.YouTubePlusDownload) {
-      window.YouTubePlusDownload.DESCRIPTOR = DESCRIPTOR;
-    }
-    if (window.YouTubePlusDownloadButton) {
-      window.YouTubePlusDownloadButton.DESCRIPTOR = DESCRIPTOR;
-    }
+  if (window.YouTubePlusDownload) {
+    window.YouTubePlusDownload.DESCRIPTOR = DESCRIPTOR;
+  }
+  if (window.YouTubePlusDownloadButton) {
+    window.YouTubePlusDownloadButton.DESCRIPTOR = DESCRIPTOR;
   }
 
   window.YouTubePlusFeatureRegistry?.register?.(DESCRIPTOR);

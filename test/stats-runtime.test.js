@@ -96,6 +96,7 @@ describe('Stats Module Runtime Registration', () => {
         isYouTubeDomain: jest.fn(() => true),
         isChannelRoute: jest.fn(() => false),
         logSuppressed: jest.fn(),
+        exposeTestHooks: global.ytpExposeTestHooks,
         onDomReady: cb => cb(),
         getRoute: () => {
           const p = window.location.pathname || '/';

@@ -23,7 +23,7 @@
   // biome-ignore format: generated data block
   /** @type {{ version: string; keysCount: number; candidateDigest: string; localeDigests: Readonly<Record<string, string>> }} */
   const LOCALE_DELIVERY_MANIFEST = Object.freeze({
-    version: "3.1.0",
+    version: "3.1.1",
     keysCount: 465,
     candidateDigest: "adcf93109380a69c5b63866997da768f4bdd7df1660e25d4426544592ab73937",
     localeDigests: Object.freeze({
@@ -675,7 +675,7 @@
    * @returns {{ readGmValue: (key: string) => unknown, writeGmValue: (key: string, value: unknown) => boolean } | null}
    */
   function localeStore() {
-    const store = typeof window !== 'undefined' ? window.YouTubePlusSettingsStore : null;
+    const store = window.YouTubePlusSettingsStore;
     if (
       store &&
       typeof store.readGmValue === 'function' &&
@@ -1083,7 +1083,6 @@
    * @param {Object} [detail]
    */
   function emitI18nEvent(name, detail = {}) {
-    if (typeof window === 'undefined') return;
     dispatchI18nEventTo(window, name, detail);
     // The page realm (Tabview) runs in a different window; mirror there so its
     // listeners re-read the tab labels whenever the locale set changes.
@@ -1641,39 +1640,25 @@
     },
   };
 
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusI18n = i18nAPI;
+  window.YouTubePlusI18n = i18nAPI;
 
-    // Page-realm bridge: Tabview renders its tab rail in the page window, which
-    // cannot reach the sandbox i18n object. Expose a read-only translator there
-    // so the page realm's window.YouTubePlusI18n.t(...) resolves real labels
-    // instead of its English fallback.
-    const pageWin = getPageWindow_();
-    if (pageWin && pageWin !== window) {
-      pageWin.YouTubePlusI18n = {
-        t: (
-          /** @type {string} */ key,
-          /** @type {Record<string, string | number>} */ params = {}
-        ) => i18nAPI.t(key, params),
-        getLanguage: () => i18nAPI.getLanguage(),
-      };
-    }
-
-    // Back-compat shim for the legacy loader namespace. Ownership
-    // is YouTubePlusI18n; this is kept only so any code that referenced
-    // YouTubePlusI18nLoader directly continues to work.
-    window.YouTubePlusI18nLoader = {
-      // Runtime accepts an omitted lang (falls back to 'en' via the
-      // AVAILABLE_LANGUAGES check); widen only at this shim boundary.
-      loadTranslations: /** @type {(lang?: string) => Promise<Record<string, string>>} */ (
-        loadTranslationsFromLoader
-      ),
+  // Page-realm bridge: Tabview renders its tab rail in the page window, which
+  // cannot reach the sandbox i18n object. Expose a read-only translator there
+  // so the page realm's window.YouTubePlusI18n.t(...) resolves real labels
+  // instead of its English fallback.
+  const pageWin = getPageWindow_();
+  if (pageWin && pageWin !== window) {
+    pageWin.YouTubePlusI18n = {
+      t: (/** @type {string} */ key, /** @type {Record<string, string | number>} */ params = {}) =>
+        i18nAPI.t(key, params),
+      getLanguage: () => i18nAPI.getLanguage(),
     };
-    Object.freeze(window.YouTubePlusI18n);
-    if (window.YouTubePlusI18nLoader) {
-      Object.freeze(window.YouTubePlusI18nLoader);
-    }
   }
+
+  // @test-only:start
+  window.YouTubePlusI18nLoader = { loadTranslations: loadTranslationsFromLoader };
+  // @test-only:end
+  Object.freeze(window.YouTubePlusI18n);
 
   // Note: we deliberately do NOT mutate window.YouTubeUtils here.
   // utils.js is the compatibility facade and already wires

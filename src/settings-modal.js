@@ -1380,9 +1380,7 @@
     disposeExistingModal_(enhancer);
     removeClosingModals_();
     const previousActiveElement =
-      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     // A pointer click counts clicks in `detail`. Without this check, focus a
     // script set earlier (the resume prompt) passes for keyboard use.
     const byPointer = event instanceof UIEvent && event.detail > 0;

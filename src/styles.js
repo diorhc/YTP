@@ -35,13 +35,12 @@ const KNOWN_IDS = String(
 //      - Light:  remove html[dark] if present + guard with observer so
 //                YouTube's Polymer doesn't re-add it.
 (function () {
-  if (typeof document === 'undefined') return;
   const logS = window.YouTubePlusMakeLogS('DesignSystem');
 
-  const html = typeof document !== 'undefined' ? document.documentElement : null;
+  const html = document.documentElement;
   const THEME_FLAG = '__ytplusThemeSync';
   /** @type {Record<string, unknown>} */
-  const win = /** @type {Record<string, unknown>} */ (typeof window !== 'undefined' ? window : {});
+  const win = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (window));
   if (win[THEME_FLAG]) return;
   win[THEME_FLAG] = true;
 
@@ -160,7 +159,7 @@ const KNOWN_IDS = String(
     if (explicitStyle) {
       themeStyle = explicitStyle === 'solid' ? 'solid' : 'glass';
     }
-    const docEl = html || (typeof document !== 'undefined' ? document.documentElement : null);
+    const docEl = html || document.documentElement;
     // A manager may run this module before the parser created <html>; stamp the
     // attributes once the root exists so the page still learns the variant.
     if (!docEl) {
@@ -190,7 +189,6 @@ const KNOWN_IDS = String(
    * themselves; the design system does not reach into feature modules.
    */
   const announceVariantChange_ = () => {
-    if (typeof document === 'undefined') return;
     document.dispatchEvent(
       new CustomEvent('yp-theme-variant-changed', {
         detail: { variant: themeVariant, style: themeStyle },
@@ -216,7 +214,7 @@ const KNOWN_IDS = String(
   const enforceTheme = () => {
     if (applyingTheme) return;
     applyingTheme = true;
-    const docEl = html || (typeof document !== 'undefined' ? document.documentElement : null);
+    const docEl = html || document.documentElement;
     if (themePreference === 'light') {
       // Remove [dark] from html and all elements in the document
       docEl?.removeAttribute('dark');
@@ -337,7 +335,7 @@ const KNOWN_IDS = String(
   // Uses subtree:true to catch dark attribute on html, ytd-app, body,
   // popup containers, and all other YouTube components. Only YouTube re-adds
   // it, so on myactivity the guard is not installed.
-  const htmlEl = typeof document !== 'undefined' ? document.documentElement : null;
+  const htmlEl = document.documentElement;
   if (htmlEl && window.YouTubePlusHostPolicy?.hostClass?.() !== 'myactivity') {
     try {
       // lint:custom:ignore
@@ -365,31 +363,29 @@ const KNOWN_IDS = String(
 
   // Listen for settings changes
   try {
-    if (typeof window !== 'undefined') {
-      window.YouTubePlusCleanupManager?.registerListener?.(
-        window,
-        'youtube-plus-settings-updated',
-        (/** @type {CustomEvent & { detail?: { changedKeys?: string[] } }} */ event) => {
-          const changedKeys = event?.detail?.changedKeys;
-          readThemeVariant();
-          applyThemeVariant();
-          readThemePreferenceEarly();
-          const designSystem = /** @type {{ applyActionsColumn?: () => void } | undefined} */ (
-            window.YouTubePlusDesignSystem
-          );
-          designSystem?.applyActionsColumn?.();
-          // An explicit appearance change also refreshes the PREF cookie hint;
-          // other changes only need the live [dark] guard re-applied.
-          if (!Array.isArray(changedKeys) || changedKeys.includes('styles.themePreference')) {
-            applyThemePreference(themePreference);
-          } else {
-            enforceTheme();
-          }
-        },
-        undefined,
-        true
-      );
-    }
+    window.YouTubePlusCleanupManager?.registerListener?.(
+      window,
+      'youtube-plus-settings-updated',
+      (/** @type {CustomEvent & { detail?: { changedKeys?: string[] } }} */ event) => {
+        const changedKeys = event?.detail?.changedKeys;
+        readThemeVariant();
+        applyThemeVariant();
+        readThemePreferenceEarly();
+        const designSystem = /** @type {{ applyActionsColumn?: () => void } | undefined} */ (
+          window.YouTubePlusDesignSystem
+        );
+        designSystem?.applyActionsColumn?.();
+        // An explicit appearance change also refreshes the PREF cookie hint;
+        // other changes only need the live [dark] guard re-applied.
+        if (!Array.isArray(changedKeys) || changedKeys.includes('styles.themePreference')) {
+          applyThemePreference(themePreference);
+        } else {
+          enforceTheme();
+        }
+      },
+      undefined,
+      true
+    );
   } catch (_err) {
     logS(_err);
   }
@@ -401,15 +397,15 @@ const KNOWN_IDS = String(
 
   // Expose for tests / other modules (sandbox scope only; the theme state
   // is not provisioned to page scripts).
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusDesignSystem = {
-      ...window.YouTubePlusDesignSystem,
-      applyThemePreference,
-      getThemePreference: () => themePreference,
-      applyThemeVariant,
-      getThemeVariant: () => themeVariant,
-    };
-  }
+  window.YouTubePlusDesignSystem = {
+    ...window.YouTubePlusDesignSystem,
+    applyThemePreference,
+    applyThemeVariant,
+    getThemeVariant: () => themeVariant,
+  };
+  // @test-only:start
+  window.YouTubePlusDesignSystem.getThemePreference = () => themePreference;
+  // @test-only:end
 })();
 
 (function () {
@@ -931,641 +927,639 @@ const KNOWN_IDS = String(
           ? `/*__ytp:${id}__*/`
           : '';
 
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusDesignSystem = {
-      ...(window.YouTubePlusDesignSystem || {}),
-      getStyle,
-    };
+  window.YouTubePlusDesignSystem = {
+    ...(window.YouTubePlusDesignSystem || {}),
+    getStyle,
+    /** The motion engine as a statement for a script injected into the page. */
+    getMotionSource: () => `(${installMotion})(window, ${createMotion});`,
+  };
 
-    const designSystem =
-      /** @type {{ applyActionsColumn?: () => void, StyleManager?: { add?: (id: string, css: string) => void } }} */ (
-        window.YouTubePlusDesignSystem
-      );
-
-    // Watch action column (Vision). The layout stays in `watch-actions.css`; this
-    // block owns the three things CSS cannot do: the row ↔ column transition
-    // (one `motion.flip` around a synchronous state change), the dock-style
-    // `data-yp-tip` hints, and replaying the same flip when YouTube switches a
-    // layout mode (theater, fullscreen, single column, guide drawer).
-    const COLUMN_ATTR = 'data-yp-actions-column';
-    /** Controls that travel when the column appears or disappears. */
-    const COLUMN_FLIP_TARGETS = [
-      '#owner ytd-video-owner-renderer > a',
-      '#owner #subscribe-button yt-button-shape',
-      '#owner #sponsor-button yt-button-shape',
-      '#owner #notification-preference-toggle-button',
-      '#actions button',
-    ].join(',');
-
-    /** Page-space position that ignores an in-flight transform. */
-    const pagePoint = (/** @type {HTMLElement} */ el) => {
-      let x = 0;
-      let y = 0;
-      /** @type {HTMLElement | null} */
-      let node = el;
-      while (node) {
-        x += node.offsetLeft;
-        y += node.offsetTop;
-        node = /** @type {HTMLElement | null} */ (node.offsetParent);
-      }
-      return { x, y };
-    };
-
-    const readColumnRects = () => {
-      /** @type {Map<Element, { x: number, y: number }>} */
-      const rects = new Map();
-      for (const el of document.querySelectorAll(COLUMN_FLIP_TARGETS)) {
-        if (!(el instanceof HTMLElement && (el.offsetWidth || el.offsetHeight))) continue;
-        rects.set(el, pagePoint(el));
-      }
-      return rects;
-    };
-
-    /** Last measured layout positions of the column controls. */
-    let columnRects = /** @type {Map<Element, { x: number, y: number }>} */ (new Map());
-    let columnRectsWidth = 0;
-    /** Mode signature of the last handled layout, so page noise costs no layout. */
-    let columnModeKey = '';
-
-    /** The column is part of the Vision look; Classic keeps YouTube's own row. */
-    const columnEnabled = () =>
-      document.documentElement?.getAttribute('data-yp-variant') === 'vision' &&
-      window.YouTubePlusSettingsStore?.get?.('enableStyles') !== false;
-
-    const syncColumnRects = () => {
-      columnRects = readColumnRects();
-      columnRectsWidth = window.innerWidth;
-    };
-
-    /**
-     * Replay the flip from the last measured positions to the current ones.
-     * The layout already changed when this runs, so the earlier positions come
-     * from the cache and the controls are animated back from them.
-     */
-    const flipColumnFromCache = () => {
-      const next = readColumnRects();
-      const previous = columnRects;
-      const sameWidth = columnRectsWidth === window.innerWidth;
-      columnRects = next;
-      columnRectsWidth = window.innerWidth;
-      const motion = window.YouTubePlusMotion;
-      if (!(sameWidth && previous.size && motion?.live())) return;
-      for (const [el, to] of next) {
-        const from = previous.get(el);
-        if (!(from && el.isConnected)) continue;
-        const dx = from.x - to.x;
-        const dy = from.y - to.y;
-        if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
-        motion.stop(el);
-        motion.play(el, [{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], {
-          easing: 'toast',
-          composite: 'add',
-        });
-      }
-    };
-
-    /** Layout flags of `ytd-watch-flexy` that switch the column off. */
-    const flexyModeKey = () => {
-      const flexy = document.querySelector('ytd-watch-flexy');
-      if (!flexy) return '';
-      let key = '';
-      for (const name of ['theater', 'fullscreen', 'full-bleed-player', 'is-single-column']) {
-        key += flexy.hasAttribute(name) ? '1' : '0';
-      }
-      return key;
-    };
-
-    /** Mini-player and fullscreen live as classes on the player element. */
-    const playerModeKey = () => {
-      const player = document.getElementById('movie_player');
-      if (!player) return '';
-      const minimized = player.classList.contains('ytp-player-minimized') ? '1' : '0';
-      const fullscreen = player.classList.contains('ytp-fullscreen') ? '1' : '0';
-      return `${minimized}${fullscreen}`;
-    };
-
-    const COLUMN_PLAYER_ATTR = 'data-yp-column-player';
-
-    /**
-     * Mirror the player mode for `watch-actions.css`. A `:has(#movie_player…)`
-     * gate there would restyle the whole page on every DOM insertion.
-     * @param {boolean} enabled
-     */
-    const syncColumnPlayerAttr = enabled => {
-      const root = document.documentElement;
-      if (!root) return;
-      const player = enabled ? document.getElementById('movie_player') : null;
-      let mode = '';
-      if (player?.classList.contains('ytp-player-minimized')) mode = 'minimized';
-      else if (player?.classList.contains('ytp-fullscreen')) mode = 'fullscreen';
-      if (!mode) root.removeAttribute(COLUMN_PLAYER_ATTR);
-      else if (root.getAttribute(COLUMN_PLAYER_ATTR) !== mode) {
-        root.setAttribute(COLUMN_PLAYER_ATTR, mode);
-      }
-    };
-
-    const columnModeSignature = () => {
-      const root = document.documentElement;
-      if (!root) return '';
-      return [
-        root.getAttribute('data-yp-variant') || '',
-        root.hasAttribute(COLUMN_ATTR) ? '1' : '0',
-        flexyModeKey(),
-        playerModeKey(),
-        document.querySelector('tp-yt-app-drawer#guide[opened]') ? 'g' : '',
-      ].join('|');
-    };
-
-    /** Text content with collapsed whitespace. */
-    const tipText = (/** @type {Element | null} */ el) =>
-      (el?.textContent || '').replace(/\s+/g, ' ').trim();
-
-    /** True when the control is rendered in the column right now. */
-    const tipShown = (/** @type {Element | null} */ el) => {
-      if (!el || el.closest('[hidden]')) return false;
-      const style = getComputedStyle(el);
-      return style.display !== 'none' && style.visibility !== 'hidden';
-    };
-
-    /** Own accessible label of a control, with shadow and tooltip fallbacks. */
-    const tipLabel = (/** @type {Element | null} */ source) => {
-      if (!source) return '';
-      let label = (source.getAttribute('aria-label') || source.getAttribute('title') || '').trim();
-      if (!label && source.shadowRoot) {
-        const inner = source.shadowRoot.querySelector('[aria-label], [title]');
-        label = (inner?.getAttribute('aria-label') || inner?.getAttribute('title') || '').trim();
-      }
-      if (!label) {
-        const holder =
-          source.closest(
-            'ytd-download-button-renderer, ytd-menu-renderer, yt-button-view-model, button-renderer, yt-icon-button'
-          ) || source;
-        label = tipText(holder.querySelector('tp-yt-paper-tooltip, #tooltip'));
-      }
-      if (!label) label = tipText(source.querySelector('.ytSpecButtonShapeNextButtonTextContent'));
-      return label || tipText(source);
-    };
-
-    /** Hosts that currently carry a column hint. */
-    const columnTipHosts = new Set();
-
-    const setColumnTip = (/** @type {Element} */ host, /** @type {string} */ label) => {
-      if ((host.getAttribute('aria-label') || '').trim() !== label) {
-        host.setAttribute('aria-label', label);
-      }
-      if (host.getAttribute('data-yp-tip') !== label) host.setAttribute('data-yp-tip', label);
-    };
-
-    /** Restore flexible action buttons YouTube moved into its overflow menu. */
-    const resetFlexibleMenu = () => {
-      for (const node of document.querySelectorAll('#actions ytd-menu-renderer')) {
-        const host =
-          /** @type {HTMLElement & { polymerController?: { resetFlexibleItems?: () => void } }} */ (
-            node
-          );
-        host.polymerController?.resetFlexibleItems?.();
-      }
-    };
-
-    /** Replace no-break spaces so the narrow column can wrap at the unit. */
-    const normalizeNumberText = (/** @type {Element} */ el) => {
-      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-      let node = walker.nextNode();
-      while (node) {
-        // YouTube's rolling number owns its digit nodes; rewriting them would
-        // fight its odometer, and it never wraps, so it needs no fix-up.
-        if (node.parentElement?.closest('yt-animated-rolling-number')) {
-          node = walker.nextNode();
-          continue;
-        }
-        const text = node.nodeValue || '';
-        const next = text.replace(/[\u00A0\u202F]/g, ' ');
-        if (next !== text) node.nodeValue = next;
-        node = walker.nextNode();
-      }
-    };
-
-    const normalizeColumnNumbers = () => {
-      // The id repeats across the page (every comment has one), so start at
-      // the watch metadata where it exists.
-      const scope = document.querySelector('ytd-watch-metadata') || document;
-      for (const el of scope.querySelectorAll(
-        '#actions :is(like-button-view-model, dislike-button-view-model) .ytSpecButtonShapeNextButtonTextContent, #actions #yp-dislike-text'
-      )) {
-        normalizeNumberText(el);
-      }
-    };
-
-    const addColumnTip = (
-      /** @type {Map<Element, string>} */ next,
-      /** @type {Element | null} */ host,
-      /** @type {Element | null} */ source = null,
-      /** @type {string} */ known = ''
-    ) => {
-      if (!(host && tipShown(host))) return;
-      const label = known || tipLabel(source || host);
-      if (label) next.set(host, label);
-    };
-
-    const columnHostButton = (/** @type {Element} */ host) =>
-      host.querySelector('button, [role="button"]') ||
-      host.shadowRoot?.querySelector('button, [role="button"]') ||
-      host;
-
-    const avatarTipLabel = (/** @type {Element} */ avatar) => {
-      const name =
-        tipText(document.querySelector('#owner #channel-name')) ||
-        // A video of several channels names them in one linked line instead.
-        tipText(document.querySelector('#owner #upload-info > yt-attributed-string')) ||
-        avatar.getAttribute('aria-label') ||
-        '';
-      const subs = document.querySelector('#owner #owner-sub-count');
-      const count = (subs?.getAttribute('aria-label') || tipText(subs)).trim();
-      return [name, count].filter(Boolean).join(' · ');
-    };
-
-    /** Reads only: `syncColumnTips` writes once every host is known. */
-    const collectColumnTipHosts = (/** @type {Map<Element, string>} */ next) => {
-      const avatar = document.querySelector('#owner ytd-video-owner-renderer > a');
-      if (avatar) addColumnTip(next, avatar, avatar, avatarTipLabel(avatar));
-
-      const bell = document.querySelector('#owner #notification-preference-toggle-button');
-      const subscribed = Boolean(bell && !bell.hasAttribute('hidden'));
-      const notification = document.querySelector('#owner #notification-preference-button');
-      if (subscribed && notification) {
-        addColumnTip(next, notification, columnHostButton(notification));
-      } else {
-        const subscribe = document.querySelector('#owner #subscribe-button');
-        addColumnTip(next, subscribe, subscribe?.querySelector('button') || null);
-      }
-
-      const join = document.querySelector('#owner #sponsor-button');
-      const joinButton = join?.querySelector('button');
-      if (joinButton) addColumnTip(next, join, joinButton);
-
-      for (const host of document.querySelectorAll(
-        '#actions :is(like-button-view-model, dislike-button-view-model)'
-      )) {
-        addColumnTip(next, host, columnHostButton(host));
-      }
-
-      for (const button of document.querySelectorAll('#actions button')) {
-        if (button.closest('like-button-view-model, dislike-button-view-model')) continue;
-        addColumnTip(next, button, button);
-      }
-    };
-
-    /**
-     * Icon-only controls get the same hint contract as the Vision dock: the
-     * visible label moves to `aria-label` and is copied into `data-yp-tip`.
-     * The like/dislike capsules and the subscribe shape clip their children,
-     * so their hints live on the wrapper that can overflow.
-     */
-    const syncColumnTips = (/** @type {boolean} */ enabled) => {
-      if (!enabled) {
-        for (const host of document.querySelectorAll(
-          '#owner [data-yp-tip], #actions [data-yp-tip]'
-        )) {
-          host.removeAttribute('data-yp-tip');
-        }
-        columnTipHosts.clear();
-        return;
-      }
-
-      /** @type {Map<Element, string>} */
-      const next = new Map();
-      collectColumnTipHosts(next);
-      for (const host of columnTipHosts) {
-        if (!next.has(host)) host.removeAttribute('data-yp-tip');
-      }
-      columnTipHosts.clear();
-      for (const [host, label] of next) {
-        setColumnTip(host, label);
-        columnTipHosts.add(host);
-      }
-    };
-
-    /**
-     * YouTube shares one tooltip popover between its buttons and opens it anew
-     * for each. The column shows its own hint, so an opening over the column is
-     * marked and `watch-actions.css` hides it; the next opening decides again.
-     * @param {Event} event
-     */
-    const onNativeTooltipToggle = event => {
-      if (/** @type {ToggleEvent} */ (event).newState !== 'open') return;
-      const popover = event.target;
-      if (!(popover instanceof Element && popover.parentElement?.localName === 'yt-tooltip')) {
-        return;
-      }
-      const pill =
-        document.querySelector('ytd-watch-metadata :is(#owner, #actions):hover') ||
-        document
-          .querySelector('ytd-watch-metadata :is(#owner, #actions) :focus-visible')
-          ?.closest('#owner, #actions');
-      const inColumn = Boolean(
-        columnEnabled() && pill && getComputedStyle(pill).position === 'absolute'
-      );
-      popover.toggleAttribute('data-yp-column-tip', inColumn);
-    };
-    window.YouTubePlusCleanupManager?.registerListener?.(
-      document,
-      'beforetoggle',
-      onNativeTooltipToggle,
-      true,
-      true
+  const designSystem =
+    /** @type {{ applyActionsColumn?: () => void, StyleManager?: { add?: (id: string, css: string) => void } }} */ (
+      window.YouTubePlusDesignSystem
     );
 
-    const COLUMN_CONTROLS = '#owner, #actions';
+  // Watch action column (Vision). The layout stays in `watch-actions.css`; this
+  // block owns the three things CSS cannot do: the row ↔ column transition
+  // (one `motion.flip` around a synchronous state change), the dock-style
+  // `data-yp-tip` hints, and replaying the same flip when YouTube switches a
+  // layout mode (theater, fullscreen, single column, guide drawer).
+  const COLUMN_ATTR = 'data-yp-actions-column';
+  /** Controls that travel when the column appears or disappears. */
+  const COLUMN_FLIP_TARGETS = [
+    '#owner ytd-video-owner-renderer > a',
+    '#owner #subscribe-button yt-button-shape',
+    '#owner #sponsor-button yt-button-shape',
+    '#owner #notification-preference-toggle-button',
+    '#actions button',
+  ].join(',');
 
-    /**
-     * The watcher reports every change below the watch page, the player and the
-     * comments included. The controls need a new look only for their own.
-     * @param {MutationRecord[]} records
-     */
-    const touchesColumnControls = records => {
-      const holds = (/** @type {Node} */ node) =>
-        node instanceof Element &&
-        (node.matches(`${COLUMN_CONTROLS}, #player`) ||
-          Boolean(node.querySelector(`${COLUMN_CONTROLS}, #player`)));
-      return records.some(
-        ({ target, addedNodes, removedNodes }) =>
-          (target instanceof Element &&
-            (target.matches('ytd-watch-flexy, tp-yt-app-drawer#guide') ||
-              Boolean(target.closest(COLUMN_CONTROLS)))) ||
-          [...addedNodes, ...removedNodes].some(holds)
-      );
-    };
+  /** Page-space position that ignores an in-flight transform. */
+  const pagePoint = (/** @type {HTMLElement} */ el) => {
+    let x = 0;
+    let y = 0;
+    /** @type {HTMLElement | null} */
+    let node = el;
+    while (node) {
+      x += node.offsetLeft;
+      y += node.offsetTop;
+      node = /** @type {HTMLElement | null} */ (node.offsetParent);
+    }
+    return { x, y };
+  };
 
-    const onColumnModeMutation = (/** @type {MutationRecord[]} */ records) => {
-      // YouTube keeps the hidden watch page in the document after leaving it;
-      // the navigation handler below syncs the column on the way back.
-      if (window.YouTubeUtils?.isWatchPage?.() === false) return;
+  const readColumnRects = () => {
+    /** @type {Map<Element, { x: number, y: number }>} */
+    const rects = new Map();
+    for (const el of document.querySelectorAll(COLUMN_FLIP_TARGETS)) {
+      if (!(el instanceof HTMLElement && (el.offsetWidth || el.offsetHeight))) continue;
+      rects.set(el, pagePoint(el));
+    }
+    return rects;
+  };
+
+  /** Last measured layout positions of the column controls. */
+  let columnRects = /** @type {Map<Element, { x: number, y: number }>} */ (new Map());
+  let columnRectsWidth = 0;
+  /** Mode signature of the last handled layout, so page noise costs no layout. */
+  let columnModeKey = '';
+
+  /** The column is part of the Vision look; Classic keeps YouTube's own row. */
+  const columnEnabled = () =>
+    document.documentElement?.getAttribute('data-yp-variant') === 'vision' &&
+    window.YouTubePlusSettingsStore?.get?.('enableStyles') !== false;
+
+  const syncColumnRects = () => {
+    columnRects = readColumnRects();
+    columnRectsWidth = window.innerWidth;
+  };
+
+  /**
+   * Replay the flip from the last measured positions to the current ones.
+   * The layout already changed when this runs, so the earlier positions come
+   * from the cache and the controls are animated back from them.
+   */
+  const flipColumnFromCache = () => {
+    const next = readColumnRects();
+    const previous = columnRects;
+    const sameWidth = columnRectsWidth === window.innerWidth;
+    columnRects = next;
+    columnRectsWidth = window.innerWidth;
+    const motion = window.YouTubePlusMotion;
+    if (!(sameWidth && previous.size && motion?.live())) return;
+    for (const [el, to] of next) {
+      const from = previous.get(el);
+      if (!(from && el.isConnected)) continue;
+      const dx = from.x - to.x;
+      const dy = from.y - to.y;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+      motion.stop(el);
+      motion.play(el, [{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], {
+        easing: 'toast',
+        composite: 'add',
+      });
+    }
+  };
+
+  /** Layout flags of `ytd-watch-flexy` that switch the column off. */
+  const flexyModeKey = () => {
+    const flexy = document.querySelector('ytd-watch-flexy');
+    if (!flexy) return '';
+    let key = '';
+    for (const name of ['theater', 'fullscreen', 'full-bleed-player', 'is-single-column']) {
+      key += flexy.hasAttribute(name) ? '1' : '0';
+    }
+    return key;
+  };
+
+  /** Mini-player and fullscreen live as classes on the player element. */
+  const playerModeKey = () => {
+    const player = document.getElementById('movie_player');
+    if (!player) return '';
+    const minimized = player.classList.contains('ytp-player-minimized') ? '1' : '0';
+    const fullscreen = player.classList.contains('ytp-fullscreen') ? '1' : '0';
+    return `${minimized}${fullscreen}`;
+  };
+
+  const COLUMN_PLAYER_ATTR = 'data-yp-column-player';
+
+  /**
+   * Mirror the player mode for `watch-actions.css`. A `:has(#movie_player…)`
+   * gate there would restyle the whole page on every DOM insertion.
+   * @param {boolean} enabled
+   */
+  const syncColumnPlayerAttr = enabled => {
+    const root = document.documentElement;
+    if (!root) return;
+    const player = enabled ? document.getElementById('movie_player') : null;
+    let mode = '';
+    if (player?.classList.contains('ytp-player-minimized')) mode = 'minimized';
+    else if (player?.classList.contains('ytp-fullscreen')) mode = 'fullscreen';
+    if (!mode) root.removeAttribute(COLUMN_PLAYER_ATTR);
+    else if (root.getAttribute(COLUMN_PLAYER_ATTR) !== mode) {
+      root.setAttribute(COLUMN_PLAYER_ATTR, mode);
+    }
+  };
+
+  const columnModeSignature = () => {
+    const root = document.documentElement;
+    if (!root) return '';
+    return [
+      root.getAttribute('data-yp-variant') || '',
+      root.hasAttribute(COLUMN_ATTR) ? '1' : '0',
+      flexyModeKey(),
+      playerModeKey(),
+      document.querySelector('tp-yt-app-drawer#guide[opened]') ? 'g' : '',
+    ].join('|');
+  };
+
+  /** Text content with collapsed whitespace. */
+  const tipText = (/** @type {Element | null} */ el) =>
+    (el?.textContent || '').replace(/\s+/g, ' ').trim();
+
+  /** True when the control is rendered in the column right now. */
+  const tipShown = (/** @type {Element | null} */ el) => {
+    if (!el || el.closest('[hidden]')) return false;
+    const style = getComputedStyle(el);
+    return style.display !== 'none' && style.visibility !== 'hidden';
+  };
+
+  /** Own accessible label of a control, with shadow and tooltip fallbacks. */
+  const tipLabel = (/** @type {Element | null} */ source) => {
+    if (!source) return '';
+    let label = (source.getAttribute('aria-label') || source.getAttribute('title') || '').trim();
+    if (!label && source.shadowRoot) {
+      const inner = source.shadowRoot.querySelector('[aria-label], [title]');
+      label = (inner?.getAttribute('aria-label') || inner?.getAttribute('title') || '').trim();
+    }
+    if (!label) {
+      const holder =
+        source.closest(
+          'ytd-download-button-renderer, ytd-menu-renderer, yt-button-view-model, button-renderer, yt-icon-button'
+        ) || source;
+      label = tipText(holder.querySelector('tp-yt-paper-tooltip, #tooltip'));
+    }
+    if (!label) label = tipText(source.querySelector('.ytSpecButtonShapeNextButtonTextContent'));
+    return label || tipText(source);
+  };
+
+  /** Hosts that currently carry a column hint. */
+  const columnTipHosts = new Set();
+
+  const setColumnTip = (/** @type {Element} */ host, /** @type {string} */ label) => {
+    if ((host.getAttribute('aria-label') || '').trim() !== label) {
+      host.setAttribute('aria-label', label);
+    }
+    if (host.getAttribute('data-yp-tip') !== label) host.setAttribute('data-yp-tip', label);
+  };
+
+  /** Restore flexible action buttons YouTube moved into its overflow menu. */
+  const resetFlexibleMenu = () => {
+    for (const node of document.querySelectorAll('#actions ytd-menu-renderer')) {
+      const host =
+        /** @type {HTMLElement & { polymerController?: { resetFlexibleItems?: () => void } }} */ (
+          node
+        );
+      host.polymerController?.resetFlexibleItems?.();
+    }
+  };
+
+  /** Replace no-break spaces so the narrow column can wrap at the unit. */
+  const normalizeNumberText = (/** @type {Element} */ el) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode();
+    while (node) {
+      // YouTube's rolling number owns its digit nodes; rewriting them would
+      // fight its odometer, and it never wraps, so it needs no fix-up.
+      if (node.parentElement?.closest('yt-animated-rolling-number')) {
+        node = walker.nextNode();
+        continue;
+      }
+      const text = node.nodeValue || '';
+      const next = text.replace(/[\u00A0\u202F]/g, ' ');
+      if (next !== text) node.nodeValue = next;
+      node = walker.nextNode();
+    }
+  };
+
+  const normalizeColumnNumbers = () => {
+    // The id repeats across the page (every comment has one), so start at
+    // the watch metadata where it exists.
+    const scope = document.querySelector('ytd-watch-metadata') || document;
+    for (const el of scope.querySelectorAll(
+      '#actions :is(like-button-view-model, dislike-button-view-model) .ytSpecButtonShapeNextButtonTextContent, #actions #yp-dislike-text'
+    )) {
+      normalizeNumberText(el);
+    }
+  };
+
+  const addColumnTip = (
+    /** @type {Map<Element, string>} */ next,
+    /** @type {Element | null} */ host,
+    /** @type {Element | null} */ source = null,
+    /** @type {string} */ known = ''
+  ) => {
+    if (!(host && tipShown(host))) return;
+    const label = known || tipLabel(source || host);
+    if (label) next.set(host, label);
+  };
+
+  const columnHostButton = (/** @type {Element} */ host) =>
+    host.querySelector('button, [role="button"]') ||
+    host.shadowRoot?.querySelector('button, [role="button"]') ||
+    host;
+
+  const avatarTipLabel = (/** @type {Element} */ avatar) => {
+    const name =
+      tipText(document.querySelector('#owner #channel-name')) ||
+      // A video of several channels names them in one linked line instead.
+      tipText(document.querySelector('#owner #upload-info > yt-attributed-string')) ||
+      avatar.getAttribute('aria-label') ||
+      '';
+    const subs = document.querySelector('#owner #owner-sub-count');
+    const count = (subs?.getAttribute('aria-label') || tipText(subs)).trim();
+    return [name, count].filter(Boolean).join(' · ');
+  };
+
+  /** Reads only: `syncColumnTips` writes once every host is known. */
+  const collectColumnTipHosts = (/** @type {Map<Element, string>} */ next) => {
+    const avatar = document.querySelector('#owner ytd-video-owner-renderer > a');
+    if (avatar) addColumnTip(next, avatar, avatar, avatarTipLabel(avatar));
+
+    const bell = document.querySelector('#owner #notification-preference-toggle-button');
+    const subscribed = Boolean(bell && !bell.hasAttribute('hidden'));
+    const notification = document.querySelector('#owner #notification-preference-button');
+    if (subscribed && notification) {
+      addColumnTip(next, notification, columnHostButton(notification));
+    } else {
+      const subscribe = document.querySelector('#owner #subscribe-button');
+      addColumnTip(next, subscribe, subscribe?.querySelector('button') || null);
+    }
+
+    const join = document.querySelector('#owner #sponsor-button');
+    const joinButton = join?.querySelector('button');
+    if (joinButton) addColumnTip(next, join, joinButton);
+
+    for (const host of document.querySelectorAll(
+      '#actions :is(like-button-view-model, dislike-button-view-model)'
+    )) {
+      addColumnTip(next, host, columnHostButton(host));
+    }
+
+    for (const button of document.querySelectorAll('#actions button')) {
+      if (button.closest('like-button-view-model, dislike-button-view-model')) continue;
+      addColumnTip(next, button, button);
+    }
+  };
+
+  /**
+   * Icon-only controls get the same hint contract as the Vision dock: the
+   * visible label moves to `aria-label` and is copied into `data-yp-tip`.
+   * The like/dislike capsules and the subscribe shape clip their children,
+   * so their hints live on the wrapper that can overflow.
+   */
+  const syncColumnTips = (/** @type {boolean} */ enabled) => {
+    if (!enabled) {
+      for (const host of document.querySelectorAll(
+        '#owner [data-yp-tip], #actions [data-yp-tip]'
+      )) {
+        host.removeAttribute('data-yp-tip');
+      }
+      columnTipHosts.clear();
+      return;
+    }
+
+    /** @type {Map<Element, string>} */
+    const next = new Map();
+    collectColumnTipHosts(next);
+    for (const host of columnTipHosts) {
+      if (!next.has(host)) host.removeAttribute('data-yp-tip');
+    }
+    columnTipHosts.clear();
+    for (const [host, label] of next) {
+      setColumnTip(host, label);
+      columnTipHosts.add(host);
+    }
+  };
+
+  /**
+   * YouTube shares one tooltip popover between its buttons and opens it anew
+   * for each. The column shows its own hint, so an opening over the column is
+   * marked and `watch-actions.css` hides it; the next opening decides again.
+   * @param {Event} event
+   */
+  const onNativeTooltipToggle = event => {
+    if (/** @type {ToggleEvent} */ (event).newState !== 'open') return;
+    const popover = event.target;
+    if (!(popover instanceof Element && popover.parentElement?.localName === 'yt-tooltip')) {
+      return;
+    }
+    const pill =
+      document.querySelector('ytd-watch-metadata :is(#owner, #actions):hover') ||
+      document
+        .querySelector('ytd-watch-metadata :is(#owner, #actions) :focus-visible')
+        ?.closest('#owner, #actions');
+    const inColumn = Boolean(
+      columnEnabled() && pill && getComputedStyle(pill).position === 'absolute'
+    );
+    popover.toggleAttribute('data-yp-column-tip', inColumn);
+  };
+  window.YouTubePlusCleanupManager?.registerListener?.(
+    document,
+    'beforetoggle',
+    onNativeTooltipToggle,
+    true,
+    true
+  );
+
+  const COLUMN_CONTROLS = '#owner, #actions';
+
+  /**
+   * The watcher reports every change below the watch page, the player and the
+   * comments included. The controls need a new look only for their own.
+   * @param {MutationRecord[]} records
+   */
+  const touchesColumnControls = records => {
+    const holds = (/** @type {Node} */ node) =>
+      node instanceof Element &&
+      (node.matches(`${COLUMN_CONTROLS}, #player`) ||
+        Boolean(node.querySelector(`${COLUMN_CONTROLS}, #player`)));
+    return records.some(
+      ({ target, addedNodes, removedNodes }) =>
+        (target instanceof Element &&
+          (target.matches('ytd-watch-flexy, tp-yt-app-drawer#guide') ||
+            Boolean(target.closest(COLUMN_CONTROLS)))) ||
+        [...addedNodes, ...removedNodes].some(holds)
+    );
+  };
+
+  const onColumnModeMutation = (/** @type {MutationRecord[]} */ records) => {
+    // YouTube keeps the hidden watch page in the document after leaving it;
+    // the navigation handler below syncs the column on the way back.
+    if (window.YouTubeUtils?.isWatchPage?.() === false) return;
+    syncColumnPlayerAttr(columnEnabled());
+    const key = columnModeSignature();
+    if (key === columnModeKey && !touchesColumnControls(records)) return;
+    syncColumnTips(columnEnabled());
+    normalizeColumnNumbers();
+    syncColumnSizes(columnEnabled());
+    if (key === columnModeKey) return;
+    columnModeKey = key;
+    if (document.documentElement?.getAttribute('data-yp-variant') !== 'vision') {
+      syncColumnRects();
+      return;
+    }
+    flipColumnFromCache();
+    if (document.documentElement?.hasAttribute(COLUMN_ATTR)) resetFlexibleMenu();
+  };
+
+  // The actions pill sits on the player's bottom edge, and the page fits the
+  // window (`watch-actions.css`). CSS cannot read these heights, so one
+  // observer publishes the player, owner and pill heights on #primary-inner and the
+  // height of the block below the player (title + info pill) on
+  // ytd-watch-flexy, where YouTube sizes the player from it.
+  /** @type {ResizeObserver | null} */
+  let columnSizeObserver = null;
+  /** @type {Element[]} */
+  let columnSizeTargets = [];
+  let columnSizeFrame = 0;
+
+  const columnSizeElements = () => {
+    const inner = document.querySelector('ytd-watch-flexy #primary-inner');
+    const player = inner?.querySelector(':scope > #player');
+    const actions = inner?.querySelector('ytd-watch-metadata #actions');
+    const owner = inner?.querySelector('ytd-watch-metadata #owner');
+    const meta = actions?.closest('ytd-watch-metadata');
+    const flexy = inner?.closest('ytd-watch-flexy');
+    return inner instanceof HTMLElement &&
+      player instanceof HTMLElement &&
+      actions instanceof HTMLElement &&
+      owner instanceof HTMLElement &&
+      meta instanceof HTMLElement &&
+      flexy instanceof HTMLElement
+      ? { inner, player, owner, actions, meta, flexy }
+      : null;
+  };
+
+  const publishColumnSizes = () => {
+    columnSizeFrame = 0;
+    const els = columnSizeElements();
+    if (!els) return;
+    // Every height is read before the first write: one layout per call.
+    /** @type {[HTMLElement, string, number][]} */
+    const sizes = [
+      [els.inner, '--yp-player-h', els.player.offsetHeight],
+      [els.inner, '--yp-owner-h', els.owner.offsetHeight],
+      [els.inner, '--yp-actions-h', els.actions.offsetHeight],
+      [els.flexy, '--yp-below-h', els.meta.offsetHeight],
+    ];
+    let roomChanged = false;
+    for (const [el, name, height] of sizes) {
+      const value = `${height}px`;
+      if (el.style.getPropertyValue(name) === value) continue;
+      el.style.setProperty(name, value);
+      roomChanged ||= el === els.flexy;
+    }
+    // The column takes its width from that room, but YouTube fits the video
+    // into it only on a window resize; without one the video keeps the size
+    // it had before, for example after leaving theater mode.
+    if (roomChanged) window.dispatchEvent(new Event('resize'));
+  };
+
+  const stopColumnSizes = () => {
+    if (columnSizeObserver) {
+      const cm = window.YouTubePlusCleanupManager;
+      // disconnectObserver is typed for MutationObserver but disconnects any observer.
+      if (cm?.disconnectObserver) {
+        cm.disconnectObserver(
+          /** @type {MutationObserver} */ (/** @type {unknown} */ (columnSizeObserver))
+        );
+      } else {
+        columnSizeObserver.disconnect();
+      }
+    }
+    if (columnSizeFrame) {
+      window.cancelAnimationFrame(columnSizeFrame);
+      window.YouTubePlusCleanupManager?.unregisterAnimationFrame?.(columnSizeFrame);
+    }
+    columnSizeFrame = 0;
+    columnSizeObserver = null;
+    for (const el of columnSizeTargets) {
+      if (el instanceof HTMLElement && el.id === 'primary-inner') {
+        el.style.removeProperty('--yp-player-h');
+        el.style.removeProperty('--yp-owner-h');
+        el.style.removeProperty('--yp-actions-h');
+      }
+      if (el instanceof HTMLElement && el.localName === 'ytd-watch-flexy') {
+        el.style.removeProperty('--yp-below-h');
+      }
+    }
+    columnSizeTargets = [];
+  };
+
+  /** Observe the current player and pill; rebinds when YouTube replaces them. */
+  const syncColumnSizes = (/** @type {boolean} */ enabled) => {
+    const els = enabled && typeof ResizeObserver === 'function' ? columnSizeElements() : null;
+    const next = els ? [els.inner, els.player, els.owner, els.actions, els.meta, els.flexy] : [];
+    if (
+      next.length === columnSizeTargets.length &&
+      next.every((el, i) => el === columnSizeTargets[i])
+    ) {
+      // The observer reports every resize; publish here only a lost value.
+      if (els && !els.flexy.style.getPropertyValue('--yp-below-h')) publishColumnSizes();
+      return;
+    }
+    stopColumnSizes();
+    if (!els) return;
+    // Raw observer, registered with CleanupManager below (session scope: this
+    // block disconnects it itself when the column or the watch tree goes away).
+    // lint:custom:ignore
+    const observer = new ResizeObserver(() => {
+      if (columnSizeFrame) return;
+      const cm = window.YouTubePlusCleanupManager;
+      if (cm?.requestFrame)
+        columnSizeFrame = cm.requestFrame(publishColumnSizes, { scope: 'session' });
+      else publishColumnSizes();
+    });
+    window.YouTubePlusCleanupManager?.registerObserver?.(observer, els.inner, {
+      scope: 'session',
+    });
+    observer.observe(els.player);
+    observer.observe(els.owner);
+    observer.observe(els.actions);
+    observer.observe(els.meta);
+    columnSizeObserver = observer;
+    columnSizeTargets = next;
+    publishColumnSizes();
+  };
+
+  const COLUMN_MODE_SUB = 'design::actionsColumnModes';
+  let columnModeBound = false;
+
+  /** The mode watcher lives only while the column is on a watch page. */
+  const syncColumnModeWatcher = () => {
+    const coordinator = window.YouTubePlusMutationCoordinator;
+    if (!coordinator || typeof coordinator.subscribeRoot !== 'function') return;
+    const wanted =
+      columnEnabled() && Boolean(document.querySelector('ytd-watch-flexy, #movie_player, #owner'));
+    if (wanted === columnModeBound) return;
+    columnModeBound = wanted;
+    if (!wanted) {
+      coordinator.unsubscribe?.(COLUMN_MODE_SUB);
+      return;
+    }
+    coordinator.subscribeRoot(COLUMN_MODE_SUB, onColumnModeMutation, {
+      selector: 'ytd-watch-flexy, tp-yt-app-drawer#guide, #movie_player, #owner, #actions',
+      attributes: true,
+      childList: true,
+      attributeFilter: [
+        'theater',
+        'fullscreen',
+        'full-bleed-player',
+        'is-single-column',
+        'opened',
+        'class',
+        'hidden',
+        'is-hidden',
+        'aria-label',
+        'aria-pressed',
+        'title',
+      ],
+    });
+  };
+
+  // SPA navigation replaces the watch tree: never animate across pages, and
+  // re-arm the watcher only for the page that has the column controls.
+  window.YouTubeUtils?.onNavigate?.(
+    () => {
       syncColumnPlayerAttr(columnEnabled());
-      const key = columnModeSignature();
-      if (key === columnModeKey && !touchesColumnControls(records)) return;
+      columnModeKey = columnModeSignature();
+      syncColumnRects();
+      syncColumnModeWatcher();
       syncColumnTips(columnEnabled());
       normalizeColumnNumbers();
       syncColumnSizes(columnEnabled());
-      if (key === columnModeKey) return;
-      columnModeKey = key;
-      if (document.documentElement?.getAttribute('data-yp-variant') !== 'vision') {
-        syncColumnRects();
-        return;
-      }
-      flipColumnFromCache();
-      if (document.documentElement?.hasAttribute(COLUMN_ATTR)) resetFlexibleMenu();
+      if (columnEnabled()) resetFlexibleMenu();
+    },
+    { phase: 'finish', scope: 'session' }
+  );
+
+  designSystem.applyActionsColumn = () => {
+    const root = document.documentElement;
+    if (!root) return;
+    const enabled = columnEnabled();
+    const apply = () => {
+      if (enabled) root.setAttribute(COLUMN_ATTR, '');
+      else root.removeAttribute(COLUMN_ATTR);
+      syncColumnPlayerAttr(enabled);
+      designSystem.StyleManager?.add?.('watch-actions', enabled ? getStyle('watch-actions') : '');
     };
+    if (root.hasAttribute(COLUMN_ATTR) !== enabled) {
+      const motion = window.YouTubePlusMotion;
+      const targets = [...document.querySelectorAll(COLUMN_FLIP_TARGETS)];
+      if (targets.length && motion?.live()) motion.flip(targets, apply);
+      else apply();
+    } else {
+      apply();
+    }
+    if (enabled) resetFlexibleMenu();
+    syncColumnTips(enabled);
+    normalizeColumnNumbers();
+    syncColumnSizes(enabled);
+    syncColumnModeWatcher();
+    columnModeKey = columnModeSignature();
+    syncColumnRects();
+  };
+  designSystem.applyActionsColumn();
+  // `mutation-coordinator.js` loads after this module: retry once the whole
+  // runtime is up so the mode watcher binds on the first page as well.
+  if (!window.YouTubePlusMutationCoordinator) {
+    window.YouTubePlusCleanupManager?.timeout?.(() => designSystem.applyActionsColumn?.(), 0, {
+      scope: 'session',
+    });
+  }
 
-    // The actions pill sits on the player's bottom edge, and the page fits the
-    // window (`watch-actions.css`). CSS cannot read these heights, so one
-    // observer publishes the player, owner and pill heights on #primary-inner and the
-    // height of the block below the player (title + info pill) on
-    // ytd-watch-flexy, where YouTube sizes the player from it.
-    /** @type {ResizeObserver | null} */
-    let columnSizeObserver = null;
-    /** @type {Element[]} */
-    let columnSizeTargets = [];
-    let columnSizeFrame = 0;
-
-    const columnSizeElements = () => {
-      const inner = document.querySelector('ytd-watch-flexy #primary-inner');
-      const player = inner?.querySelector(':scope > #player');
-      const actions = inner?.querySelector('ytd-watch-metadata #actions');
-      const owner = inner?.querySelector('ytd-watch-metadata #owner');
-      const meta = actions?.closest('ytd-watch-metadata');
-      const flexy = inner?.closest('ytd-watch-flexy');
-      return inner instanceof HTMLElement &&
-        player instanceof HTMLElement &&
-        actions instanceof HTMLElement &&
-        owner instanceof HTMLElement &&
-        meta instanceof HTMLElement &&
-        flexy instanceof HTMLElement
-        ? { inner, player, owner, actions, meta, flexy }
-        : null;
-    };
-
-    const publishColumnSizes = () => {
-      columnSizeFrame = 0;
-      const els = columnSizeElements();
-      if (!els) return;
-      // Every height is read before the first write: one layout per call.
-      /** @type {[HTMLElement, string, number][]} */
-      const sizes = [
-        [els.inner, '--yp-player-h', els.player.offsetHeight],
-        [els.inner, '--yp-owner-h', els.owner.offsetHeight],
-        [els.inner, '--yp-actions-h', els.actions.offsetHeight],
-        [els.flexy, '--yp-below-h', els.meta.offsetHeight],
-      ];
-      let roomChanged = false;
-      for (const [el, name, height] of sizes) {
-        const value = `${height}px`;
-        if (el.style.getPropertyValue(name) === value) continue;
-        el.style.setProperty(name, value);
-        roomChanged ||= el === els.flexy;
-      }
-      // The column takes its width from that room, but YouTube fits the video
-      // into it only on a window resize; without one the video keeps the size
-      // it had before, for example after leaving theater mode.
-      if (roomChanged) window.dispatchEvent(new Event('resize'));
-    };
-
-    const stopColumnSizes = () => {
-      if (columnSizeObserver) {
-        const cm = window.YouTubePlusCleanupManager;
-        // disconnectObserver is typed for MutationObserver but disconnects any observer.
-        if (cm?.disconnectObserver) {
-          cm.disconnectObserver(
-            /** @type {MutationObserver} */ (/** @type {unknown} */ (columnSizeObserver))
-          );
-        } else {
-          columnSizeObserver.disconnect();
-        }
-      }
-      if (columnSizeFrame) {
-        window.cancelAnimationFrame(columnSizeFrame);
-        window.YouTubePlusCleanupManager?.unregisterAnimationFrame?.(columnSizeFrame);
-      }
-      columnSizeFrame = 0;
-      columnSizeObserver = null;
-      for (const el of columnSizeTargets) {
-        if (el instanceof HTMLElement && el.id === 'primary-inner') {
-          el.style.removeProperty('--yp-player-h');
-          el.style.removeProperty('--yp-owner-h');
-          el.style.removeProperty('--yp-actions-h');
-        }
-        if (el instanceof HTMLElement && el.localName === 'ytd-watch-flexy') {
-          el.style.removeProperty('--yp-below-h');
-        }
-      }
-      columnSizeTargets = [];
-    };
-
-    /** Observe the current player and pill; rebinds when YouTube replaces them. */
-    const syncColumnSizes = (/** @type {boolean} */ enabled) => {
-      const els = enabled && typeof ResizeObserver === 'function' ? columnSizeElements() : null;
-      const next = els ? [els.inner, els.player, els.owner, els.actions, els.meta, els.flexy] : [];
-      if (
-        next.length === columnSizeTargets.length &&
-        next.every((el, i) => el === columnSizeTargets[i])
-      ) {
-        // The observer reports every resize; publish here only a lost value.
-        if (els && !els.flexy.style.getPropertyValue('--yp-below-h')) publishColumnSizes();
-        return;
-      }
-      stopColumnSizes();
-      if (!els) return;
-      // Raw observer, registered with CleanupManager below (session scope: this
-      // block disconnects it itself when the column or the watch tree goes away).
-      // lint:custom:ignore
-      const observer = new ResizeObserver(() => {
-        if (columnSizeFrame) return;
-        const cm = window.YouTubePlusCleanupManager;
-        if (cm?.requestFrame)
-          columnSizeFrame = cm.requestFrame(publishColumnSizes, { scope: 'session' });
-        else publishColumnSizes();
-      });
-      window.YouTubePlusCleanupManager?.registerObserver?.(observer, els.inner, {
-        scope: 'session',
-      });
-      observer.observe(els.player);
-      observer.observe(els.owner);
-      observer.observe(els.actions);
-      observer.observe(els.meta);
-      columnSizeObserver = observer;
-      columnSizeTargets = next;
-      publishColumnSizes();
-    };
-
-    const COLUMN_MODE_SUB = 'design::actionsColumnModes';
-    let columnModeBound = false;
-
-    /** The mode watcher lives only while the column is on a watch page. */
-    const syncColumnModeWatcher = () => {
-      const coordinator = window.YouTubePlusMutationCoordinator;
-      if (!coordinator || typeof coordinator.subscribeRoot !== 'function') return;
-      const wanted =
-        columnEnabled() &&
-        Boolean(document.querySelector('ytd-watch-flexy, #movie_player, #owner'));
-      if (wanted === columnModeBound) return;
-      columnModeBound = wanted;
-      if (!wanted) {
-        coordinator.unsubscribe?.(COLUMN_MODE_SUB);
-        return;
-      }
-      coordinator.subscribeRoot(COLUMN_MODE_SUB, onColumnModeMutation, {
-        selector: 'ytd-watch-flexy, tp-yt-app-drawer#guide, #movie_player, #owner, #actions',
-        attributes: true,
-        childList: true,
-        attributeFilter: [
-          'theater',
-          'fullscreen',
-          'full-bleed-player',
-          'is-single-column',
-          'opened',
-          'class',
-          'hidden',
-          'is-hidden',
-          'aria-label',
-          'aria-pressed',
-          'title',
-        ],
-      });
-    };
-
-    // SPA navigation replaces the watch tree: never animate across pages, and
-    // re-arm the watcher only for the page that has the column controls.
-    window.YouTubeUtils?.onNavigate?.(
-      () => {
-        syncColumnPlayerAttr(columnEnabled());
-        columnModeKey = columnModeSignature();
-        syncColumnRects();
-        syncColumnModeWatcher();
-        syncColumnTips(columnEnabled());
-        normalizeColumnNumbers();
-        syncColumnSizes(columnEnabled());
-        if (columnEnabled()) resetFlexibleMenu();
+  // Back-compat shim for settings-modal UI widget helpers.
+  // Home: src/modal-handlers.js -> window.YouTubePlusModalHandlers.
+  // Expose these as lazy getters on the final YouTubePlusDesignSystem object
+  // so they are not evaluated or flattened into simple 'undefined' values
+  // during the object spread / assignment above.
+  const WIDGET_BRIDGE_KEYS = [
+    'resolveModifierComboValue',
+    'formatModifierComboLabel',
+    'buildModifierComboOptionItems',
+    'buildModifierComboDropdownItems',
+    'initGlassDropdown',
+  ];
+  for (const key of WIDGET_BRIDGE_KEYS) {
+    if (window.YouTubePlusDesignSystem[key] !== undefined) continue;
+    Object.defineProperty(window.YouTubePlusDesignSystem, key, {
+      configurable: true,
+      enumerable: true,
+      get() {
+        const mh = window.YouTubePlusModalHandlers;
+        const value = mh?.[key];
+        return typeof value === 'function' ? value.bind(mh) : value;
       },
-      { phase: 'finish', scope: 'session' }
-    );
+    });
+  }
 
-    designSystem.applyActionsColumn = () => {
-      const root = document.documentElement;
-      if (!root) return;
-      const enabled = columnEnabled();
-      const apply = () => {
-        if (enabled) root.setAttribute(COLUMN_ATTR, '');
-        else root.removeAttribute(COLUMN_ATTR);
-        syncColumnPlayerAttr(enabled);
-        designSystem.StyleManager?.add?.('watch-actions', enabled ? getStyle('watch-actions') : '');
-      };
-      if (root.hasAttribute(COLUMN_ATTR) !== enabled) {
-        const motion = window.YouTubePlusMotion;
-        const targets = [...document.querySelectorAll(COLUMN_FLIP_TARGETS)];
-        if (targets.length && motion?.live()) motion.flip(targets, apply);
-        else apply();
-      } else {
-        apply();
-      }
-      if (enabled) resetFlexibleMenu();
-      syncColumnTips(enabled);
-      normalizeColumnNumbers();
-      syncColumnSizes(enabled);
-      syncColumnModeWatcher();
-      columnModeKey = columnModeSignature();
-      syncColumnRects();
-    };
-    designSystem.applyActionsColumn();
-    // `mutation-coordinator.js` loads after this module: retry once the whole
-    // runtime is up so the mode watcher binds on the first page as well.
-    if (!window.YouTubePlusMutationCoordinator) {
-      window.YouTubePlusCleanupManager?.timeout?.(() => designSystem.applyActionsColumn?.(), 0, {
-        scope: 'session',
-      });
+  if (window.YouTubePlusDesignSystem) {
+    if (window.YouTubePlusDesignSystem.StyleManager) {
+      Object.freeze(window.YouTubePlusDesignSystem.StyleManager);
     }
-
-    // Back-compat shim for settings-modal UI widget helpers.
-    // Home: src/modal-handlers.js -> window.YouTubePlusModalHandlers.
-    // Expose these as lazy getters on the final YouTubePlusDesignSystem object
-    // so they are not evaluated or flattened into simple 'undefined' values
-    // during the object spread / assignment above.
-    const WIDGET_BRIDGE_KEYS = [
-      'resolveModifierComboValue',
-      'formatModifierComboLabel',
-      'buildModifierComboOptionItems',
-      'buildModifierComboDropdownItems',
-      'initGlassDropdown',
-    ];
-    for (const key of WIDGET_BRIDGE_KEYS) {
-      if (window.YouTubePlusDesignSystem[key] !== undefined) continue;
-      Object.defineProperty(window.YouTubePlusDesignSystem, key, {
-        configurable: true,
-        enumerable: true,
-        get() {
-          const mh = window.YouTubePlusModalHandlers;
-          const value = mh?.[key];
-          return typeof value === 'function' ? value.bind(mh) : value;
-        },
-      });
-    }
-
-    if (window.YouTubePlusDesignSystem) {
-      if (window.YouTubePlusDesignSystem.StyleManager) {
-        Object.freeze(window.YouTubePlusDesignSystem.StyleManager);
-      }
-      Object.freeze(window.YouTubePlusDesignSystem);
-    }
+    Object.freeze(window.YouTubePlusDesignSystem);
   }
 })();
 
 // Motion engine (docs/YOUTUBE_PLUS_DESIGN.md §3.4). It is part of the design
 // system: the factory and its lazy global live here, so the bundle ships no
-// separate animation module. scripts/tabview-source.js lifts the marked block
-// into the page realm, where the injected tabview core reads the same
-// `window.YouTubePlusMotion`.
+// separate animation module.
 //
-// One factory, two realms: sandbox modules read `window.YouTubePlusMotion`;
-// build.js inlines this same text into the injected tabview core. Springs are
-// solved once into CSS `linear()` curves; one batched read per interaction; one
+// One factory, two realms: modules read `window.YouTubePlusMotion`, and
+// `getMotionSource` hands the text of the same functions to the script that
+// basic.js injects into the page. Both functions must therefore use nothing
+// from the scope around them. Springs are solved once into CSS `linear()` curves; one batched read per interaction; one
 // delegated listener per list; nothing keeps a frame or a layer after it ends.
 // @motion-core:start
 /**
@@ -2231,15 +2225,21 @@ function createMotion(win) {
   });
   return motion;
 }
-/** Lazily built, so document-start boot touches no layout. */
-if (typeof window !== 'undefined') {
+/**
+ * Define `YouTubePlusMotion` on a realm. The engine is built on first use, so
+ * document-start boot touches no layout.
+ * @param {Window & typeof globalThis} win
+ * @param {typeof createMotion} create
+ */
+function installMotion(win, create) {
   /** @type {YouTubePlusMotion | undefined} */
   let motion;
-  Object.defineProperty(window, 'YouTubePlusMotion', {
+  Object.defineProperty(win, 'YouTubePlusMotion', {
     configurable: true,
-    get: () => (motion ||= createMotion(window)),
+    get: () => (motion ||= create(win)),
   });
 }
+installMotion(window, createMotion);
 // @motion-core:end
 
 // Tooltips. A control of the script names itself in `data-yp-tip`, never in
@@ -2626,7 +2626,6 @@ if (typeof window !== 'undefined') {
 // swatch custom properties, ambient/video pixels, or the video thumbnail, then
 // adapts saturation/lightness and WCAG text contrast for dark & light themes.
 (function () {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return;
   if (window.YouTubePlusHostPolicy?.hostClass?.() === 'myactivity') return;
 
   const U = window.YouTubeUtils;

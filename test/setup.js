@@ -736,7 +736,7 @@ afterEach(() => {
   testHotkeyContexts.clear();
 
   // Drop every canonical facade (window.YouTubePlus<Feature>) and the legacy
-  // aliases (YouTubeUtils, YouTubeStats, YouTubeMusic, YouTubeSafeDOM, …) so
+  // aliases (YouTubeUtils, YouTubeStats, YouTubeSafeDOM, …) so
   // the next suite starts from a clean window.
   // Object.keys() misses non-enumerable defineProperty assignments, so scan
   // a known allowlist plus any enumerable YouTubePlus* / youtubePlus* keys.
@@ -745,7 +745,6 @@ afterEach(() => {
     'YouTubeSafeDOM',
     'YouTubeTrustedTypes',
     'YouTubeStats',
-    'YouTubeMusic',
     'youtubeMusic',
     'youtubePlusEndscreen',
     '__ytpBasicInitDone__',

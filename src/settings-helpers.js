@@ -14,7 +14,7 @@
    */
   function createSettingsSidebar(t) {
     return `
-    <div class="yp-settings-nav yp-settings-nav-rail yp-mat" role="tablist" aria-label="${escapeHTML(t('settingsTitle') || 'Settings')}">
+    <div class="yp-settings-nav yp-settings-nav-rail yp-mat" role="tablist" aria-label="${escapeHTML(t('settingsTitle'))}">
       ${createNavItem('basic', t('basicTab'), sectionIcon('basic'), true)}
       ${createNavItem('advanced', t('advancedTab'), sectionIcon('advanced'))}
       ${createNavItem('experimental', t('experimentalTab'), sectionIcon('experimental'))}
@@ -1705,27 +1705,25 @@
   }
 
   // Export helper functions to window
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusSettingsHelpers = {
-      // Reached by settings-modal.js while it builds the modal shell.
-      createSettingsSidebar,
-      createMainContent,
-      readSubmenuExpanded,
-    };
+  window.YouTubePlusSettingsHelpers = {
+    // Reached by settings-modal.js while it builds the modal shell.
+    createSettingsSidebar,
+    createMainContent,
+    readSubmenuExpanded,
+  };
 
-    // @test-only:start
-    /** Internal section builders reached by tests only; stripped from the release. */
-    window.YouTubeUtils?.exposeTestHooks?.('YouTubePlusSettingsHelpers', {
-      createSettingsItem,
-      createSettingsSelect,
-      createDownloadSiteOption,
-      createBasicSettingsSection,
-      createAdvancedSettingsSection,
-      createExperimentalSettingsSection,
-      createVotingSection,
-      getMusicSettings: getMusicSettingsCompat,
-      buildScreenshotSettingsHTML,
-    });
-    // @test-only:end
-  }
+  // @test-only:start
+  /** Internal section builders reached by tests only; stripped from the release. */
+  window.YouTubeUtils?.exposeTestHooks?.('YouTubePlusSettingsHelpers', {
+    createSettingsItem,
+    createSettingsSelect,
+    createDownloadSiteOption,
+    createBasicSettingsSection,
+    createAdvancedSettingsSection,
+    createExperimentalSettingsSection,
+    createVotingSection,
+    getMusicSettings: getMusicSettingsCompat,
+    buildScreenshotSettingsHTML,
+  });
+  // @test-only:end
 })();

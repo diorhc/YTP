@@ -143,11 +143,7 @@
   const rebuildDownloadDropdown = () => {
     try {
       const manager = window.YouTubePlusDownloadButton;
-      if (
-        typeof window !== 'undefined' &&
-        manager &&
-        typeof manager.rebuildDownloadDropdown === 'function'
-      ) {
+      if (manager && typeof manager.rebuildDownloadDropdown === 'function') {
         manager.rebuildDownloadDropdown();
       }
     } catch (err) {

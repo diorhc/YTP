@@ -135,7 +135,7 @@ const makeCtx = () => {
   };
 };
 
-/** Descriptor the last load handed to FeatureLifecycle.define. */
+/** Descriptor of the resume feature from the last load. */
 let lastDescriptor = null;
 
 /** Real CleanupManager with a helper to dispose all registered listeners. */
@@ -170,10 +170,11 @@ const loadTime = (utils, ctx, { startFeature = true } = {}) => {
     PopoverController: window.YouTubePlusFeatureRegistry?.PopoverController,
     FeatureLifecycle: {
       define: descriptor => {
-        lastDescriptor = descriptor;
+        const isResume = descriptor.id === 'resumeTime';
+        if (isResume) lastDescriptor = descriptor;
         return {
           sync: () => {
-            if (startFeature) descriptor.start(ctx);
+            if (startFeature || !isResume) descriptor.start(ctx);
           },
           stop: () => descriptor.stop?.(),
         };
@@ -1823,31 +1824,6 @@ describe('time.js A-B loop control branches', () => {
     expect(loop.getLoopState().frameA).toBeNull();
     expect(loop.captureCurrentFrame()).toBeNull();
     getContext.mockRestore();
-  });
-
-  test('refreshVisibility also drives the classic dropdown and the vision pill', () => {
-    const controls = document.createElement('div');
-    document.body.appendChild(controls);
-    loop.addClassicLoopButton(controls);
-
-    const player = document.createElement('div');
-    const dock = document.createElement('div');
-    document.body.append(player, dock);
-    loop.DESCRIPTOR.mountDock(player, dock);
-    const dropdown = document.getElementById('yp-classic-loop-dropdown');
-    const pill = document.getElementById('yp-vision-loop-pill');
-    dropdown.classList.add('visible');
-    pill.classList.add('visible');
-
-    loop.refreshVisibility(false);
-    expect(dropdown.style.display).toBe('none');
-    expect(dropdown.classList.contains('visible')).toBe(false);
-    expect(pill.style.display).toBe('none');
-    expect(pill.classList.contains('visible')).toBe(false);
-
-    loop.refreshVisibility(true);
-    expect(dropdown.style.display).toBe('');
-    expect(pill.style.display).toBe('');
   });
 });
 

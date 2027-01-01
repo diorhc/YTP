@@ -689,24 +689,4 @@ describe('Vision Loop Pill & Dock', () => {
     expect(countEntries()).toBe(before);
     expect(dock.querySelector('#yp-vision-loop-btn')).not.toBeNull();
   });
-
-  test('YouTubePlusTimeLoop.refreshVisibility toggles all loop buttons', () => {
-    const classicBtn = document.createElement('button');
-    classicBtn.className = 'yp-loop-button';
-    const visionBtn = document.createElement('button');
-    visionBtn.className = 'vision-dock-btn yp-loop-button';
-    document.body.appendChild(classicBtn);
-    document.body.appendChild(visionBtn);
-
-    window.YouTubePlusTimeLoop.refreshVisibility(false);
-    expect(classicBtn.style.display).toBe('none');
-    expect(visionBtn.style.display).toBe('none');
-
-    window.YouTubePlusTimeLoop.refreshVisibility(true);
-    expect(classicBtn.style.display).toBe('');
-    expect(visionBtn.style.display).toBe('');
-
-    classicBtn.remove();
-    visionBtn.remove();
-  });
 });

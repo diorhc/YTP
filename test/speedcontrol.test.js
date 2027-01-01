@@ -38,6 +38,7 @@ const setupSpeedDeps = () => {
       logger: { debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
       SETTINGS_KEY: 'youtube_plus_settings',
       logSuppressed: jest.fn(),
+      exposeTestHooks: global.ytpExposeTestHooks,
       storage: {
         get: (key, def = null) => {
           const raw = localStorage.getItem(key);

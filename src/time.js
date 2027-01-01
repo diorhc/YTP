@@ -64,6 +64,11 @@
    * never stack a persistent document listener per button.
    */
   let classicLoopStateListenerRegistered = false;
+  /**
+   * Set once basic.js has laid out the Classic controls. Until then the loop
+   * feature leaves the mount to it, which keeps the order of the buttons.
+   */
+  let classicSurfaceRequested = false;
   /** Session-scoped state listener: resolves the pill at dispatch time. */
   const loopStateHandler = () => {
     const state = window.YouTubePlusTimeLoop?.getLoopState?.() || {
@@ -874,9 +879,11 @@
   });
 
   window.YouTubePlusTimeResume = {
-    createOverlay,
     initResume,
   };
+  // @test-only:start
+  U?.exposeTestHooks?.('YouTubePlusTimeResume', { createOverlay });
+  // @test-only:end
 
   onDomReady(() => resumeTimeFeature?.sync());
 
@@ -1529,7 +1536,8 @@
 
   /** Render the on-screen progress-bar indicator for the loop range. */
   function updateLoopProgressBar() {
-    if (loopControl.pointA === null && loopControl.pointB === null) {
+    const hasPoints = loopControl.pointA !== null || loopControl.pointB !== null;
+    if (!(hasPoints && _featureEnabled())) {
       const existingIndicator = document.querySelector('.yp-loop-indicator');
       if (existingIndicator) existingIndicator.remove();
       removeLoopBubbles();
@@ -1764,38 +1772,6 @@
     }
   }
 
-  /** @param {boolean} enabled */
-  const refreshVisibility = enabled => {
-    const btns = document.querySelectorAll('.yp-loop-button');
-    btns.forEach(btn => {
-      if (/** @type {HTMLElement} */ (btn).style) {
-        /** @type {HTMLElement} */ (btn).style.setProperty(
-          'display',
-          enabled ? '' : 'none',
-          'important'
-        );
-      }
-    });
-    const dd = document.querySelector('#yp-classic-loop-dropdown');
-    if (dd && /** @type {HTMLElement} */ (dd).style) {
-      /** @type {HTMLElement} */ (dd).style.setProperty(
-        'display',
-        enabled ? '' : 'none',
-        'important'
-      );
-      if (!enabled) dd.classList.remove('visible');
-    }
-    const pill = document.querySelector('#yp-vision-loop-pill');
-    if (pill && /** @type {HTMLElement} */ (pill).style) {
-      /** @type {HTMLElement} */ (pill).style.setProperty(
-        'display',
-        enabled ? '' : 'none',
-        'important'
-      );
-      if (!enabled) pill.classList.remove('visible');
-    }
-  };
-
   /**
    * Public A-B loop API used by hotkey handlers in basic.js and the
    * keyboard shortcut module. Backed by `loopControl` state and
@@ -1807,9 +1783,7 @@
    *   applyLoopStateToCurrentVideo: () => void,
    *   registerHotkeys: (enhancer?: { settings?: { enableLoop?: boolean }, isEditableTarget?: (target: EventTarget | null | undefined) => boolean } | null) => void,
    *   getLoopState: () => { enabled: boolean, pointA: number | null, pointB: number | null, frameA: string | null, frameB: string | null },
-   *   captureCurrentFrame: () => string | null,
    *   updateLoopProgressBar: () => void,
-   *   refreshVisibility: (enabled: boolean) => void,
    *   [key: string]: unknown
    * }}
    */
@@ -1819,7 +1793,6 @@
     resetLoopPoints,
     applyLoopStateToCurrentVideo,
     registerHotkeys,
-    refreshVisibility,
     getLoopState: () => ({
       enabled: loopControl.enabled,
       pointA: loopControl.pointA,
@@ -1827,9 +1800,11 @@
       frameA: loopControl.frameA,
       frameB: loopControl.frameB,
     }),
-    captureCurrentFrame,
     updateLoopProgressBar,
   };
+  // @test-only:start
+  U?.exposeTestHooks?.('YouTubePlusTimeLoop', { captureCurrentFrame });
+  // @test-only:end
 
   // Classic controls loop button (extracted from basic.js)
   const formatLoopTime = /** @param {number|null} tVal */ tVal => {
@@ -1912,7 +1887,7 @@
         <div class="studio-dropdown-item yp-classic-loop-item yp-classic-loop-toggle-item${isEnabled ? ' is-active' : ''}">
           <span class="yp-classic-loop-item-left">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
-            <span>${escapeHTML(t('enableLoopLabel')) || 'Повтор видео'}</span>
+            <span>${escapeHTML(t('enableLoopLabel'))}</span>
           </span>
           <span class="yp-classic-loop-status-badge">${isEnabled ? t('stateOn') : t('stateOff')}</span>
         </div>
@@ -1920,14 +1895,14 @@
         <div class="studio-dropdown-item yp-classic-loop-item yp-classic-set-a-item${typeof state.pointA === 'number' ? ' has-point' : ''}">
           <span class="yp-classic-loop-item-left">
             <span class="yp-classic-loop-point-badge">A</span>
-            <span>${escapeHTML(t('setPointAHotkey')) || 'Задать точку A'}</span>
+            <span>${escapeHTML(t('setPointAHotkey'))}</span>
           </span>
           <span class="yp-classic-loop-time-badge">${timeA}</span>
         </div>
         <div class="studio-dropdown-item yp-classic-loop-item yp-classic-set-b-item${typeof state.pointB === 'number' ? ' has-point' : ''}">
           <span class="yp-classic-loop-item-left">
             <span class="yp-classic-loop-point-badge">B</span>
-            <span>${escapeHTML(t('setPointBHotkey')) || 'Задать точку B'}</span>
+            <span>${escapeHTML(t('setPointBHotkey'))}</span>
           </span>
           <span class="yp-classic-loop-time-badge">${timeB}</span>
         </div>
@@ -1935,7 +1910,7 @@
         <div class="studio-dropdown-item yp-classic-loop-item yp-classic-reset-item${hasPoints ? '' : ' is-disabled'}">
           <span class="yp-classic-loop-item-left">
             <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
-            <span>${escapeHTML(t('loopPointsReset')) || 'Сбросить A-B'}</span>
+            <span>${escapeHTML(t('loopPointsReset'))}</span>
           </span>
         </div>
       `
@@ -1958,6 +1933,8 @@
    */
   const addClassicLoopButton = controls => {
     try {
+      classicSurfaceRequested = true;
+      if (!_featureEnabled()) return;
       if (window.YouTubePlusDesignSystem?.getThemeVariant?.() === 'vision') return;
       if (!controls || controls.querySelector('.yp-loop-button')) return;
       const btn = document.createElement('button');
@@ -1967,8 +1944,8 @@
         'is-looping',
         Boolean(window.YouTubePlusTimeLoop?.getLoopState?.()?.enabled)
       );
-      btn.setAttribute('data-yp-tip', t('enableLoopLabel') || 'Loop');
-      btn.setAttribute('aria-label', t('enableLoopLabel') || 'Loop');
+      btn.setAttribute('data-yp-tip', t('enableLoopLabel'));
+      btn.setAttribute('aria-label', t('enableLoopLabel'));
       btn.setAttribute('tabindex', '0');
       window.YouTubeUtils?.renderTemplateClone?.(
         btn,
@@ -2105,9 +2082,34 @@
 
   registerHotkeys();
 
-  if (_featureEnabled()) {
-    timeSetTimeout_(loadLoopState, 1000);
-  }
+  /** @param {YouTubePlusFeatureContext} ctx */
+  const startLoop = ctx => {
+    ctx.timeout(loadLoopState, 1000);
+    if (!classicSurfaceRequested) return;
+    const controls = /** @type {HTMLElement | null} */ (
+      document.querySelector('.ytp-right-controls')
+    );
+    if (controls) addClassicLoopButton(controls);
+  };
+
+  /** Ends a running loop: without its button the user could not stop it. */
+  const stopLoop = () => {
+    removeClassicLoopButton();
+    if (!loopControl.enabled) {
+      updateLoopProgressBar();
+      return;
+    }
+    loopControl.enabled = false;
+    saveLoopState();
+    applyLoopStateToCurrentVideo();
+  };
+
+  window.YouTubePlusFeatureRegistry?.FeatureLifecycle?.define?.({
+    id: 'loop',
+    settingsKey: 'enableLoop',
+    start: startLoop,
+    stop: stopLoop,
+  })?.sync();
 
   // FeatureRegistry descriptor: loop (Vision dock surface)
   // Owns the dock button and the hover loop pill; the loop feature has one
@@ -2143,7 +2145,7 @@
               ? `<img src="${frame}" class="yp-vision-loop-preview-img" alt="${pointTitle}" />`
               : `<div class="yp-vision-loop-preview-empty">
                   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="4"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
-                  <span>${escapeHTML(t('noPreview')) || 'Нет кадра'}</span>
+                  <span>${escapeHTML(t('noPreview'))}</span>
                  </div>`
           }
         </div>
@@ -2162,8 +2164,8 @@
         ? t('secondsShort', { n: Math.abs(Math.round(state.pointB - state.pointA)) })
         : '';
 
-    const labelA = `${t('pointA') || 'Точка A'} (${t('start') || 'Старт'})`;
-    const labelB = `${t('pointB') || 'Точка B'} (${t('end') || 'Конец'})`;
+    const labelA = `${t('pointA')} (${t('start')})`;
+    const labelB = `${t('pointB')} (${t('end')})`;
 
     U.setSafeHTML?.(
       loopPill,
@@ -2245,7 +2247,7 @@
           btn.type = 'button';
           btn.className = 'vision-dock-btn yp-loop-button';
           btn.id = 'yp-vision-loop-btn';
-          const title = t('enableLoopLabel') || 'Loop';
+          const title = t('enableLoopLabel');
           btn.setAttribute('data-yp-tip', title);
           btn.setAttribute('aria-label', title);
           btn.setAttribute('tabindex', '0');

@@ -1219,22 +1219,24 @@
     },
   });
 
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusSpeedControl = /** @type {YouTubePlusSpeedControl} */ ({
-      addButton,
-      removeClassicButton,
-      changeSpeed,
-      applyCurrentSpeed,
-      setupVideoObserver,
-      showSpeedIndicator,
-      adjustSpeedByStep,
-      refreshVisibility,
-      registerHotkeys,
-      restore: restoreSpeed_,
-      setSpeed: n => setSpeed_(n, false),
-      DESCRIPTOR,
-    });
-  }
+  window.YouTubePlusSpeedControl = /** @type {YouTubePlusSpeedControl} */ ({
+    addButton,
+    removeClassicButton,
+    applyCurrentSpeed,
+    setupVideoObserver,
+    adjustSpeedByStep,
+    refreshVisibility,
+    registerHotkeys,
+    restore: restoreSpeed_,
+  });
+  // @test-only:start
+  window.YouTubeUtils?.exposeTestHooks?.('YouTubePlusSpeedControl', {
+    changeSpeed,
+    showSpeedIndicator,
+    setSpeed: (/** @type {number} */ n) => setSpeed_(n, false),
+    DESCRIPTOR,
+  });
+  // @test-only:end
 
   window.YouTubePlusFeatureRegistry?.register?.(DESCRIPTOR);
   speedFeature?.sync();

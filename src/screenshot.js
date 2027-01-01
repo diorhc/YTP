@@ -102,9 +102,7 @@
     },
   });
 
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusFeatureRegistry?.register?.(DESCRIPTOR);
-  }
+  window.YouTubePlusFeatureRegistry?.register?.(DESCRIPTOR);
 
   /** @type {YouTubePlusFeatureContext | null} */
   let shotCtx = null;
@@ -499,28 +497,25 @@
   loadSettings();
   setupSettingsIntegration();
 
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusScreenshot = /** @type {YouTubePlusScreenshot} */ ({
-      DESCRIPTOR,
-      addButton,
-      removeClassicButton,
-      registerHotkey,
-      loadSettings,
-      saveSettings,
-      getSettings: () => screenshotSettings,
-      attachSettingsHandlers,
-    });
-    // Test-only hooks.
-    // @test-only:start
-    U?.exposeTestHooks?.('YouTubePlusScreenshot', {
-      capture,
-      screenshotSettings,
-      loadSettings,
-      saveSettings,
-      attachSettingsHandlers,
-    });
-    // @test-only:end
-  }
+  window.YouTubePlusScreenshot = /** @type {YouTubePlusScreenshot} */ ({
+    addButton,
+    removeClassicButton,
+    registerHotkey,
+    loadSettings,
+    saveSettings,
+  });
+  // Test-only hooks.
+  // @test-only:start
+  U?.exposeTestHooks?.('YouTubePlusScreenshot', {
+    capture,
+    DESCRIPTOR,
+    getSettings: () => screenshotSettings,
+    screenshotSettings,
+    loadSettings,
+    saveSettings,
+    attachSettingsHandlers,
+  });
+  // @test-only:end
 
   screenshotFeature?.sync();
   logger?.debug?.('screenshot', 'Screenshot module loaded');

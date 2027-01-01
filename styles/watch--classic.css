@@ -7,13 +7,8 @@
   background: linear-gradient(var(--yp-like-fill-dir, to right), var(--yp-fill-2) var(--yp-like-share), transparent var(--yp-like-share));
   opacity: 1;
 }
-/* The line lies on the lower edge and is cut by the button's own rounding. It
-   starts where the rounding leaves it visible, so a small share still shows. */
 :root [data-yp-like-share="line"]::before{
-  inset: 0;
-  height: auto;
-  border-radius: 20px;
-  background: linear-gradient(to right, var(--yp-text-1) var(--yp-like-share), var(--yp-fill-3) var(--yp-like-share)) center bottom / calc(100% - 20px) 2px no-repeat;
+  background-image: linear-gradient(to right, var(--yp-text-1) var(--yp-like-share), var(--yp-fill-3) var(--yp-like-share));
 }
 /* Shorts: one of YouTube's round action buttons. A given dislike fills the icon. */
 :root .yp-shorts-dislike-wrap{

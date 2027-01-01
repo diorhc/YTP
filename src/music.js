@@ -35,7 +35,7 @@
    * @returns {MusicSettings}
    */
   function readMusicSettings() {
-    const store = typeof window !== 'undefined' ? window.YouTubePlusSettingsStore : null;
+    const store = window.YouTubePlusSettingsStore;
     if (store && typeof store.getMusicSettings === 'function') {
       return /** @type {MusicSettings} */ (store.getMusicSettings());
     }
@@ -288,14 +288,9 @@
 
   const isMusicRoute = () => U?.isMusicDomain?.() ?? false;
 
-  // Exposed for the settings live-apply path and tests; the second name is the
-  // legacy alias.
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusMusic = {
-      applySettingsChanges,
-    };
-    window.YouTubeMusic = window.YouTubePlusMusic;
-  }
+  // @test-only:start
+  U?.exposeTestHooks?.('YouTubePlusMusic', { applySettingsChanges });
+  // @test-only:end
 
   let musicRuntimeStarted = false;
   const startMusicRuntime = () => {

@@ -427,12 +427,10 @@
 
   // Shared with stats-channel.js: the banner counter shows the same channel and
   // the same numbers as the window.
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusStats = Object.assign(window.YouTubePlusStats || {}, {
-      fetchChannelStats,
-      getChannelIdentifier,
-    });
-  }
+  window.YouTubePlusStats = Object.assign(window.YouTubePlusStats || {}, {
+    fetchChannelStats,
+    getChannelIdentifier,
+  });
   // Dock click registration key + stable per-button closure, so
   // repeated mountDock calls dedup to a single live registration.
   let statsDockKey = /** @type {symbol | null} */ (null);
@@ -2290,7 +2288,7 @@
           <span class="stats-classic-title">${escapeHtml(modalTitle)}</span>
           <span class="stats-classic-channel-badge" id="stats-classic-channel-badge"></span>
         </div>
-        <button class="stats-classic-close-btn" data-yp-tip="${escapeHtml(t('closeButton') || t('close') || 'Close')}" aria-label="${escapeHtml(t('closeButton') || t('close') || 'Close')}">
+        <button class="stats-classic-close-btn" data-yp-tip="${escapeHtml(t('closeButton') || t('close'))}" aria-label="${escapeHtml(t('closeButton') || t('close'))}">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       `
@@ -3198,22 +3196,18 @@
       videoStatsCtx = null;
     };
 
-    if (typeof window !== 'undefined') {
-      window.YouTubePlusStats = Object.assign(window.YouTubePlusStats || {}, {
-        openStatsModal,
-        initVideoStats,
-        ensureShortsStatsButton: checkAndInsertIcon,
-        // exported for direct test-table coverage and for any
-        // caller that needs locale-aware count parsing.
-        parseLocalizedCount: parseLocalizedCount_,
-        // Player/DOM extraction surface: the like-button aria-label and the
-        // live-player precedence are otherwise unreachable from unit tests.
-        getPageVideoStats,
-      });
-      // @test-only:start
-      U.exposeTestHooks?.('YouTubePlusStats', { displayVideoStats, displayChannelStats });
-      // @test-only:end
-    }
+    window.YouTubePlusStats = Object.assign(window.YouTubePlusStats || {}, {
+      openStatsModal,
+      initVideoStats,
+      ensureShortsStatsButton: checkAndInsertIcon,
+    });
+    // @test-only:start
+    U.exposeTestHooks?.('YouTubePlusStats', {
+      displayVideoStats,
+      displayChannelStats,
+      getPageVideoStats,
+    });
+    // @test-only:end
   }; // end initVideoStats
 
   // FeatureRegistry descriptor: stats (Vision dock surface)
@@ -3294,15 +3288,14 @@
     },
   });
 
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusStats = Object.assign(window.YouTubePlusStats || {}, {
-      DESCRIPTOR,
-      // Pure parser exported at module scope, testable without initVideoStats.
-      parseLocalizedCount: parseLocalizedCount_,
-    });
-    window.YouTubeStats = window.YouTubePlusStats;
-    window.YouTubePlusFeatureRegistry?.register?.(DESCRIPTOR);
-  }
+  // @test-only:start
+  U?.exposeTestHooks?.('YouTubePlusStats', {
+    DESCRIPTOR,
+    parseLocalizedCount: parseLocalizedCount_,
+  });
+  // @test-only:end
+  window.YouTubeStats = window.YouTubePlusStats;
+  window.YouTubePlusFeatureRegistry?.register?.(DESCRIPTOR);
 
   // ── Shared RYD fetch service ──
   // Registered at module scope so every consumer (enhanced dislike buttons,
@@ -3517,19 +3510,20 @@
     return result;
   }
 
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusStats = Object.assign(window.YouTubePlusStats || {}, {
-      initVideoStats,
-      /** The shared RYD fetch service. */
-      getDislikesData: fetchDislikesData,
-      /** Bounded-cache/in-flight observability for tests and benchmarks. */
-      getDislikesServiceStats: () => ({
-        cached: dislikesCache.size,
-        inFlight: inFlightDislikes.size,
-        cap: DISLIKES_CACHE_CAP,
-      }),
-    });
-  }
+  window.YouTubePlusStats = Object.assign(window.YouTubePlusStats || {}, {
+    initVideoStats,
+    /** The shared RYD fetch service. */
+    getDislikesData: fetchDislikesData,
+  });
+  // @test-only:start
+  U?.exposeTestHooks?.('YouTubePlusStats', {
+    getDislikesServiceStats: () => ({
+      cached: dislikesCache.size,
+      inFlight: inFlightDislikes.size,
+      cap: DISLIKES_CACHE_CAP,
+    }),
+  });
+  // @test-only:end
 
   // The settings-modal listener stays at module scope so the experimental
   // toggle is wired on any page, matching where the settings UI opens.

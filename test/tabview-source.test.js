@@ -26,7 +26,6 @@ const BUNDLE = path.join(ROOT, 'youtube.user.js');
 const SCRIPT = path.join(ROOT, 'scripts', 'tabview-source.js');
 
 const {
-  readMotionCoreSource,
   readTabviewCoreSource,
   coreSentinel,
   checkTabviewCoreSource,
@@ -36,11 +35,9 @@ const {
 describe('tabview core as text', () => {
   test('the reader returns the core file verbatim, as an injectable function', () => {
     const source = readTabviewCoreSource();
-    const motion = readMotionCoreSource();
-    expect(source).toBe(`${motion}\n${fs.readFileSync(CORE, 'utf8').trim()}`);
+    expect(source).toBe(fs.readFileSync(CORE, 'utf8').trim());
     expect(source.startsWith('/**')).toBe(true);
     expect(source).toContain('/**');
-    expect(source).toContain('function createMotion(');
     expect(source).toContain('function _ytpTabviewCore(');
     expect(source.endsWith('}')).toBe(true);
     expect(source).toContain(coreSentinel());
@@ -77,6 +74,7 @@ describe('tabview core as text', () => {
     const bundle = fs.readFileSync(BUNDLE, 'utf8');
     expect(bundle.split(coreSentinel()).length - 1).toBe(1);
     expect(bundle).not.toContain('__YTP_TABVIEW_CORE_TEXT__');
+    expect(bundle.match(/function createMotion\(/g)).toHaveLength(1);
     expect(bundle).not.toContain('executionScript');
     // GreasyFork flags a long line containing "function" as minified.
     expect(bundle.split('\n').some(line => line.length > 5000 && line.includes('function'))).toBe(
@@ -147,12 +145,11 @@ describe('tabview core as text', () => {
       logSuppressed: jest.fn(),
       logger: null,
     };
-    window.YouTubePlusDesignSystem = { StyleManager: { add: jest.fn(), remove: jest.fn() } };
+    require('../src/styles.js');
     try {
       requireTabviewBoot();
       const injected = gmAddElement.mock.calls[0]?.[2]?.textContent || '';
       expect(injected.startsWith('(() => {')).toBe(true);
-      expect(injected).toContain('YouTube+ motion engine');
       expect(injected).toContain('function createMotion(');
       expect(injected).toContain('function _ytpTabviewCore(');
       expect(injected).toContain(coreSentinel());

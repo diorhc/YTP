@@ -169,9 +169,7 @@
   let bridgeToken = '';
   const getBridgeToken = () => {
     if (!bridgeToken) {
-      const c =
-        (typeof window !== 'undefined' && window.crypto) ||
-        (typeof crypto !== 'undefined' ? crypto : null);
+      const c = window.crypto || (typeof crypto !== 'undefined' ? crypto : null);
       if (c?.getRandomValues) {
         const bytes = new Uint8Array(16);
         c.getRandomValues(bytes);
@@ -1454,9 +1452,7 @@
   const YouTubePlusPip = {
     cleanup: cleanupPipRuntime,
   };
-  if (typeof window !== 'undefined') {
-    window.YouTubePlusPip = YouTubePlusPip;
-  }
+  window.YouTubePlusPip = YouTubePlusPip;
 
   // Test-only surface: internal entry points and state accessors live here,
   // not on the facade root.

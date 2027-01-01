@@ -7,10 +7,7 @@
 (function () {
   const logS = window.YouTubePlusMakeLogS('SafeDOM');
   const TRUSTED_TYPES_POLICY_NAME = 'youtubeplus#sanitize';
-  const getLogger = () =>
-    (typeof window !== 'undefined' && window.YouTubePlusLogger) ||
-    (typeof window !== 'undefined' && window.YouTubeUtils && window.YouTubeUtils.logger) ||
-    null;
+  const getLogger = () => window.YouTubePlusLogger || window.YouTubeUtils?.logger || null;
 
   const ALLOWED_TAGS = new Set([
     'A',
@@ -188,7 +185,7 @@
   let cachedPolicy = null;
   function getTrustedTypesPolicy() {
     if (cachedPolicy) return cachedPolicy;
-    if (typeof window === 'undefined' || typeof window.trustedTypes === 'undefined') {
+    if (typeof window.trustedTypes === 'undefined') {
       return null;
     }
 
@@ -608,31 +605,29 @@
 
   // Public surface
 
-  if (typeof window !== 'undefined') {
-    /** @type {YouTubeSafeDOM} */
-    const safeDOM = {
-      // safe HTML / insertion
-      createHTML,
-      createFragment,
-      sanitizeHTML,
-      setHTML,
-      renderTemplateClone,
-      setText,
-      escapeHTML,
-      // Trusted Types
-      createTrustedHTML,
-      createTrustedScript,
-      // attribute guards
-      sanitizeAttribute,
-      setAttributeSafe,
-      isSafeUrl,
-      isValidVideoId,
-    };
-    window.YouTubeSafeDOM = safeDOM;
-    window.YouTubePlusSafeDOM = safeDOM;
-  }
+  /** @type {YouTubeSafeDOM} */
+  const safeDOM = {
+    // safe HTML / insertion
+    createHTML,
+    createFragment,
+    sanitizeHTML,
+    setHTML,
+    renderTemplateClone,
+    setText,
+    escapeHTML,
+    // Trusted Types
+    createTrustedHTML,
+    createTrustedScript,
+    // attribute guards
+    sanitizeAttribute,
+    setAttributeSafe,
+    isSafeUrl,
+    isValidVideoId,
+  };
+  window.YouTubeSafeDOM = safeDOM;
+  window.YouTubePlusSafeDOM = safeDOM;
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = typeof window !== 'undefined' ? window.YouTubeSafeDOM : {};
+    module.exports = window.YouTubeSafeDOM;
   }
 })();
