@@ -838,8 +838,8 @@
       );
       utils.loadSettings();
       // The shortcut map is read live, and `Escape` joins it only while the
-      // help panel is visible. Extra modifiers are ignored, as this feature has
-      // always done.
+      // help panel is visible. Shift is needed to type `?` and `+`; Ctrl+C,
+      // Alt+Left and the like belong to the browser.
       ctx.hotkey(
         () => {
           /** @type {YouTubePlusHotkeyCombo[]} */
@@ -848,13 +848,13 @@
             .map(entry => entry?.key)
             .filter(Boolean);
           if (state.helpVisible) keys.push('Escape');
-          if (keys.length) combos.push({ key: keys, modifiers: 'at-least' });
+          if (keys.length) combos.push({ key: keys, modifiers: 'shift-free' });
           // The numpad keys stand for +/- whatever the layout reports as `key`.
           const numpad = { NumpadAdd: '+', NumpadSubtract: '-' };
           const codes = Object.keys(numpad).filter(code =>
             keys.includes(numpad[/** @type {keyof typeof numpad} */ (code)])
           );
-          if (codes.length) combos.push({ code: codes, match: 'code', modifiers: 'at-least' });
+          if (codes.length) combos.push({ code: codes, match: 'code', modifiers: 'shift-free' });
           return combos;
         },
         handleKeydown,

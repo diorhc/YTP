@@ -1,0 +1,17 @@
+/* clean-guide-topics $ Hide the topics in the guide */
+
+/* Their list depends on the country, so a topic is whatever sits next to
+   YouTube Music and has no switch of its own. */
+ytd-guide-collapsible-section-entry-renderer:has(a#endpoint[href^="https://music.youtube.com"]) ytd-guide-entry-renderer:not(#header-entry, :has(
+  a#endpoint:is(
+    [href^="/premium"],
+    [href^="https://music.youtube.com"],
+    [href^="https://www.youtubekids.com"],
+    [href="/labs"],
+    [href="/playables"],
+    [href="/channel_memberships"]
+  )
+)),
+ytd-guide-section-renderer:not(:first-child):has(a#endpoint[href="/gaming"]) {
+  display: none !important;
+}

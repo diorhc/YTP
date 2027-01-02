@@ -460,6 +460,35 @@ describe('Enhanced interface style bundle', () => {
     expect(window.YouTubeUtils.StyleManager.remove).toHaveBeenCalledWith('style-declutter');
   });
 
+  test('the sidebar parts need the sidebar switch, and a heading goes with its last entry', async () => {
+    installDeps();
+    require('../src/enhanced.js');
+    jest.advanceTimersByTime(0);
+
+    const parts = { cleanGuidePremium: true, cleanGuideMusic: true, cleanGuideKids: false };
+    emitSettings({ styles: { ...parts, hideVoiceSearch: true } });
+    await settle();
+    expect(declutterCss()).not.toContain('clean-guide');
+
+    emitSettings({ styles: { ...parts, cleanSideGuide: true } });
+    await settle();
+    expect(declutterCss()).toContain('.gen-clean-guide-premium{}');
+    expect(declutterCss()).not.toContain('clean-guide-kids');
+    expect(declutterCss()).not.toContain('clean-guide-products');
+
+    emitSettings({ styles: { ...parts, cleanSideGuide: true, cleanGuideKids: true } });
+    await settle();
+    expect(declutterCss()).toContain('.gen-clean-guide-products{}');
+    expect(declutterCss()).not.toContain('clean-guide-more');
+
+    const rest = ['Topics', 'Labs', 'Playables', 'Memberships'].map(k => [`cleanGuide${k}`, true]);
+    emitSettings({
+      styles: { ...parts, cleanSideGuide: true, cleanGuideKids: true, ...Object.fromEntries(rest) },
+    });
+    await settle();
+    expect(declutterCss()).toContain('.gen-clean-guide-more{}');
+  });
+
   test('removes both bundles when interface styles are switched off', async () => {
     installDeps();
     require('../src/enhanced.js');

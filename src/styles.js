@@ -674,22 +674,22 @@ const KNOWN_IDS = String(
       --yp-mat-thick-bg:rgba(22,22,22,.72);--yp-mat-thick-line:rgba(255,255,255,.15);
       --yp-mat-thick-blur:blur(24px) saturate(200%);--yp-mat-thick-shadow:var(--yp-shadow-3);
     }
-    /* Vision has one glass: YouTube's menus and dialogs, the player's controls
-       and the theater panels take the material of its own windows. */
-    html:where([data-yp-variant="vision"]:not([dark])){
-      --yp-mat-thin-bg:rgba(235,235,238,.62);--yp-mat-bg:rgba(235,235,238,.68);--yp-mat-thick-bg:rgba(235,235,238,.76);
-      --yp-mat-thin-line:rgba(255,255,255,.8);--yp-mat-line:rgba(255,255,255,.95);--yp-mat-thick-line:rgba(255,255,255,.95);
-      --yp-mat-thin-blur:blur(20px) saturate(1.3) brightness(1.5);
-      --yp-mat-blur:blur(30px) saturate(1.3) brightness(1.5);
-      --yp-mat-thick-blur:blur(30px) saturate(1.3) brightness(1.5);
+    /* Vision has one glass: YouTube's menus, dialogs and header, the player's
+       controls and the script's own windows all take it from here. */
+    :root:where([data-yp-variant="vision"]:not([dark])){
+      --yp-mat-thin-bg:rgba(255,255,255,.7);--yp-mat-thick-bg:rgba(255,255,255,.7);
+      --yp-mat-thin-line:rgba(0,0,0,.1);
+      --yp-mat-thin-blur:blur(18px) saturate(1.8);
+      --yp-mat-blur:blur(18px) saturate(1.8);
+      --yp-mat-thick-blur:blur(18px) saturate(1.8);
     }
     html:not([dark]):where([data-yp-variant="vision"]) ytmusic-app,
     html[dark]:where([data-yp-variant="vision"]){
-      --yp-mat-thin-bg:rgba(84,82,82,.36);--yp-mat-bg:rgba(84,82,82,.4);--yp-mat-thick-bg:rgba(84,82,82,.5);
+      --yp-mat-thin-bg:rgba(28,28,28,.65);--yp-mat-bg:rgba(28,28,28,.65);--yp-mat-thick-bg:rgba(28,28,28,.65);
       --yp-mat-thin-line:rgba(255,255,255,.2);--yp-mat-line:rgba(255,255,255,.28);--yp-mat-thick-line:rgba(255,255,255,.28);
-      --yp-mat-thin-blur:blur(20px) saturate(1.5) brightness(.45);
-      --yp-mat-blur:blur(30px) saturate(1.5) brightness(.45);
-      --yp-mat-thick-blur:blur(30px) saturate(1.5) brightness(.45);
+      --yp-mat-thin-blur:blur(18px) saturate(1.8);
+      --yp-mat-blur:blur(18px) saturate(1.8);
+      --yp-mat-thick-blur:blur(18px) saturate(1.8);
     }
     /* Solid: opaque fills, no blur; the shadow carries the depth. */
     html:not([dark])[data-yp-style="solid"] ytmusic-app,
@@ -793,14 +793,16 @@ const KNOWN_IDS = String(
   // Stylesheets are data, not code: they are read from the mutable `main`
   // branch, shape-checked here, and cached in GM storage. The cache is read
   // synchronously so a returning visitor has every bundle before the first
-  // module asks for it; a stale cache is refreshed in the background and every
-  // already inserted bundle is updated in place.
+  // module asks for it; a cache older than a day, or written by another version
+  // of the script, is refreshed in the background and every already inserted
+  // bundle is updated in place.
   const URLS = [
     'https://raw.githubusercontent.com/diorhc/YTP/main/styles/bundles.json',
     'https://cdn.jsdelivr.net/gh/diorhc/YTP@main/styles/bundles.json',
   ];
   const CACHE_KEY = 'ytp_style_cache_v1';
   const TTL_MS = 24 * 60 * 60 * 1000;
+  const VERSION = window.YouTubeUtils?.getScriptVersion?.() ?? 'dev';
   const UNSAFE_CSS = /@import|expression\s*\(|-moz-binding|behavior\s*:|<\/style|javascript:/i;
 
   /** @type {Record<string, string>} */
@@ -828,16 +830,19 @@ const KNOWN_IDS = String(
     return Object.keys(out).length > 0 ? out : null;
   }
 
-  /** @returns {{ bundles: Record<string, string>; timestamp: number } | null} */
+  /** @returns {{ bundles: Record<string, string>; fresh: boolean } | null} */
   function readCache() {
     const store = window.YouTubePlusSettingsStore;
     if (!store) return null;
     const entry = store.readGmValue(CACHE_KEY);
     if (!entry || typeof entry !== 'object') return null;
-    const record = /** @type {{ timestamp?: unknown; bundles?: unknown }} */ (entry);
+    const record = /** @type {{ version?: unknown; timestamp?: unknown; bundles?: unknown }} */ (
+      entry
+    );
     const bundles = clean(record.bundles);
     if (!bundles || typeof record.timestamp !== 'number') return null;
-    return { bundles, timestamp: record.timestamp };
+    const fresh = record.version === VERSION && Date.now() - record.timestamp <= TTL_MS;
+    return { bundles, fresh };
   }
 
   const MARKER = /\/\*__ytp:([a-z0-9-]+)__\*\//g;
@@ -881,7 +886,8 @@ const KNOWN_IDS = String(
         const next = clean(JSON.parse(response.responseText || '{}'));
         if (!next) throw new Error('unusable style payload');
         const store = window.YouTubePlusSettingsStore;
-        if (store) store.writeGmValue(CACHE_KEY, { timestamp: Date.now(), bundles: next });
+        if (store)
+          store.writeGmValue(CACHE_KEY, { version: VERSION, timestamp: Date.now(), bundles: next });
         settle(next);
         return;
       } catch (error) {
@@ -904,7 +910,7 @@ const KNOWN_IDS = String(
     const cached = readCache();
     if (cached) {
       settle(cached.bundles);
-      if (Date.now() - cached.timestamp > TTL_MS) void refresh();
+      if (!cached.fresh) void refresh();
     } else {
       void refresh();
     }

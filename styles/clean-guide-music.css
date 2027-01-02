@@ -1,0 +1,5 @@
+/* clean-guide-music $ Hide YouTube Music in the guide */
+
+ytd-guide-entry-renderer:has(a#endpoint[href^="https://music.youtube.com"]) {
+  display: none !important;
+}

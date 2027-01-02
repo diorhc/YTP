@@ -2,8 +2,8 @@
 /* Vision variant only. StyleManager registers this bundle together with its
  * base bundle while Vision is active, so the rules need no variant selector
  * of their own. */
-/* The one glass of Vision: its windows, and the bar, menus and hints over the
- * video. It lives with the base bundle because the player surfaces appear on
+/* The surfaces of Vision: its windows, and the bar, menus and hints over the
+ * video. Their glass is the one YouTube's own menus have. This lives with the base bundle because the player surfaces appear on
  * pages that never open a window. */
 :root :is(.yp-settings-modal,.yp-download-modal-overlay,.yp-download-manager,.stats-modal-overlay,.thumbnail-modal-overlay,.yp-stats-channel-menu,.vision-top-center-dock,.speed-options,.download-options,.yp-resume-overlay,[id="yp-vision-loop-pill"],[id="yp-zoom-control"],[id="yp-scroll-hud"],[id="speed-indicator"],[id="timecode-panel"],.comment-controls-panel,.yp-playlist-search,.yp-confirm-dialog,.youtube-enhancer-notification,.shorts-help-panel,.shortcut-edit-dialog,.top-button,[id="shorts-keyboard-feedback"],secondary-wrapper,:where([data-yp-actions-column] ytd-watch-flexy:not([theater]) ytd-watch-metadata) :is([id="owner"],[id="actions"])),
 :root .caption-window{
@@ -14,11 +14,11 @@
   --yp-r-md: var(--yp-r-tile);
   --yp-focus-ring: 2px solid var(--yp-text-1);
 
-  --yp-glass: rgba(235,235,238,.68);
-  --yp-glass-blur: blur(30px) saturate(1.3) brightness(1.5);
-  --yp-glass-line: rgba(255,255,255,.95);
+  --yp-glass: var(--yp-mat-bg);
+  --yp-glass-blur: var(--yp-mat-blur);
+  --yp-glass-line: var(--yp-mat-line);
   --yp-tile-line: rgba(255,255,255,.7);
-  --yp-rim: inset 0 0 0 1px var(--yp-glass-line), inset 0 1px 1px rgba(255,255,255,.35);
+  --yp-rim: inset 0 0 0 1px var(--yp-glass-line);
   --yp-lift: 0 30px 80px rgba(0,0,0,.24), 0 6px 20px rgba(0,0,0,.1);
   --yp-well: rgba(0,0,0,.06);
   --yp-well-edge: inset 0 1px 2px rgba(0,0,0,.18);
@@ -46,11 +46,7 @@
 
 :root[dark] :is(.yp-settings-modal,.yp-download-modal-overlay,.yp-download-manager,.stats-modal-overlay,.thumbnail-modal-overlay,.yp-stats-channel-menu,.vision-top-center-dock,.speed-options,.download-options,.yp-resume-overlay,[id="yp-vision-loop-pill"],[id="yp-zoom-control"],[id="yp-scroll-hud"],[id="speed-indicator"],[id="timecode-panel"],.comment-controls-panel,.yp-playlist-search,.yp-confirm-dialog,.youtube-enhancer-notification,.shorts-help-panel,.shortcut-edit-dialog,.top-button,[id="shorts-keyboard-feedback"],secondary-wrapper,:where([data-yp-actions-column] ytd-watch-flexy:not([theater]) ytd-watch-metadata) :is([id="owner"],[id="actions"])),
 :root .caption-window{
-  --yp-glass: rgba(128,126,124,.36);
-  /* The page behind is dimmed already; this keeps text clear over a white video. */
-  --yp-glass-blur: blur(30px) saturate(1.35) brightness(.62);
   --yp-scrim-soft: rgba(0,0,0,.46);
-  --yp-glass-line: rgba(255,255,255,.42);
   --yp-tile-line: rgba(255,255,255,.16);
   --yp-lift: 0 30px 80px rgba(0,0,0,.45), 0 6px 20px rgba(0,0,0,.25);
   --yp-well: rgba(0,0,0,.24);
@@ -69,6 +65,8 @@
 :root[data-yp-style="solid"] .caption-window{
   --yp-glass: #ececf0;
   --yp-glass-blur: none;
+  --yp-glass-line: rgba(255,255,255,.95);
+  --yp-rim: inset 0 0 0 1px var(--yp-glass-line), inset 0 1px 1px rgba(255,255,255,.35);
   --yp-fill-1: #fff;
   --yp-tile-hover: #fafafc;
 }
@@ -81,13 +79,10 @@
   --yp-tile-hover: #434348;
 }
 
-/* Nothing dims the page behind these surfaces, so in the dark theme their
- * glass is darker: white text has to read over a white frame. Subtitles are
- * white in the light theme too, so theirs is always the dark one. */
-:root[dark]:not([data-yp-style="solid"]) :is(.vision-top-center-dock,.speed-options,.download-options,.yp-resume-overlay,[id="yp-vision-loop-pill"],[id="yp-zoom-control"],[id="yp-scroll-hud"],[id="speed-indicator"],[id="timecode-panel"],.comment-controls-panel,.youtube-enhancer-notification,.top-button,[id="shorts-keyboard-feedback"],secondary-wrapper,:where([data-yp-actions-column] ytd-watch-flexy:not([theater]) ytd-watch-metadata) :is([id="owner"],[id="actions"])),
+/* Subtitles are white in the light theme too, so their glass is always dark. */
 :root:not([data-yp-style="solid"]) .caption-window{
-  --yp-glass: rgba(84,82,82,.4);
-  --yp-glass-blur: blur(30px) saturate(1.5) brightness(.45);
+  --yp-glass: rgba(28,28,28,.65);
+  --yp-glass-line: rgba(255,255,255,.28);
 }
 
 @media(prefers-reduced-transparency:reduce){
@@ -214,10 +209,4 @@
 
 :root .yp-confirm-dialog .yp-confirm-actions .yp-confirm-confirm:hover{
   background: color-mix(in srgb,var(--yp-ink) 88%,transparent);
-}
-
-/* The page header lies on the page itself, so it stays as dark as the page. */
-:root[dark][data-yp-style="glass"] ytd-masthead > #background{
-  --yp-mat-bg: rgba(28,28,28,.65);
-  --yp-mat-blur: blur(18px) saturate(1.8);
 }

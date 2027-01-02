@@ -1,0 +1,5 @@
+/* clean-guide-labs $ Hide YouTube Labs in the guide */
+
+ytd-guide-entry-renderer:has(a#endpoint[href="/labs"]) {
+  display: none !important;
+}

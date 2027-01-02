@@ -1,0 +1,7 @@
+/* clean-guide-you $ Hide the You section in the guide */
+
+/* The second selector is the menu split into several sections. */
+ytd-guide-collapsible-section-entry-renderer:has(#header-entry a#endpoint[href="/feed/you"]),
+ytd-guide-section-renderer:not(:first-child):has(a#endpoint[href="/feed/history"]) {
+  display: none !important;
+}

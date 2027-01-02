@@ -1,0 +1,7 @@
+/* clean-guide-products $ Hide the empty section of YouTube products */
+
+/* Only the menu split into several sections has one; in the other the first
+   section is the whole menu. */
+ytd-guide-section-renderer:not(:first-child):has(a#endpoint[href^="https://music.youtube.com"]) {
+  display: none !important;
+}

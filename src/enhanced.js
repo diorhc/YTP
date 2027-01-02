@@ -2363,13 +2363,34 @@ if (!window.YouTubePlusEnhanced) {
     /** The Hide section: settings flag and its style bundle. */
     const DECLUTTER_STYLES = [
       ['hideSideGuide', 'hide-side-guide'],
-      ['cleanSideGuide', 'clean-side-guide'],
       ['hideVoiceSearch', 'hide-voice-search'],
       ['hideTicketShelf', 'hide-ticket-shelf'],
       ['hideMerchShelf', 'hide-merch-shelf'],
       ['hideShopButton', 'hide-shop-button'],
       ['hideThanksButton', 'hide-thanks-button'],
       ['hidePlayerProducts', 'hide-player-products'],
+    ];
+    // Applied only while the sidebar group's own switch (styles.cleanSideGuide) is on.
+    const GUIDE_STYLES = [
+      ['cleanGuideYou', 'clean-guide-you'],
+      ['cleanGuideChannels', 'clean-guide-channels'],
+      ['cleanGuideTopics', 'clean-guide-topics'],
+      ['cleanGuidePremium', 'clean-guide-premium'],
+      ['cleanGuideMusic', 'clean-guide-music'],
+      ['cleanGuideKids', 'clean-guide-kids'],
+      ['cleanGuideLabs', 'clean-guide-labs'],
+      ['cleanGuidePlayables', 'clean-guide-playables'],
+      ['cleanGuideMemberships', 'clean-guide-memberships'],
+      ['cleanGuideFooter', 'clean-guide-footer'],
+    ];
+    // A heading goes once every entry under it is hidden.
+    const GUIDE_PRODUCTS = ['cleanGuidePremium', 'cleanGuideMusic', 'cleanGuideKids'];
+    const GUIDE_MORE = [
+      ...GUIDE_PRODUCTS,
+      'cleanGuideTopics',
+      'cleanGuideLabs',
+      'cleanGuidePlayables',
+      'cleanGuideMemberships',
     ];
     // Applied only while the Shorts group's own switch (styles.hideShorts) is on.
     const SHORTS_STYLES = [
@@ -2382,16 +2403,27 @@ if (!window.YouTubePlusEnhanced) {
     /**
      * The Hide section removes parts of YouTube; it is not a visual style, so
      * it applies whether or not the Styles master toggle is on. Its own master
-     * switch (enableHide) turns every part off; the Shorts parts also need the
-     * Shorts group switch.
+     * switch (enableHide) turns every part off; the sidebar and Shorts parts also
+     * need the switch of their group.
      * @param {Record<string, unknown>} settings
      */
     const buildDeclutterCss = settings => {
       if (settings?.enableHide === false) return '';
       const z = /** @type {Record<string, unknown>} */ (settings?.styles || {});
-      const styles = z.hideShorts ? [...DECLUTTER_STYLES, ...SHORTS_STYLES] : DECLUTTER_STYLES;
-      return styles
-        .map(([flag, id]) => (z[flag] && window.YouTubePlusDesignSystem?.getStyle?.(id)) || '')
+      const ids = [
+        ...DECLUTTER_STYLES,
+        ...(z.cleanSideGuide ? GUIDE_STYLES : []),
+        ...(z.hideShorts ? SHORTS_STYLES : []),
+      ]
+        .filter(([flag]) => z[flag])
+        .map(([, id]) => id);
+      if (z.cleanSideGuide) {
+        ids.push('clean-side-guide');
+        if (GUIDE_PRODUCTS.every(flag => z[flag])) ids.push('clean-guide-products');
+        if (GUIDE_MORE.every(flag => z[flag])) ids.push('clean-guide-more');
+      }
+      return ids
+        .map(id => window.YouTubePlusDesignSystem?.getStyle?.(id) || '')
         .join('')
         .trim();
     };
@@ -2407,8 +2439,7 @@ if (!window.YouTubePlusEnhanced) {
     const buildNonCriticalCss = (/** @type {Record<string, unknown>} */ settings) => {
       const z = /** @type {Record<string, unknown>} */ (settings?.styles || {});
       let css = '';
-      css += CSS_BLOCKS.cardHover;
-      if (z.thumbnailHover) css += CSS_BLOCKS.thumbnailHover;
+      if (z.thumbnailHover) css += CSS_BLOCKS.cardHover + CSS_BLOCKS.thumbnailHover;
       if (z.immersiveSearch) css += CSS_BLOCKS.immersiveSearch;
       css += buildSideVideosGridCss_(z);
       if (z.betterCaptions) css += CSS_BLOCKS.betterCaptions;
@@ -2980,7 +3011,6 @@ if (!window.YouTubePlusEnhanced) {
     /** @type {Array<symbol | null> | null} */
     let cardHoverListeners = null;
     let lastCardPointer = '';
-    let cardHoverShelfOnly = false;
 
     const releaseCard_ = () => {
       if (!(litCard && cardLayers)) return;
@@ -3070,22 +3100,18 @@ if (!window.YouTubePlusEnhanced) {
         return;
       }
       lastCardPointer = position;
-      const card =
-        cardHoverShelfOnly && !hovered?.closest('ytd-rich-shelf-renderer') ? null : hovered;
+      // Other cards get YouTube's inline preview, which has a zoom of its own.
+      const card = hovered?.closest('ytd-rich-shelf-renderer') ? hovered : null;
       if (card === (litCard?.card ?? null)) return;
       releaseCard_();
       const image = card?.querySelector(CARD_IMAGE_SELECTOR);
       if (card && image instanceof HTMLImageElement && image.currentSrc) lightCard_(card, image);
     };
 
-    /**
-     * @param {boolean} enabled
-     * @param {boolean} shelfOnly
-     */
-    const syncCardHover_ = (enabled, shelfOnly) => {
+    /** @param {boolean} enabled */
+    const syncCardHover_ = enabled => {
       const cleanup = window.YouTubePlusCleanupManager;
       releaseCard_();
-      cardHoverShelfOnly = shelfOnly;
       if (enabled) {
         cardHoverListeners ??= [
           cleanup?.registerListener?.(
@@ -3294,8 +3320,9 @@ if (!window.YouTubePlusEnhanced) {
       applyDeclutter(settings);
       const enabled = settings?.enableStyles !== false;
       const styleFlags = /** @type {Record<string, unknown>} */ (settings?.styles || {});
-      syncPreviewFit_(enabled && Boolean(styleFlags.thumbnailHover));
-      syncCardHover_(enabled, Boolean(styleFlags.thumbnailHover));
+      const previewHover = enabled && Boolean(styleFlags.thumbnailHover);
+      syncPreviewFit_(previewHover);
+      syncCardHover_(previewHover);
       syncImmersiveSearch_(enabled && Boolean(styleFlags.immersiveSearch));
       if (!enabled) {
         removeStyles();

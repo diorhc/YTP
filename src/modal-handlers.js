@@ -212,6 +212,7 @@
       enableScreenshot: ['.screenshot-submenu', '.yp-submenu-toggle[data-submenu="screenshot"]'],
       enablePip: ['.pip-submenu', '.yp-submenu-toggle[data-submenu="pip"]'],
       enableHide: ['.hide-submenu', '.yp-submenu-toggle[data-submenu="hide"]'],
+      'styles.cleanSideGuide': ['.guide-submenu', '.yp-submenu-toggle[data-submenu="guide"]'],
       'styles.hideShorts': ['.shorts-submenu', '.yp-submenu-toggle[data-submenu="shorts"]'],
       endscreen: ['.endscreen-submenu', '.yp-submenu-toggle[data-submenu="endscreen"]'],
     };

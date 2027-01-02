@@ -503,6 +503,29 @@ describe('Design system StyleManager', () => {
     expect(componentCss).not.toMatch(/data-yp-style="solid"/);
   });
 
+  test('Vision has one glass: its windows take the material of the YouTube menus', () => {
+    require('../src/styles.js');
+    const fs = require('node:fs');
+    const read = (/** @type {string} */ name) => fs.readFileSync(`styles/${name}.css`, 'utf8');
+    const tokens = window.YouTubePlusDesignSystem.StyleManager.get('yp-design-system');
+    for (const theme of [
+      ':root:where([data-yp-variant="vision"]:not([dark])){',
+      'html[dark]:where([data-yp-variant="vision"]){',
+    ]) {
+      const from = tokens.indexOf(theme);
+      expect(from).toBeGreaterThan(-1);
+      const block = tokens.slice(from, tokens.indexOf('}', from));
+      const blurs = [...block.matchAll(/--yp-mat(?:-thin|-thick)?-blur:([^;]+)/g)].map(m => m[1]);
+      expect(blurs).toHaveLength(3);
+      expect(new Set(blurs).size).toBe(1);
+    }
+    expect(read('base--vision')).toMatch(
+      /--yp-glass: var\(--yp-mat-bg\);\s*--yp-glass-blur: var\(--yp-mat-blur\);\s*--yp-glass-line: var\(--yp-mat-line\)/
+    );
+    // The tabs column lies on light that is blurred already: same colour, no second blur.
+    expect(read('tabview--vision')).not.toMatch(/--yp-glass:/);
+  });
+
   test('the token block declares roles only, never a --yt-* name', () => {
     require('../src/styles.js');
     const css = window.YouTubePlusDesignSystem.StyleManager.get('yp-design-system');

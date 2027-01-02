@@ -1,0 +1,5 @@
+/* clean-guide-memberships $ Hide memberships in the guide */
+
+ytd-guide-entry-renderer:has(a#endpoint[href="/channel_memberships"]) {
+  display: none !important;
+}

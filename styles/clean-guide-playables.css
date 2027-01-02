@@ -1,0 +1,5 @@
+/* clean-guide-playables $ Hide Playables in the guide */
+
+ytd-guide-entry-renderer:has(a#endpoint[href="/playables"]) {
+  display: none !important;
+}

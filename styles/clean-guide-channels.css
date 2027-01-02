@@ -1,0 +1,7 @@
+/* clean-guide-channels $ Hide the subscribed channels in the guide */
+
+/* Their heading links the Subscriptions page and stays. */
+ytd-guide-collapsible-section-entry-renderer:has(#header-entry a#endpoint[href="/feed/subscriptions"]) #section-items,
+ytd-guide-section-renderer:not(:first-child):has(a#endpoint[href^="/@"]) {
+  display: none !important;
+}

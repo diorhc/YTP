@@ -1,8 +1,8 @@
 /* card-hover $ Card spotlight */
 
-/* For every card while the preview zoom is off, and for Shorts always: not all of
-   them get an inline preview to zoom. One glow, one dim and one sweep serve the
-   whole grid: enhanced.js moves them to the hovered card and plays their motion
+/* Part of the hover preview setting, for cards in a shelf such as Shorts: not all
+   of them get an inline preview to zoom. One glow, one dim and one sweep serve the
+   whole page: enhanced.js moves them to the hovered card and plays their motion
    through the motion engine, so with animations off they only change state. */
 ytd-rich-item-renderer.yp-card-lit,
 ytd-video-renderer.yp-card-lit,

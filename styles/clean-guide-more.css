@@ -1,0 +1,5 @@
+/* clean-guide-more $ Hide the empty More heading in the guide */
+
+ytd-guide-collapsible-section-entry-renderer:has(a#endpoint[href^="https://music.youtube.com"]) {
+  display: none !important;
+}

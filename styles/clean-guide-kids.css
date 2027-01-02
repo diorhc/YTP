@@ -1,0 +1,5 @@
+/* clean-guide-kids $ Hide YouTube Kids in the guide */
+
+ytd-guide-entry-renderer:has(a#endpoint[href^="https://www.youtubekids.com"]) {
+  display: none !important;
+}

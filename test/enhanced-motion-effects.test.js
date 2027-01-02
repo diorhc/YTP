@@ -306,6 +306,15 @@ function buildCard(parent = document.body) {
   return { card, thumb, img };
 }
 
+/** A shelf row, the only place where cards light up. */
+function buildShelfRow(parent = document.body) {
+  const shelf = document.createElement('ytd-rich-shelf-renderer');
+  const row = document.createElement('div');
+  shelf.appendChild(row);
+  parent.appendChild(shelf);
+  return row;
+}
+
 describe('card spotlight', () => {
   beforeEach(() => {
     jest.useFakeTimers();
@@ -324,10 +333,10 @@ describe('card spotlight', () => {
   });
 
   test('hover lights the card, adds the three layers and removing the pointer takes them away', async () => {
-    installDeps({ storeSettings: { enableStyles: true, styles: { thumbnailHover: false } } });
+    installDeps({ storeSettings: HOVER_STYLES });
     const browse = document.createElement('ytd-browse');
     document.body.appendChild(browse);
-    const { card, thumb, img } = buildCard(browse);
+    const { card, thumb, img } = buildCard(buildShelfRow(browse));
     loadEnhanced();
     await flush();
 
@@ -363,11 +372,12 @@ describe('card spotlight', () => {
   });
 
   test('moving to another card releases the first one and reuses one glow layer', async () => {
-    installDeps({ storeSettings: { enableStyles: true, styles: { thumbnailHover: false } } });
+    installDeps({ storeSettings: HOVER_STYLES });
     const browse = document.createElement('ytd-browse');
     document.body.appendChild(browse);
-    const first = buildCard(browse);
-    const second = buildCard(browse);
+    const row = buildShelfRow(browse);
+    const first = buildCard(row);
+    const second = buildCard(row);
     loadEnhanced();
     await flush();
 
@@ -387,13 +397,10 @@ describe('card spotlight', () => {
     expect(document.querySelectorAll('.yp-card-dim')).toHaveLength(0);
   });
 
-  test('in shelf mode only shelf rows light up, and the row is marked with the card', async () => {
+  test('only shelf rows light up, and the row is marked with the card', async () => {
     installDeps({ storeSettings: HOVER_STYLES });
     const loose = buildCard(document.body);
-    const shelf = document.createElement('ytd-rich-shelf-renderer');
-    const row = document.createElement('div');
-    shelf.appendChild(row);
-    document.body.appendChild(shelf);
+    const row = buildShelfRow();
     const shelved = buildCard(row);
     loadEnhanced();
     await flush();
@@ -414,9 +421,22 @@ describe('card spotlight', () => {
     expect(document.querySelector('.yp-card-dim')).toBeNull();
   });
 
-  test('a touch pointer never lights a card', async () => {
+  test('with the hover preview off no card lights up, in a shelf or outside it', async () => {
     installDeps({ storeSettings: { enableStyles: true, styles: { thumbnailHover: false } } });
-    const { card, img } = buildCard();
+    const loose = buildCard(document.body);
+    const shelved = buildCard(buildShelfRow());
+    loadEnhanced();
+    await flush();
+
+    pointer(loose.img, 'pointerover', { x: 1, y: 1 });
+    pointer(shelved.img, 'pointerover', { x: 2, y: 2 });
+
+    expect(document.querySelector('.yp-card-lit, .yp-card-glow, .yp-card-dim')).toBeNull();
+  });
+
+  test('a touch pointer never lights a card', async () => {
+    installDeps({ storeSettings: HOVER_STYLES });
+    const { card, img } = buildCard(buildShelfRow());
     loadEnhanced();
     await flush();
 
@@ -1259,7 +1279,8 @@ describe('miniplayer hover auto-pause', () => {
     expect(video.pause).toHaveBeenCalledTimes(1);
 
     emitSettings({ enableStyles: true, styles: { thumbnailHover: false, immersiveSearch: true } });
-    expect(env.cleanupManager.unregisterListener).toHaveBeenCalledTimes(3);
+    // Three of the preview and two of the card spotlight.
+    expect(env.cleanupManager.unregisterListener).toHaveBeenCalledTimes(5);
     expect(video.play).toHaveBeenCalledTimes(1);
     expect(env.cleanupManager.unregisterTimeout).toHaveBeenCalled();
   });

@@ -93,6 +93,21 @@ describe('Hide switches in the settings window', () => {
       'styles.hideShortsGuide',
       'styles.hideShortsChannelTab',
     ]);
+    // Sidebar group: the same shape, closed while its switch is off.
+    const guide = /** @type {HTMLElement} */ (submenu.querySelector('.guide-submenu'));
+    expect(guide.style.display).toBe('none');
+    expect(keysOf(guide)).toEqual([
+      'styles.cleanGuideYou',
+      'styles.cleanGuideChannels',
+      'styles.cleanGuideTopics',
+      'styles.cleanGuidePremium',
+      'styles.cleanGuideMusic',
+      'styles.cleanGuideKids',
+      'styles.cleanGuideLabs',
+      'styles.cleanGuidePlayables',
+      'styles.cleanGuideMemberships',
+      'styles.cleanGuideFooter',
+    ]);
     // Not inside the Styles submenu: they apply with Styles off.
     const styleKeys = keysOf(root.querySelector('.style-submenu'));
     for (const key of keysOf(submenu)) expect(styleKeys).not.toContain(key);
@@ -135,7 +150,7 @@ describe('Hide switches in the settings window', () => {
   });
 });
 
-describe('Shorts bundles hide what they name and nothing else', () => {
+describe('Hide bundles hide what they name and nothing else', () => {
   /** @type {HTMLStyleElement | null} */
   let style = null;
 
@@ -215,6 +230,87 @@ describe('Shorts bundles hide what they name and nothing else', () => {
     expect(hidden('#home')).toBe(false);
     expect(hidden('#channel')).toBe(false);
     expect(hidden('#mini-home')).toBe(false);
+  });
+
+  // The two menus YouTube serves, captured 2027-01-02.
+  const entry = (/** @type {string} */ id, /** @type {string} */ href) =>
+    `<ytd-guide-entry-renderer id="${id}"><a id="endpoint" href="${href}"></a></ytd-guide-entry-renderer>`;
+  const group = (
+    /** @type {string} */ id,
+    /** @type {string} */ href,
+    /** @type {string} */ items
+  ) =>
+    `<ytd-guide-collapsible-section-entry-renderer id="${id}">
+      <div id="header"><ytd-guide-entry-renderer id="header-entry"><a id="endpoint" href="${href}"></a></ytd-guide-entry-renderer></div>
+      <div id="section-items">${items}</div>
+    </ytd-guide-collapsible-section-entry-renderer>`;
+  const PRODUCTS =
+    entry('premium', '/premium') +
+    entry('music', 'https://music.youtube.com/') +
+    entry('kids', 'https://www.youtubekids.com/?source=youtube_web');
+  const ONE_SECTION = `
+    <ytd-guide-renderer><div id="sections"><ytd-guide-section-renderer id="menu"><div id="items">
+      ${entry('home', '/')}
+      ${group('you', '/feed/you', entry('history', '/feed/history'))}
+      ${group('subs', '/feed/subscriptions', entry('channel', '/@someone'))}
+      ${group(
+        'more',
+        '',
+        PRODUCTS +
+          entry('labs', '/labs') +
+          entry('live', '/channel/UC4R8DWoMoI7CAwX8_LjQHig') +
+          entry('gaming', '/gaming') +
+          entry('playables', '/playables') +
+          entry('memberships', '/channel_memberships')
+      )}
+    </div></ytd-guide-section-renderer></div><div id="footer"></div></ytd-guide-renderer>`;
+  const ONE_SECTION_IDS =
+    'menu home you history subs channel more premium music kids labs live gaming playables memberships footer'.split(
+      ' '
+    );
+  const gone = (/** @type {string} */ id) => {
+    const el = /** @type {Element} */ (document.getElementById(id));
+    for (let box = /** @type {Element | null} */ (el); box; box = box.parentElement) {
+      if (getComputedStyle(box).display === 'none') return true;
+    }
+    return false;
+  };
+
+  test.each([
+    ['you', ['you', 'history']],
+    ['channels', ['channel']],
+    ['topics', ['live', 'gaming']],
+    ['premium', ['premium']],
+    ['music', ['music']],
+    ['kids', ['kids']],
+    ['labs', ['labs']],
+    ['playables', ['playables']],
+    ['memberships', ['memberships']],
+    ['footer', ['footer']],
+    ['products', []],
+  ])('guide part "%s" hides only its own entries', (part, expected) => {
+    use(`clean-guide-${part}`);
+    document.body.innerHTML = ONE_SECTION;
+    expect(ONE_SECTION_IDS.filter(gone)).toEqual(expected);
+  });
+
+  test('the guide split into sections: a part takes its section, the main one stays', () => {
+    document.body.innerHTML = `
+      <ytd-guide-renderer><div id="sections">
+        <ytd-guide-section-renderer id="main">${entry('home', '/')}</ytd-guide-section-renderer>
+        <ytd-guide-section-renderer id="subs">${entry('channel', '/@someone')}</ytd-guide-section-renderer>
+        <ytd-guide-section-renderer id="explore">${entry('gaming', '/gaming')}</ytd-guide-section-renderer>
+        <ytd-guide-section-renderer id="products">${PRODUCTS}</ytd-guide-section-renderer>
+      </div></ytd-guide-renderer>`;
+    for (const [part, id] of [
+      ['channels', 'subs'],
+      ['topics', 'explore'],
+      ['products', 'products'],
+    ]) {
+      use(`clean-guide-${part}`);
+      expect(['main', 'subs', 'explore', 'products'].filter(gone)).toEqual([id]);
+      style?.remove();
+    }
   });
 
   test('channel tab: only the Shorts tab on a channel page', () => {

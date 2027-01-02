@@ -726,9 +726,10 @@ declare global {
     match?: 'key' | 'code' | 'key-or-code';
     /**
      * 'exact' (default) requires the unset modifiers to be up; 'at-least' only
-     * requires the ones set to true.
+     * requires the ones set to true; 'shift-free' is 'exact' for a typed
+     * character, so Shift and AltGr may be down.
      */
-    modifiers?: 'exact' | 'at-least';
+    modifiers?: 'exact' | 'at-least' | 'shift-free';
   }
 
   interface YouTubePlusHotkeyOptions {

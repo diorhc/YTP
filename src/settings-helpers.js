@@ -900,11 +900,14 @@
     const z = settings.styles || {};
     const hideEnabled = settings.enableHide !== false;
     const shortsEnabled = z.hideShorts === true;
+    const guideEnabled = z.cleanSideGuide === true;
     const item = (
       /** @type {string} */ label,
       /** @type {string} */ desc,
       /** @type {keyof typeof z} */ key
     ) => createSettingsItem(label, desc, `styles.${String(key)}`, z[key] === true);
+    const guideEntry = (/** @type {string} */ name, /** @type {keyof typeof z} */ key) =>
+      item(name, tr(t, 'cleanGuideEntryDesc').replace('{name}', name), key);
     return `
     ${buildToggleWithSubmenuHeader({
       inputId: 'yp-setting-enableHide',
@@ -919,7 +922,30 @@
     <div class="hide-submenu" data-submenu="hide" style="display:${hideEnabled ? 'block' : 'none'};">
       <div class="glass-card yp-settings-submenu-card">
       ${item(tr(t, 'styleHideSideGuideLabel'), tr(t, 'styleHideSideGuideDesc'), 'hideSideGuide')}
-      ${item(tr(t, 'styleCleanSideGuideLabel'), tr(t, 'styleCleanSideGuideDesc'), 'cleanSideGuide')}
+      ${buildToggleWithSubmenuHeader({
+        inputId: 'yp-setting-cleanSideGuide',
+        labelHtml: tr(t, 'styleCleanSideGuideLabel'),
+        descHtml: tr(t, 'styleCleanSideGuideDesc'),
+        submenuKey: 'guide',
+        ariaLabel: 'Toggle sidebar submenu',
+        enabled: guideEnabled,
+        dataSetting: 'styles.cleanSideGuide',
+        checked: guideEnabled,
+      })}
+      <div class="guide-submenu" data-submenu="guide" style="display:${guideEnabled ? 'block' : 'none'};">
+        <div class="glass-card yp-settings-submenu-card">
+        ${item(tr(t, 'cleanGuideYouLabel'), tr(t, 'cleanGuideYouDesc'), 'cleanGuideYou')}
+        ${item(tr(t, 'cleanGuideChannelsLabel'), tr(t, 'cleanGuideChannelsDesc'), 'cleanGuideChannels')}
+        ${item(tr(t, 'cleanGuideTopicsLabel'), tr(t, 'cleanGuideTopicsDesc'), 'cleanGuideTopics')}
+        ${guideEntry('YouTube Premium', 'cleanGuidePremium')}
+        ${guideEntry('YouTube Music', 'cleanGuideMusic')}
+        ${guideEntry('YouTube Kids', 'cleanGuideKids')}
+        ${guideEntry('YouTube Labs', 'cleanGuideLabs')}
+        ${guideEntry(tr(t, 'cleanGuidePlayablesLabel'), 'cleanGuidePlayables')}
+        ${guideEntry(tr(t, 'cleanGuideMembershipsLabel'), 'cleanGuideMemberships')}
+        ${item(tr(t, 'cleanGuideFooterLabel'), tr(t, 'cleanGuideFooterDesc'), 'cleanGuideFooter')}
+        </div>
+      </div>
       ${item(tr(t, 'styleHideVoiceSearchLabel'), tr(t, 'styleHideVoiceSearchDesc'), 'hideVoiceSearch')}
       ${item(tr(t, 'styleHideTicketShelfLabel'), tr(t, 'styleHideTicketShelfDesc'), 'hideTicketShelf')}
       ${item(tr(t, 'styleHideMerchShelfLabel'), tr(t, 'styleHideMerchShelfDesc'), 'hideMerchShelf')}

@@ -725,8 +725,10 @@
    * @property {'key' | 'code' | 'key-or-code'} [match] how `code` participates;
    *   'key-or-code' also satisfies the combo from the physical key that
    *   produces the character, so a non-Latin layout still triggers it.
-   * @property {'exact' | 'at-least'} [modifiers] 'exact' (default) requires the
-   *   unset modifiers to be up; 'at-least' only requires the ones set to true.
+   * @property {'exact' | 'at-least' | 'shift-free'} [modifiers] 'exact' (default)
+   *   requires the unset modifiers to be up; 'at-least' only requires the ones set
+   *   to true; 'shift-free' is 'exact' for a typed character, so Shift and AltGr
+   *   may be down.
    */
 
   /**
@@ -832,6 +834,15 @@
         (!combo.altKey || event.altKey) &&
         (!combo.shiftKey || event.shiftKey) &&
         (!combo.metaKey || event.metaKey)
+      );
+    }
+    if (combo.modifiers === 'shift-free') {
+      // AltGr reports Ctrl and Alt on Windows.
+      if (event.getModifierState('AltGraph')) return true;
+      return (
+        Boolean(event.ctrlKey) === Boolean(combo.ctrlKey) &&
+        Boolean(event.altKey) === Boolean(combo.altKey) &&
+        Boolean(event.metaKey) === Boolean(combo.metaKey)
       );
     }
     return (

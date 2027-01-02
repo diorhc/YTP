@@ -726,8 +726,8 @@
 
     /**
      * Keyboard +/- video zoom, owned by the current zoom UI scope so it is
-     * released when the panel is rebuilt. Shift is not required (and not
-     * forbidden), matching the loose check this shortcut has always had.
+     * released when the panel is rebuilt. Shift is free, as `+` needs it on many
+     * layouts; Ctrl and Cmd with these keys zoom the page.
      * @param {(z: number|string) => void} setZoom
      */
     function attachZoomKeydownHandler(setZoom) {
@@ -737,9 +737,9 @@
         setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, current + delta)));
       };
       /** @type {YouTubePlusHotkeyCombo} */
-      const zoomIn = { key: ['+', '='], modifiers: 'at-least' };
+      const zoomIn = { key: ['+', '='], modifiers: 'shift-free' };
       uiScope?.hotkey(zoomIn, () => applyZoom(ZOOM_STEP), { label: 'zoom' });
-      uiScope?.hotkey({ key: '-', modifiers: 'at-least' }, () => applyZoom(-ZOOM_STEP), {
+      uiScope?.hotkey({ key: '-', modifiers: 'shift-free' }, () => applyZoom(-ZOOM_STEP), {
         label: 'zoom',
       });
     }

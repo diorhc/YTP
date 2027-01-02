@@ -510,6 +510,27 @@ describe('Zoom branch coverage', () => {
       expect(input.value).toBe(before);
     });
 
+    test.each([
+      ['Ctrl', { ctrlKey: true }],
+      ['Cmd', { metaKey: true }],
+    ])('%s with + and - is left to the browser', (_name, modifiers) => {
+      boot();
+      mountZoomUI();
+      const input = getInput();
+      const before = input.value;
+      for (const key of ['+', '=', '-']) {
+        const event = new KeyboardEvent('keydown', {
+          key,
+          bubbles: true,
+          cancelable: true,
+          ...modifiers,
+        });
+        document.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+        expect(input.value).toBe(before);
+      }
+    });
+
     test('the zoom handler is inert after the feature stops', () => {
       boot();
       mountZoomUI();

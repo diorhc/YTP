@@ -1,0 +1,5 @@
+/* clean-guide-premium $ Hide YouTube Premium in the guide */
+
+ytd-guide-entry-renderer:has(a#endpoint[href^="/premium"]) {
+  display: none !important;
+}

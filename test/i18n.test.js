@@ -768,7 +768,7 @@ describe('i18n Module', () => {
       expect(status.isFallback).toBe(false);
       expect(status.isStale).toBe(false);
       expect(status.keysCount).toBe(Object.keys(staleDictionary).length);
-      expect(status.expectedKeysCount).toBe(465);
+      expect(status.expectedKeysCount).toBe(476);
 
       // The accepted payload is cached for the next load.
       expect(cache.read('ru')).not.toBeNull();
@@ -798,7 +798,7 @@ describe('i18n Module', () => {
       );
 
       const allKeys = Object.keys(enJson);
-      expect(allKeys.length).toBe(465);
+      expect(allKeys.length).toBe(476);
 
       for (const key of allKeys) {
         const translated = window.YouTubePlusI18n.t(key);
@@ -868,12 +868,12 @@ describe('i18n Module', () => {
 
       const enJson = JSON.parse(fs.readFileSync(path.join(localesDir, 'en.json'), 'utf8'));
       const enKeys = Object.keys(enJson).sort();
-      expect(enKeys.length).toBe(465);
+      expect(enKeys.length).toBe(476);
 
       for (const file of files) {
         const data = JSON.parse(fs.readFileSync(path.join(localesDir, file), 'utf8'));
         const keys = Object.keys(data).sort();
-        expect(keys.length).toBe(465);
+        expect(keys.length).toBe(476);
         expect(keys).toEqual(enKeys);
       }
     });

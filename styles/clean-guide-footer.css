@@ -1,0 +1,5 @@
+/* clean-guide-footer $ Hide the links under the guide */
+
+ytd-guide-renderer #footer {
+  display: none !important;
+}

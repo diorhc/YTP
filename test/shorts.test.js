@@ -196,6 +196,23 @@ describe('Shorts keyboard controls', () => {
     expect(v.volume).toBeCloseTo(0.5);
   });
 
+  test.each([
+    ['Ctrl+C', 'c', { ctrlKey: true }],
+    ['Cmd+C', 'c', { metaKey: true }],
+    ['Alt+Left', 'ArrowLeft', { altKey: true }],
+  ])('%s is left to the browser', (_name, key, modifiers) => {
+    load();
+    mountReel();
+    expect(press(key, modifiers)).toBe(true);
+    expect(press(key)).toBe(false);
+  });
+
+  test('a character typed with AltGr still works as a shortcut', () => {
+    load();
+    mountReel();
+    expect(press('c', { ctrlKey: true, altKey: true, modifierAltGraph: true })).toBe(false);
+  });
+
   test('captions key reports when the video has no captions', () => {
     load();
     press('c');

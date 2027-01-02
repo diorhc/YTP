@@ -70,7 +70,7 @@
     flex: 1 1 auto;
     min-width: 0;
   }
-  :root:root ytd-watch-flexy #right-tabs #material-tabs .tab-btn[tyt-tab-content].active:not(.tab-btn-hidden){
+  :root:root ytd-watch-flexy #right-tabs #material-tabs .tab-btn.active[tyt-tab-content="#tab-comments"]:not(.tab-btn-hidden){
     min-width: 0;
   }
 }

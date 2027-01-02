@@ -11,12 +11,10 @@
   isolation: isolate;
   font-family: inherit;
 }
-/* Behind the column is only the dark page and the ambient light of the video,
- * so this glass lets the light through where a pane over the video dims it. The
- * light is a blur already: a second one costs a third of every video frame. */
+/* Behind the column is only the dark page and the ambient light of the video.
+ * The light is a blur already: a second one costs a third of every video frame. */
 :root[dark]:not([data-yp-style="solid"]) ytd-watch-flexy:not([theater],[fullscreen]) secondary-wrapper{
-  --yp-glass: rgba(120,120,126,.16);
-  --yp-glass-blur: saturate(1.7) brightness(1.5);
+  --yp-glass-blur: saturate(1.8);
 }
 /* YouTube's ambient light ends under the column; stretched to the right it
  * reaches the whole pane. The compositor scales the ready canvas. */
@@ -132,11 +130,15 @@
   container-type: inline-size;
 }
 @container (width < 360px){
+  :root:root ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content]:not(.tab-btn-hidden){
+    gap: 5px;
+    padding: 0 6px;
+  }
   :root:root ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content="#tab-comments"]:not(.tab-btn-hidden){
     flex: 1 1 auto;
     min-width: 0;
   }
-  :root:root ytd-watch-flexy #right-tabs .tab-btn[tyt-tab-content].active:not(.tab-btn-hidden){
+  :root:root ytd-watch-flexy #right-tabs .tab-btn.active[tyt-tab-content="#tab-comments"]:not(.tab-btn-hidden){
     min-width: 0;
   }
 }}

@@ -4,6 +4,8 @@
    so the colours work on their own on a light and a dark page. A scrollbar-color
    from YouTube, set or inherited, switches ::-webkit-scrollbar off for that
    element, hence the resets; its own body and chat rules are outranked here.
+   YouTube styles the scrollbars inside the player with a class of its own, so
+   they need a stronger selector.
    The explicit `*`: the CSS minifier drops a space in front of a colon. */
 @supports selector(::-webkit-scrollbar) {
   :root:root,
@@ -19,7 +21,8 @@
 }
 
 :root::-webkit-scrollbar,
-:root *::-webkit-scrollbar {
+:root *::-webkit-scrollbar,
+:root:root .html5-video-player *::-webkit-scrollbar {
   width: 10px;
   height: 10px;
   background: transparent;
@@ -27,18 +30,22 @@
 
 :root::-webkit-scrollbar-track,
 :root *::-webkit-scrollbar-track,
+:root:root .html5-video-player *::-webkit-scrollbar-track,
 :root::-webkit-scrollbar-corner,
-:root *::-webkit-scrollbar-corner {
+:root *::-webkit-scrollbar-corner,
+:root:root .html5-video-player *::-webkit-scrollbar-corner {
   background: transparent;
 }
 
 :root::-webkit-scrollbar-button,
-:root *::-webkit-scrollbar-button {
+:root *::-webkit-scrollbar-button,
+:root:root .html5-video-player *::-webkit-scrollbar-button {
   display: none;
 }
 
 :root::-webkit-scrollbar-thumb,
-:root *::-webkit-scrollbar-thumb {
+:root *::-webkit-scrollbar-thumb,
+:root:root .html5-video-player *::-webkit-scrollbar-thumb {
   min-height: 32px;
   border: 3px solid transparent;
   border-radius: 10px;
@@ -46,13 +53,15 @@
 }
 
 :root::-webkit-scrollbar-thumb:hover,
-:root *::-webkit-scrollbar-thumb:hover {
+:root *::-webkit-scrollbar-thumb:hover,
+:root:root .html5-video-player *::-webkit-scrollbar-thumb:hover {
   border-width: 2px;
   background: rgba(128, 128, 128, 0.75) padding-box;
 }
 
 :root::-webkit-scrollbar-thumb:active,
-:root *::-webkit-scrollbar-thumb:active {
+:root *::-webkit-scrollbar-thumb:active,
+:root:root .html5-video-player *::-webkit-scrollbar-thumb:active {
   background: rgba(128, 128, 128, 0.95) padding-box;
 }
 

@@ -13,6 +13,7 @@ const ROOT = path.resolve(__dirname, '..');
 const BUNDLES = JSON.parse(fs.readFileSync(path.join(ROOT, 'styles', 'bundles.json'), 'utf8'));
 const DOWNLOAD = 'download';
 const TABVIEW = 'tabview';
+const VERSION = '9.9.9';
 
 /** Wait for the background delivery attempt to settle. */
 const settle = () => new Promise(resolve => setTimeout(resolve, 50));
@@ -48,7 +49,10 @@ describe('static CSS delivery', () => {
         return true;
       },
     });
-    window.YouTubeUtils = /** @type {any} */ ({ logSuppressed: jest.fn() });
+    window.YouTubeUtils = /** @type {any} */ ({
+      logSuppressed: jest.fn(),
+      getScriptVersion: () => VERSION,
+    });
   });
 
   afterEach(() => {
@@ -61,7 +65,11 @@ describe('static CSS delivery', () => {
   });
 
   test('a fresh cache is served synchronously without a request', () => {
-    store.values.set('ytp_style_cache_v1', { timestamp: Date.now(), bundles: BUNDLES });
+    store.values.set('ytp_style_cache_v1', {
+      version: VERSION,
+      timestamp: Date.now(),
+      bundles: BUNDLES,
+    });
     globalThis.GM_xmlhttpRequest = jest.fn();
     installDesignSystem();
 
@@ -72,7 +80,11 @@ describe('static CSS delivery', () => {
   test('every shipped bundle passes the shape check', () => {
     // A bundle the check refuses is dropped silently and its feature loses all
     // styles; `overscroll-behavior:` reads as the banned `behavior:`.
-    store.values.set('ytp_style_cache_v1', { timestamp: Date.now(), bundles: BUNDLES });
+    store.values.set('ytp_style_cache_v1', {
+      version: VERSION,
+      timestamp: Date.now(),
+      bundles: BUNDLES,
+    });
     installDesignSystem();
 
     const refused = Object.keys(BUNDLES).filter(
@@ -144,6 +156,7 @@ describe('static CSS delivery', () => {
     const stale = { ...BUNDLES, [DOWNLOAD]: '.stale{}' };
     const fresh = { ...BUNDLES, [DOWNLOAD]: '.fresh{}' };
     store.values.set('ytp_style_cache_v1', {
+      version: VERSION,
       timestamp: Date.now() - 25 * 60 * 60 * 1000,
       bundles: stale,
     });
@@ -163,6 +176,31 @@ describe('static CSS delivery', () => {
   });
 
   test.each([
+    ['an older version', { version: '9.9.8' }],
+    ['a release that stored no version', {}],
+  ])('a recent cache of %s is served first and refreshed once', async (_name, writer) => {
+    store.values.set('ytp_style_cache_v1', {
+      ...writer,
+      timestamp: Date.now(),
+      bundles: { ...BUNDLES, [DOWNLOAD]: '.previous{}' },
+    });
+    globalThis.GM_xmlhttpRequest = jest.fn(options => {
+      options.onload({ status: 200, responseText: JSON.stringify(BUNDLES) });
+    });
+    installDesignSystem();
+
+    expect(window.YouTubePlusDesignSystem.getStyle(DOWNLOAD)).toBe('.previous{}');
+    await settle();
+    expect(window.YouTubePlusDesignSystem.getStyle(DOWNLOAD)).toBe(BUNDLES[DOWNLOAD]);
+    expect(store.values.get('ytp_style_cache_v1')).toMatchObject({ version: VERSION });
+
+    jest.resetModules();
+    installDesignSystem();
+    await settle();
+    expect(globalThis.GM_xmlhttpRequest).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
     ['the network is down', options => options.onerror(new Error('offline'))],
     ['the server answers with an error', options => options.onload({ status: 503 })],
     [
@@ -171,7 +209,11 @@ describe('static CSS delivery', () => {
     ],
     ['the manager has no transport', null],
   ])('a stale cache stays in use when %s', async (_name, transport) => {
-    const cached = { timestamp: Date.now() - 25 * 60 * 60 * 1000, bundles: BUNDLES };
+    const cached = {
+      version: VERSION,
+      timestamp: Date.now() - 25 * 60 * 60 * 1000,
+      bundles: BUNDLES,
+    };
     store.values.set('ytp_style_cache_v1', cached);
     globalThis.GM_xmlhttpRequest = transport ? jest.fn(transport) : undefined;
     installDesignSystem();

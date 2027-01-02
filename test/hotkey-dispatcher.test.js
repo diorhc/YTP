@@ -99,6 +99,19 @@ describe('global hotkey dispatcher', () => {
     expect(seen).toHaveLength(3);
   });
 
+  test("modifiers 'shift-free' leaves Ctrl, Alt and Cmd combinations to the browser", () => {
+    const seen = [];
+    window.YouTubeUtils.hotkey({ key: '+', modifiers: 'shift-free' }, () => seen.push(1));
+
+    press('+');
+    press('+', { shiftKey: true });
+    press('+', { ctrlKey: true, altKey: true, modifierAltGraph: true });
+    expect(seen).toHaveLength(3);
+
+    for (const modifier of ['ctrlKey', 'altKey', 'metaKey']) press('+', { [modifier]: true });
+    expect(seen).toHaveLength(3);
+  });
+
   test('a declared code matches, and key-or-code accepts the physical key', () => {
     const byCode = [];
     const byPhysical = [];

@@ -74,10 +74,10 @@ html[data-yp-style="glass"] tp-yt-app-drawer#guide #guide-content {
   background: transparent;
 }
 
-/* Glass theme: the masthead header uses the same material (--yp-mat-bg /
-   --yp-mat-blur) on its background layer while clearing nested YouTube fills
-   so translucent glass does not double-stack and immersive search stays
-   outside any backdrop-filter ancestor. Solid keeps YouTube's native header. */
+/* Glass theme: the page header takes the same material on the layer that YouTube
+   paints it on: #background, or #frosted-glass where the header also holds the
+   topic chips. The boxes above the layer stay clear, so the glass does not stack
+   and immersive search is outside any backdrop-filter ancestor. */
 html[data-yp-style="glass"] #masthead-container,
 html[data-yp-style="glass"] ytd-masthead,
 html[data-yp-style="glass"] #masthead {
@@ -85,37 +85,25 @@ html[data-yp-style="glass"] #masthead {
 }
 
 html[data-yp-style="glass"] ytd-masthead#masthead > #background.ytd-masthead,
-html[data-yp-style="glass"] ytd-masthead > #background.ytd-masthead,
-html[data-yp-style="glass"] ytd-masthead:not(:has(> #background)) {
+html[data-yp-style="glass"] ytd-app #frosted-glass.ytd-app {
   background: var(--yp-mat-bg);
-  background-color: var(--yp-mat-bg);
   backdrop-filter: var(--yp-mat-blur);
   box-shadow: inset 0 -1px 0 var(--yp-mat-line);
   opacity: 1;
 }
 
 html[data-yp-style="glass"] #masthead-container,
-html[data-yp-style="glass"] ytd-masthead:has(> #background),
-html[data-yp-style="glass"] ytd-masthead #container,
-html[data-yp-style="glass"] ytd-masthead #contentContainer,
-html[data-yp-style="glass"] ytd-masthead #end,
-html[data-yp-style="glass"] ytd-masthead #start,
-html[data-yp-style="glass"] ytd-masthead #center,
-html[data-yp-style="glass"] ytd-masthead #background-content,
-html[data-yp-style="glass"] ytd-masthead #frosted-glass,
-html[data-yp-style="glass"] ytd-masthead tp-yt-app-header-layout,
-html[data-yp-style="glass"] ytd-topbar-logo-renderer,
-html[data-yp-style="glass"] ytd-app #masthead-container,
-html[data-yp-style="glass"] tp-yt-app-header-layout #masthead-container,
-html[data-yp-style="glass"] ytd-app #frosted-glass.ytd-app,
-html[data-yp-style="glass"] #frosted-glass {
+html[data-yp-style="glass"] ytd-masthead,
+html[data-yp-style="glass"] ytd-masthead :is(#container, #contentContainer, #start, #center, #end, #background-content),
+html[data-yp-style="glass"] ytd-topbar-logo-renderer {
   background: transparent;
-  background-color: transparent;
   box-shadow: none;
 }
 
-html[data-yp-style="glass"] ytd-app #frosted-glass.ytd-app,
-html[data-yp-style="glass"] #frosted-glass {
+/* Solid: YouTube's own header is frosted as well, so it gets the page's colour. */
+html[data-yp-style="solid"] ytd-masthead#masthead > #background.ytd-masthead,
+html[data-yp-style="solid"] ytd-app #frosted-glass.ytd-app {
+  background: var(--yt-sys-color-baseline--base-background);
   backdrop-filter: none;
 }
 

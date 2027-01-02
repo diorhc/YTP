@@ -65,7 +65,17 @@
    * @property {boolean} [hideThanksButton]
    * @property {boolean} [hidePlayerProducts]
    * @property {boolean} [hideSideGuide]
-   * @property {boolean} [cleanSideGuide]
+   * @property {boolean} [cleanSideGuide] Master switch of the sidebar group in Hide.
+   * @property {boolean} [cleanGuideYou]
+   * @property {boolean} [cleanGuideChannels]
+   * @property {boolean} [cleanGuideTopics]
+   * @property {boolean} [cleanGuidePremium]
+   * @property {boolean} [cleanGuideMusic]
+   * @property {boolean} [cleanGuideKids]
+   * @property {boolean} [cleanGuideLabs]
+   * @property {boolean} [cleanGuidePlayables]
+   * @property {boolean} [cleanGuideMemberships]
+   * @property {boolean} [cleanGuideFooter]
    * @property {boolean} [fixFeedLayout]
    * @property {boolean} [compactFeed]
    * @property {boolean} [betterCaptions]
@@ -229,7 +239,19 @@
         hideThanksButton: false,
         hidePlayerProducts: false,
         hideSideGuide: true,
+        // The sidebar group is off too; its master switch starts with the parts
+        // that lead away from videos.
         cleanSideGuide: false,
+        cleanGuideYou: false,
+        cleanGuideChannels: false,
+        cleanGuideTopics: false,
+        cleanGuidePremium: true,
+        cleanGuideMusic: true,
+        cleanGuideKids: true,
+        cleanGuideLabs: true,
+        cleanGuidePlayables: false,
+        cleanGuideMemberships: false,
+        cleanGuideFooter: true,
         fixFeedLayout: true,
         compactFeed: true,
         betterCaptions: true,

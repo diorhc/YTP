@@ -2,7 +2,9 @@
 
 /* The surface of the player menus: the glass of Vision, or the dark hint of
    Classic where its tokens are not set. The player writes the width of the
-   window and the background of the text inline, so both need !important. */
+   window, its overflow and the background of the text inline, so these need
+   !important. Scrolling subtitles are cut at the text, not at the padding, or a
+   slice of the previous line would show above the first one. */
 .caption-window {
   padding: 10px 14px;
   border-radius: 22px;
@@ -10,11 +12,24 @@
   backdrop-filter: var(--yp-glass-blur, blur(18px) saturate(180%));
   box-shadow: var(--yp-rim, 0 0 0 0 transparent), var(--yp-lift-near, 0 0 0 0 transparent);
   width: fit-content !important;
+  overflow: clip !important;
+  overflow-clip-margin: content-box;
+}
+
+/* The preview on a thumbnail adds a border, a corner and a colour of its own. */
+#inline-preview-player .caption-window {
+  border: 0 !important;
+  border-radius: 22px !important;
+  background: var(--yp-glass, rgba(28,28,28,.6)) !important;
 }
 
 :root[data-yp-style="solid"] .caption-window {
   background: var(--yp-glass, #212121);
   backdrop-filter: none;
+}
+
+:root[data-yp-style="solid"] #inline-preview-player .caption-window {
+  background: var(--yp-glass, #212121) !important;
 }
 
 .ytp-caption-segment {
