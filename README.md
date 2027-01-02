@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="https://greasyfork.org/scripts/537017-youtube">
-    <img alt="downloads" src="https://img.shields.io/badge/downloads-10273-blue?style=flat-square" height="25" />
+    <img alt="downloads" src="https://img.shields.io/badge/downloads-10283-blue?style=flat-square" height="25" />
   </a>&nbsp;&nbsp;
   <a href="https://greasyfork.org/scripts/537017-youtube">
     <img alt="version" src="https://img.shields.io/badge/version-3.1.1-blue?style=flat-square" height="25" />
